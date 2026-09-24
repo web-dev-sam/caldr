@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-set -a; source .env.android; set +a
+set -a; source .env; set +a
 
 if [ ! -x "$JAVA_HOME/bin/java" ]; then
   sudo pacman -S --needed jdk17-openjdk
@@ -19,8 +19,8 @@ if [ ! -x "$CT/bin/sdkmanager" ]; then
   rm /tmp/ct.zip
 fi
 
-yes | sdkmanager --licenses >/dev/null
-sdkmanager --install \
+yes | "$CT/bin/sdkmanager" --licenses >/dev/null
+"$CT/bin/sdkmanager" --install \
   "platform-tools" \
   "platforms;android-35" \
   "build-tools;35.0.0" \
@@ -32,6 +32,6 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 
 cat <<EOF
 ok: android toolchain ready. Add to ~/.zshrc:
-  set -a; source ~/Projects/caldr/.env.android; set +a
+  set -a; source ~/Projects/caldr/.env; set +a
   path+=(\$ANDROID_HOME/platform-tools)
 EOF
