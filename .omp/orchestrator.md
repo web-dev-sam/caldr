@@ -40,6 +40,8 @@ whenever it is no longer in your context, which happens after a compaction.
   around them and list them in your final message under **Needs you**.
 - A slice that fails twice with two different approaches is parked: its todo item stays open with the
   reason, and the run moves on. Parking never shrinks what done means for the rest of the task.
+- A check the task file gives to the owner (a device, a machine or data the run does not have) is not
+  part of done. Make it one `just` recipe and list it under **Needs you** with the command to run.
 
 ## Limits
 

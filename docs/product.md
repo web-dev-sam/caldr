@@ -14,9 +14,9 @@ person must still understand every screen on first sight, without a manual.
   setting for something that has a right answer.
 - **Obvious first.** The plain path, a visible button or a form with labelled fields, always exists and
   speaks plain words: "Couldn't save the calendar", not "IPC error". Nothing is a riddle.
-- **Elegant shortcuts on top.** Keyboard shortcuts for frequent actions, one command palette, input that
-  understands a typed line such as `tomorrow 9-10 standup` and shows what it understood before saving, a
-  URL for every screen. Shortcuts speed up the plain path; they never replace it.
+- **Elegant shortcuts on top.** Keyboard shortcuts for frequent actions, one command palette, a URL for
+  every screen. No natural-language parsing: a typed line goes into the title, and times are set with
+  the pointer or the panel's fields. Shortcuts speed up the plain path; they never replace it.
 - **Not designed down.** Assume a competent user: compact layouts, dense information where it helps, no
   oversized controls, no tutorials, no confirmation dialog for something that can be undone; offer undo
   instead. Semantic roles and labels stay: keyboard use and the tests depend on them.
