@@ -1,7 +1,20 @@
 import { Effect, Match, Option, Schema } from 'effect'
 
 import { commands } from './generated/bindings'
-import { AppErrorSchema, ColorSchema, TypeSchema } from './generated/schemas'
+import {
+  AppErrorSchema,
+  ClockSchema,
+  ColorSchema,
+  EventInputSchema,
+  EventPatchSchema,
+  EventSchema,
+  GridViewSchema,
+  OccurrenceSchema,
+  TimeGridSchema,
+  TypeSchema,
+  WhenInputSchema,
+  WhenSchema,
+} from './generated/schemas'
 
 export const Type = TypeSchema
 export type Type = typeof Type.Type
@@ -14,6 +27,33 @@ export type Color = typeof Color.Type
 export const palette: ReadonlyArray<Color> = ColorSchema.members.map(
   member => member.literal,
 )
+
+/** The time on the home zone's clock (`YYYY-MM-DDTHH:MM:SS…`) and that zone's name. */
+export const Clock = ClockSchema
+export type Clock = typeof Clock.Type
+
+export const GridView = GridViewSchema
+export type GridView = typeof GridView.Type
+
+export const When = WhenSchema
+export type When = typeof When.Type
+export const WhenInput = WhenInputSchema
+export type WhenInput = typeof WhenInput.Type
+
+export const Occurrence = OccurrenceSchema
+export type Occurrence = typeof Occurrence.Type
+
+export const TimeGrid = TimeGridSchema
+export type TimeGrid = typeof TimeGrid.Type
+export type TimedBlock = TimeGrid['timed'][number]
+export type AllDayBar = TimeGrid['allDay'][number]
+
+export const EventInput = EventInputSchema
+export type EventInput = typeof EventInput.Type
+
+/** An edit: a field sent as `null` stays as it is. */
+export const EventPatch = EventPatchSchema
+export type EventPatch = typeof EventPatch.Type
 
 const describeFailure = (rejection: unknown): string =>
   Option.match(Schema.decodeUnknownOption(AppErrorSchema)(rejection), {
@@ -30,6 +70,24 @@ const describeFailure = (rejection: unknown): string =>
               }),
             ),
           noSuchType: () => 'That type no longer exists.',
+          invalidEvent: ({ reason }) =>
+            Match.value(reason).pipe(
+              Match.discriminatorsExhaustive('kind')({
+                emptyTitle: () => 'Give the event a title.',
+                noType: () => 'Add a type first: every event belongs to one.',
+                titleTooLong: ({ max }) =>
+                  `A title has at most ${max} characters.`,
+                noDuration: () => 'An event lasts at least a minute.',
+                noDays: () => 'An all-day event lasts at least one day.',
+                tooLong: ({ days }) => `An event lasts at most ${days} days.`,
+                unknownZone: ({ zone }) =>
+                  `This device doesn't know the time zone ${zone}.`,
+                outOfRange: () => "That date is outside caldr's calendar.",
+                badDate: () => 'Write the date as YYYY-MM-DD.',
+                badTime: () => 'Write the time as HH:MM, 00:00 to 23:59.',
+              }),
+            ),
+          noSuchEvent: () => 'That event no longer exists.',
           storage: ({ message }) => `Saving failed: ${message}`,
           workerStopped: () => 'caldr stopped working on that; try again.',
         }),
@@ -60,3 +118,21 @@ export const renameType = (id: string, name: string) =>
 
 export const recolorType = (id: string, color: Color) =>
   call(Type, () => commands.updateType(id, null, color))
+
+export const nowAndZone = call(Clock, () => commands.nowAndZone())
+
+/** The day or week around `date` (`YYYY-MM-DD`), laid out by Rust. */
+export const occurrences = (view: GridView, date: string) =>
+  call(TimeGrid, () => commands.occurrences(view, date))
+
+export const addEvent = (event: EventInput) =>
+  call(EventSchema, () => commands.addEvent(event))
+
+export const updateEvent = (id: string, patch: EventPatch) =>
+  call(EventSchema, () => commands.updateEvent(id, patch))
+
+export const deleteEvent = (id: string) =>
+  call(Schema.Null, () => commands.deleteEvent(id))
+
+export const restoreEvent = (id: string) =>
+  call(Schema.Null, () => commands.restoreEvent(id))

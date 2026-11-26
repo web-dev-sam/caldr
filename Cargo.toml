@@ -51,3 +51,12 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Unoptimised, Automerge (and `hexane`, its column store) loads a 10 000-event document in seconds
+# instead of a few hundred milliseconds: the debug app and the store's tests would measure the wrong
+# thing.
+[profile.dev.package.automerge]
+opt-level = 3
+
+[profile.dev.package.hexane]
+opt-level = 3

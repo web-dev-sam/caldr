@@ -1,17 +1,112 @@
-import { Effect, Schema } from 'effect'
+import { Duration, Effect, Option, Schema } from 'effect'
 import { Command } from 'foldkit'
 import * as Dom from 'foldkit/dom'
+import { afterPaint } from 'foldkit/render'
 
 import {
   Color,
+  GridView,
   addType,
   listTypes,
+  nowAndZone,
+  occurrences,
   recolorType,
   renameType,
 } from '../../backend'
 import { Message } from './message'
 
 // COMMAND
+
+export const LoadClock = Command.define('LoadClock', {
+  messages: [Message.SettledLoadClock],
+  execute: nowAndZone.pipe(
+    Effect.result,
+    Effect.map(result => Message.SettledLoadClock({ result })),
+  ),
+})
+
+/** Sleeps until the minute on the clock turns, `seconds` being how far into this minute it is. */
+export const WaitForNextMinute = Command.define('WaitForNextMinute', {
+  args: { seconds: Schema.Number },
+  messages: [Message.CompletedWaitForNextMinute],
+  execute: ({ seconds }) =>
+    Effect.sleep(Duration.seconds(Math.max(1, 60 - seconds))).pipe(
+      Effect.as(Message.CompletedWaitForNextMinute()),
+    ),
+})
+
+/** Phone-narrow: below Tailwind's `sm` breakpoint, where the panel becomes a bottom sheet. */
+export const MeasureScreen = Command.define('MeasureScreen', {
+  messages: [Message.CompletedMeasureScreen],
+  execute: Effect.sync(() =>
+    Message.CompletedMeasureScreen({
+      isNarrow: window.matchMedia('(max-width: 639px)').matches,
+    }),
+  ),
+})
+
+export const LoadGrid = Command.define('LoadGrid', {
+  args: { view: GridView, date: Schema.String, request: Schema.Number },
+  messages: [Message.SettledLoadGrid],
+  execute: ({ view, date, request }) =>
+    occurrences(view, date).pipe(
+      Effect.result,
+      Effect.map(result => Message.SettledLoadGrid({ request, result })),
+    ),
+})
+
+export const gridScrollerId = 'time-grid-scroller'
+export const gridHoursId = 'time-grid-hours'
+
+const morningHour = 7
+
+/** Brings 07:00 to the top of the grid, its label clear of the sticky day headers above it. */
+export const ScrollToMorning = Command.define('ScrollToMorning', {
+  messages: [Message.CompletedScrollToMorning],
+  execute: afterPaint.pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        const scroller = document.getElementById(gridScrollerId)
+        const hours = document.getElementById(gridHoursId)
+        if (scroller !== null && hours !== null) {
+          scroller.scrollTop =
+            (hours.offsetHeight / 24) * morningHour - morningLabelClearance
+        }
+      }),
+    ),
+    Effect.as(Message.CompletedScrollToMorning()),
+  ),
+})
+
+/** Pixels kept above the 07:00 line: half its label, which is centred on the line, and a little air. */
+const morningLabelClearance = 10
+
+export const slotLayerId = (date: string) => `time-grid-slots-${date}`
+
+const minutesPerDay = 24 * 60
+
+/** Where in its day a press on the grid landed, snapped down to 10 minutes. */
+export const LocateSlot = Command.define('LocateSlot', {
+  args: { date: Schema.String, clientY: Schema.Number },
+  messages: [Message.CompletedLocateSlot],
+  execute: ({ date, clientY }) =>
+    Effect.sync(() =>
+      Message.CompletedLocateSlot({
+        date,
+        maybeMinute: Option.map(
+          Option.fromNullishOr(document.getElementById(slotLayerId(date))),
+          layer => {
+            const { top, height } = layer.getBoundingClientRect()
+            const minute = ((clientY - top) / height) * minutesPerDay
+            return Math.min(
+              Math.max(Math.floor(minute / 10) * 10, 0),
+              minutesPerDay - 10,
+            )
+          },
+        ),
+      }),
+    ),
+})
 
 // NOTE: interruptible so a save that lands while a list request is out can cancel it and ask again: that
 // answer may have been read before the save.
@@ -80,6 +175,31 @@ export const FocusTypeControl = Command.define('FocusTypeControl', {
     Dom.focus(`#${elementId}`).pipe(
       Effect.ignore,
       Effect.as(Message.CompletedFocusTypeControl()),
+    ),
+})
+
+export const drawerButtonId = 'types-drawer-button'
+export const drawerCloseId = 'types-drawer-close'
+export const newEventButtonId = 'new-event-button'
+
+/** An event's block in day column `maybeDay`, or its bar in the all-day lane (`None`). */
+export const eventElementId = (
+  eventId: string,
+  maybeDay: Option.Option<number>,
+) =>
+  Option.match(maybeDay, {
+    onNone: () => `event-${eventId}-all-day`,
+    onSome: day => `event-${eventId}-${day}`,
+  })
+
+/** Moves focus into the drawer as it opens, and back to the button that opened it as it closes. */
+export const FocusDrawerControl = Command.define('FocusDrawerControl', {
+  args: { elementId: Schema.String },
+  messages: [Message.CompletedFocusDrawerControl],
+  execute: ({ elementId }) =>
+    Dom.focus(`#${elementId}`).pipe(
+      Effect.ignore,
+      Effect.as(Message.CompletedFocusDrawerControl()),
     ),
 })
 

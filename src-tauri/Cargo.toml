@@ -36,6 +36,7 @@ tauri-build.workspace = true
 [dependencies]
 caldr-core.workspace = true
 caldr-store.workspace = true
+jiff.workspace = true
 serde.workspace = true
 specta.workspace = true
 tauri.workspace = true

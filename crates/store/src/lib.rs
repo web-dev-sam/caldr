@@ -1,14 +1,18 @@
-//! The calendar document on disk. One Automerge file holds every type, so a future sync can merge two
-//! devices' files without a server.
+//! The calendar document on disk. One Automerge file holds every type and event, so a future sync can
+//! merge two devices' files without a server.
 //!
 //! Two rules keep it fast and safe as it grows:
-//! - An operation reads and writes only the part of the document it is about (`hydrate_prop`,
-//!   `reconcile_prop` on its own key), never the whole document: the cost of listing types must not grow
-//!   with what else the document holds, and changing one must not re-read or rewrite every other.
+//! - An operation reads and writes only the part of the document it is about (its own key), never the
+//!   whole document: the cost of listing types must not grow with what else the document holds, and
+//!   changing one must not re-read or rewrite every other.
 //! - A file that does not load whole is refused and left as it is. Loading "what still loads" and saving
 //!   would overwrite the rest for good.
+//!
+//! Opening also builds an index of every event's timing, so a week's events are found without reading
+//! the others.
 #![forbid(unsafe_code)]
 
+mod events;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -19,7 +23,7 @@ use automerge::{AutoCommit, AutomergeError, ObjId, ObjType, ROOT, ReadDoc, Value
 use autosurgeon::{
     Hydrate, HydrateError, MaybeMissing, Reconcile, ReconcileError, hydrate_prop, reconcile_prop,
 };
-use caldr_core::{Color, Type, TypeId, TypeName, sort_for_display};
+use caldr_core::{Color, EventId, Type, TypeId, TypeName, Zones, sort_for_display};
 use uuid::Uuid;
 
 /// The root key holding every type, keyed by id.
@@ -50,6 +54,10 @@ pub enum StoreError {
     InvalidType { key: String, reason: String },
     #[error("there is no type {id}")]
     NoSuchType { id: TypeId },
+    #[error("stored event {key:?} is invalid: {reason}")]
+    InvalidEvent { key: String, reason: String },
+    #[error("there is no event {id}")]
+    NoSuchEvent { id: EventId },
 }
 
 impl From<AutomergeError> for StoreError {
@@ -82,11 +90,18 @@ pub struct TypeChange {
 pub struct Store {
     path: PathBuf,
     doc: AutoCommit,
+    /// Resolves event zones for the index.
+    zones: Box<dyn Zones + Send>,
+    index: HashMap<EventId, events::Indexed>,
 }
 
 impl Store {
     /// Opens the document at `path`; a missing file is an empty document, written on the first change.
-    pub fn open(path: impl Into<PathBuf>) -> Result<Self, StoreError> {
+    /// `zones` resolves the zone names events are set in.
+    pub fn open(
+        path: impl Into<PathBuf>,
+        zones: impl Zones + Send + 'static,
+    ) -> Result<Self, StoreError> {
         let path = path.into();
         let doc = match fs::read(&path) {
             Ok(bytes) => AutoCommit::load(&bytes).map_err(|source| StoreError::NotADocument {
@@ -96,7 +111,13 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => AutoCommit::new(),
             Err(source) => return Err(StoreError::Read { path, source }),
         };
-        Ok(Self { path, doc })
+        let index = events::build_index(&doc, &zones)?;
+        Ok(Self {
+            path,
+            doc,
+            zones: Box::new(zones),
+            index,
+        })
     }
 
     pub fn list_types(&self) -> Result<Vec<Type>, StoreError> {
@@ -174,6 +195,10 @@ impl Store {
         }
     }
 
+    fn require_type(&self, id: TypeId) -> Result<(), StoreError> {
+        self.type_map(id, &id.to_string()).map(|_| ())
+    }
+
     /// The map under `key` at the root, created when the document has none yet.
     fn map_at_root(&mut self, key: &'static str) -> Result<ObjId, StoreError> {
         match self.doc.get(ROOT, key)? {
@@ -216,9 +241,34 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use automerge::ActorId;
+    use caldr_core::TimeZoneName;
+    use jiff::tz::TimeZone;
 
     use super::*;
+
+    /// Amsterdam's rules as a POSIX string, so the tests read no zone database; parsed once, as the
+    /// device's database caches its zones.
+    static AMSTERDAM: LazyLock<TimeZone> =
+        LazyLock::new(|| TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap());
+
+    pub(crate) struct TestZones;
+
+    impl Zones for TestZones {
+        fn get(&self, name: &TimeZoneName) -> Option<TimeZone> {
+            match name.as_str() {
+                "Europe/Amsterdam" => Some(AMSTERDAM.clone()),
+                "UTC" => Some(TimeZone::UTC),
+                _ => None,
+            }
+        }
+    }
+
+    pub(crate) fn open(path: impl Into<PathBuf>) -> Store {
+        Store::open(path, TestZones).unwrap()
+    }
 
     fn name(text: &str) -> TypeName {
         TypeName::parse(text).unwrap()
@@ -236,7 +286,7 @@ mod tests {
     #[test]
     fn a_missing_file_opens_as_no_types() {
         let folder = tempfile::tempdir().unwrap();
-        let store = Store::open(folder.path().join("caldr.automerge")).unwrap();
+        let store = open(folder.path().join("caldr.automerge"));
         assert_eq!(store.list_types().unwrap(), []);
     }
 
@@ -244,18 +294,18 @@ mod tests {
     fn added_types_are_listed_after_reopening() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
-        let mut store = Store::open(&path).unwrap();
+        let mut store = open(&path);
         let work = store.add_type(name("Work")).unwrap();
         let home = store.add_type(name("Home")).unwrap();
 
-        let reopened = Store::open(&path).unwrap();
+        let reopened = open(&path);
         assert_eq!(reopened.list_types().unwrap(), [home, work]);
     }
 
     #[test]
     fn each_new_type_gets_the_least_used_colour() {
         let folder = tempfile::tempdir().unwrap();
-        let mut store = Store::open(folder.path().join("caldr.automerge")).unwrap();
+        let mut store = open(folder.path().join("caldr.automerge"));
         let work = store.add_type(name("Work")).unwrap();
         let home = store.add_type(name("Home")).unwrap();
         assert_eq!((work.color, home.color), (Color::Slate, Color::Red));
@@ -265,7 +315,7 @@ mod tests {
     fn an_updated_type_is_listed_after_reopening() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
-        let mut store = Store::open(&path).unwrap();
+        let mut store = open(&path);
         let work = store.add_type(name("Work")).unwrap();
         let home = store.add_type(name("Home")).unwrap();
 
@@ -293,7 +343,7 @@ mod tests {
             ("Home", Color::Teal)
         );
 
-        let reopened = Store::open(&path).unwrap();
+        let reopened = open(&path);
         assert_eq!(reopened.list_types().unwrap(), [recoloured, renamed]);
     }
 
@@ -301,7 +351,7 @@ mod tests {
     fn updating_a_type_that_does_not_exist_is_refused_and_writes_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
-        let mut store = Store::open(&path).unwrap();
+        let mut store = open(&path);
         let missing = TypeId::new(Uuid::from_u128(7));
         let change = TypeChange {
             name: Some(name("Work")),
@@ -316,7 +366,7 @@ mod tests {
             store.update_type(missing, change),
             Err(StoreError::NoSuchType { .. })
         ));
-        assert_eq!(Store::open(&path).unwrap().list_types().unwrap().len(), 1);
+        assert_eq!(open(&path).list_types().unwrap().len(), 1);
     }
 
     /// A rename on one device and a recolour of the same type on another both survive the merge. Were
@@ -326,7 +376,7 @@ mod tests {
     fn an_update_writes_only_the_fields_it_changes() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
-        let mut store = Store::open(&path).unwrap();
+        let mut store = open(&path);
         let work = store.add_type(name("Work")).unwrap();
         let other = store.add_type(name("Home")).unwrap();
         store.doc.set_actor(ActorId::from([0xFF; 16]));
@@ -366,7 +416,7 @@ mod tests {
         let path = folder.path().join("caldr.automerge");
         fs::write(&path, b"not automerge").unwrap();
         assert!(matches!(
-            Store::open(&path),
+            Store::open(&path, TestZones),
             Err(StoreError::NotADocument { .. })
         ));
     }
@@ -375,7 +425,7 @@ mod tests {
     fn a_damaged_document_is_refused_and_left_as_it_was() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
-        let mut store = Store::open(&path).unwrap();
+        let mut store = open(&path);
         store.add_type(name("Work")).unwrap();
         store.add_type(name("Home")).unwrap();
         let saved = fs::read(&path).unwrap();
@@ -386,7 +436,7 @@ mod tests {
         for damaged in [flipped, torn] {
             fs::write(&path, &damaged).unwrap();
             assert!(matches!(
-                Store::open(&path),
+                Store::open(&path, TestZones),
                 Err(StoreError::NotADocument { .. })
             ));
             assert_eq!(fs::read(&path).unwrap(), damaged);
@@ -406,7 +456,7 @@ mod tests {
         newer.put(&kind, "default_reminder", "PT10M").unwrap();
         fs::write(&path, newer.save()).unwrap();
 
-        let mut store = Store::open(&path).unwrap();
+        let mut store = open(&path);
         let work = store.list_types().unwrap()[0].clone();
         assert_eq!((work.name, work.color), (name("Work"), Color::Slate));
         store.add_type(name("Home")).unwrap();
@@ -420,7 +470,7 @@ mod tests {
             )
             .unwrap();
 
-        let reopened = Store::open(&path).unwrap();
+        let reopened = open(&path);
         assert_eq!(
             stored_field(&reopened, work.id, "default_reminder").as_deref(),
             Some("PT10M")

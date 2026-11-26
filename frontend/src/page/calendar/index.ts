@@ -1,4 +1,5 @@
-export { Model } from './model'
-export { Message } from './message'
+export { Model, Place } from './model'
+export { Message, OutMessage } from './message'
+export * from './command'
 export * from './update'
 export * from './view'

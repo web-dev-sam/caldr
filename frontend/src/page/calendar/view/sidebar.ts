@@ -1,32 +1,57 @@
 import { Array, Option, String } from 'effect'
-import { AsyncData, Submodel } from 'foldkit'
+import { AsyncData } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 import { Plus, X } from 'lucide'
 
 import { button } from '@/components/ui/button'
 import { input } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
+import { cn } from '@/lib/utils'
 
-import { type Color, type Type, palette } from '../../backend'
-import { colorButtonId, nameButtonId, renameInputId } from './command'
-import { Message } from './message'
-import { Adding, Editing, type Model, Recoloring, Renaming } from './model'
+import { type Color, type Type, palette } from '../../../backend'
+import {
+  colorButtonId,
+  drawerCloseId,
+  nameButtonId,
+  renameInputId,
+} from '../command'
+import { Message } from '../message'
+import {
+  Adding,
+  Drawer,
+  Editing,
+  type Model,
+  Recoloring,
+  Renaming,
+} from '../model'
 
 // VIEW
 
-// NOTE: the main area stays empty until the grid arrives; the sidebar is the whole page for now.
-export const view = Submodel.defineView<Model, Message>((model, h) =>
-  h.div(
-    [h.Class('flex min-h-screen')],
+/** The types, beside the grid on a wide window. On a phone-narrow one it is a drawer over the grid,
+ *  opened from the top bar and closed with its close button, Escape, or a tap beside it. Escape
+ *  anywhere in it first puts away the rename field or the palette. */
+export const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  h.aside(
     [
-      h.h1([h.Class('sr-only')], ['caldr']),
-      h.aside(
-        [
-          h.AriaLabelledBy(typesHeadingId),
-          h.Class(
-            'flex w-full shrink-0 flex-col gap-3 bg-sidebar p-3 text-sidebar-foreground sm:w-60',
-          ),
-        ],
+      h.Id(typesDrawerId),
+      h.AriaLabelledBy(typesHeadingId),
+      h.Class(
+        cn(
+          'shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground sm:static sm:z-auto sm:flex sm:w-60 sm:max-w-none sm:shadow-none',
+          Drawer.guards.Open(model.drawer)
+            ? 'fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shadow-2xl'
+            : 'hidden',
+        ),
+      ),
+      h.OnKeyDownPreventDefault(key =>
+        key === 'Escape'
+          ? Option.some(Message.PressedSidebarEscape())
+          : Option.none(),
+      ),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between')],
         [
           h.h2(
             [
@@ -35,14 +60,39 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
             ],
             ['Types'],
           ),
-          typesView(model, h),
-          newTypeFormView(model, h),
+          button(
+            {
+              onClick: Message.ClickedCloseDrawer(),
+              variant: 'ghost',
+              size: 'icon-sm',
+              className: 'sm:hidden',
+              attributes: [h.Id(drawerCloseId), h.AriaLabel('Close types')],
+            },
+            icon(h, X),
+            h,
+          ),
         ],
       ),
-      h.main([h.Class('hidden min-w-0 flex-1 sm:block')]),
+      typesView(model, h),
+      newTypeFormView(model, h),
     ],
-  ),
-)
+  )
+
+export const typesDrawerId = 'types-drawer'
+
+/** Dims the grid under the open drawer; a tap on it closes the drawer. */
+export const drawerBackdropView = (
+  model: Model,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Drawer.guards.Open(model.drawer)
+    ? h.div([
+        h.Id('types-drawer-backdrop'),
+        h.AriaHidden(true),
+        h.Class('fixed inset-0 z-30 bg-black/40 sm:hidden'),
+        h.OnClick(Message.ClickedDrawerBackdrop()),
+      ])
+    : h.empty
 
 const typesHeadingId = 'types-heading'
 
@@ -155,7 +205,6 @@ const colorButtonView = (
         h.AriaExpanded(isChoosingColor),
         ...(isChoosingColor ? [h.AriaControls(paletteId(type.id))] : []),
         ...(isRefused ? [h.AriaDescribedBy(recolorRefusalId(type.id))] : []),
-        ...(isChoosingColor ? [closePaletteOnEscape(h)] : []),
       ],
     },
     dotView(type.color, 'size-2.5', h),
@@ -220,11 +269,6 @@ const renameFieldView = (
             ...(isRefused ? [h.AriaDescribedBy(renameRefusalId(type.id))] : []),
             h.Autocomplete('off'),
             h.EnterKeyHint('done'),
-            h.OnKeyDownPreventDefault(key =>
-              key === 'Escape'
-                ? Option.some(Message.PressedRenameEscape())
-                : Option.none(),
-            ),
           ],
         },
         h,
@@ -250,14 +294,6 @@ const renameFieldView = (
     ],
   )
 
-/** Escape closes the palette from its swatches and from the colour button that opened it. */
-const closePaletteOnEscape = (h: HtmlBuilder<Message>) =>
-  h.OnKeyDownPreventDefault(key =>
-    key === 'Escape'
-      ? Option.some(Message.PressedPaletteEscape())
-      : Option.none(),
-  )
-
 const paletteView = (type: Type, h: HtmlBuilder<Message>): Html =>
   h.div(
     [
@@ -265,7 +301,6 @@ const paletteView = (type: Type, h: HtmlBuilder<Message>): Html =>
       h.Role('group'),
       h.AriaLabel(`Colour of ${type.name}`),
       h.Class('flex flex-wrap gap-1 py-1 pl-8'),
-      closePaletteOnEscape(h),
     ],
     Array.map(palette, color =>
       button(

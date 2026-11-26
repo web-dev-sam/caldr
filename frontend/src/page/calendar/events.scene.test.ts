@@ -1,0 +1,378 @@
+import { Option, Result } from 'effect'
+import { AsyncData } from 'foldkit'
+import {
+  Command,
+  click,
+  expect,
+  expectOutMessage,
+  given,
+  keydown,
+  label,
+  pointerDown,
+  role,
+  scene,
+  selector,
+  submit,
+  text,
+  type,
+} from 'foldkit/scene'
+import { modifyFields } from 'foldkit/struct'
+import { describe, test } from 'vitest'
+
+import { LoadGrid, LocateSlot, gridScrollerId } from './command'
+import * as Editor from './editor'
+import {
+  AddEvent,
+  FocusOpener,
+  FocusTitle,
+  UpdateEvent,
+} from './editor/command'
+import { clock, day, dentist, gridAtRest, home, week, work } from './fixture'
+import { Message, OutMessage } from './message'
+import {
+  Adding,
+  Editing,
+  GridData,
+  type Model,
+  Recoloring,
+  Renaming,
+  TypesData,
+} from './model'
+import { update } from './update'
+import { view } from './view'
+
+const shown: Model = {
+  types: TypesData.Success({ data: [home, work] }),
+  newName: '',
+  adding: Adding.Idle(),
+  editing: Editing.Nothing(),
+  renaming: Renaming.Idle(),
+  recoloring: Recoloring.Idle(),
+  ...gridAtRest,
+  maybePlace: Option.some({ view: 'week', date: '2026-11-26' }),
+  clock: AsyncData.Success({ data: clock }),
+  grid: GridData.Success({ data: week }),
+}
+
+const dentistButton = role('button', { name: 'Dentist, 09:00–09:30' })
+const newEventPanel = role('form', { name: 'New event' })
+
+/** Presses the slot at 14:10 on Friday and lets the page place a draft there. */
+const pressFridayAfternoon = [
+  pointerDown(selector('#time-grid-slots-2026-11-27'), { clientY: 412 }),
+  Command.expectExact(LocateSlot({ date: '2026-11-27', clientY: 412 })),
+  Command.resolve(
+    LocateSlot,
+    Message.CompletedLocateSlot({
+      date: '2026-11-27',
+      maybeMinute: Option.some(14 * 60 + 10),
+    }),
+  ),
+  Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+] as const
+
+const loadedGrid = (request: number, grid = week) =>
+  Command.resolve(
+    LoadGrid,
+    Message.SettledLoadGrid({ request, result: Result.succeed(grid) }),
+  )
+
+describe('the week and day views', () => {
+  test('the week shows its days, today, and its events as fills in their type colours', () => {
+    scene(
+      { update, view },
+      given(shown),
+      expect(role('heading', { name: /^23\s–\s29 Nov 2026$/ })).toExist(),
+      expect(selector('[aria-current="date"]')).toHaveText('26'),
+      expect(role('button', { name: 'Week' })).toHaveAttr(
+        'aria-pressed',
+        'true',
+      ),
+      expect(role('button', { name: 'Day' })).toHaveAttr(
+        'aria-pressed',
+        'false',
+      ),
+      expect(role('list', { name: 'Events on Thu 26' })).toExist(),
+      expect(dentistButton).toHaveStyle('background-color', 'var(--type-blue)'),
+      expect(role('button', { name: 'Holiday, all day' })).toHaveStyle(
+        'background-color',
+        'var(--type-green)',
+      ),
+      expect(text('13:00')).toExist(),
+    )
+  })
+
+  test('a short event reads on one line, its title then its start', () => {
+    scene(
+      { update, view },
+      given(shown),
+      expect(dentistButton).toHaveText('Dentist · 09:00'),
+    )
+  })
+
+  test('the day view shows one day under its full date', () => {
+    scene(
+      { update, view },
+      given(
+        modifyFields(shown, {
+          maybePlace: () => Option.some({ view: 'day', date: '2026-11-26' }),
+          grid: () => GridData.Success({ data: day }),
+        }),
+      ),
+      expect(role('heading', { name: 'Thursday, 26 November 2026' })).toExist(),
+      expect(role('button', { name: 'Next day' })).toExist(),
+      expect(dentistButton).toExist(),
+    )
+  })
+
+  test('the arrows, Today and the switch ask for another place, each from the one before', () => {
+    scene(
+      { update, view },
+      given(shown),
+      click(role('button', { name: 'Next week' })),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'week', date: '2026-12-03' },
+        }),
+      ),
+      loadedGrid(2),
+      click(role('button', { name: 'Day' })),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'day', date: '2026-12-03' },
+        }),
+      ),
+      loadedGrid(3, day),
+      click(role('button', { name: 'Today' })),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'day', date: '2026-11-26' },
+        }),
+      ),
+      loadedGrid(4, day),
+    )
+  })
+
+  test('a grid that failed to load can be asked for again', () => {
+    scene(
+      { update, view },
+      given(
+        modifyFields(shown, {
+          grid: () => GridData.Failure({ error: 'Saving failed: disk full' }),
+        }),
+      ),
+      expect(role('alert')).toHaveText('Saving failed: disk full'),
+      click(role('button', { name: 'Try again' })),
+      loadedGrid(2),
+      expect(dentistButton).toExist(),
+    )
+  })
+})
+
+describe('the panel', () => {
+  test('pressing an empty slot opens a draft there, and Enter saves it', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      expect(newEventPanel).toExist(),
+      expect(label('Start')).toHaveValue('14:10'),
+      expect(label('Date')).toHaveValue('2026-11-27'),
+      expect(label('Minutes')).toHaveValue('20'),
+      expect(role('radio', { name: 'Home' })).toBeChecked(),
+      type(label('Title'), 'Lunch'),
+      submit(newEventPanel),
+      Command.expectExact(
+        AddEvent({
+          event: {
+            typeId: home.id,
+            title: 'Lunch',
+            when: {
+              kind: 'timed',
+              date: '2026-11-27',
+              time: '14:10',
+              zone: 'Europe/Amsterdam',
+              duration: 20,
+            },
+            location: '',
+            description: '',
+          },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        AddEvent,
+        Editor.Message.SucceededSaveEvent({ request: 1 }),
+      ),
+      expect(newEventPanel).toBeAbsent(),
+      Command.expectExact(
+        LoadGrid({ view: 'week', date: '2026-11-26', request: 2 }),
+        FocusOpener({ elementId: gridScrollerId }),
+      ),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+      loadedGrid(2),
+    )
+  })
+
+  test('the fields are plain text the browser does not check: Rust reads them on save', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      expect(newEventPanel).toHaveAttr('noValidate', 'true'),
+      expect(label('Start')).toHaveAttr('type', 'text'),
+      expect(label('Start')).toHaveAttr('placeholder', 'HH:MM'),
+      expect(label('Date')).toHaveAttr('type', 'text'),
+      expect(label('Date')).toHaveAttr('placeholder', 'YYYY-MM-DD'),
+      expect(label('Minutes')).not.toHaveAttr('min'),
+      expect(label('Minutes')).not.toHaveAttr('step'),
+      type(label('Minutes'), '30'),
+      type(label('Start'), '7:05'),
+      submit(newEventPanel),
+      Command.expectExact(
+        AddEvent({
+          event: {
+            typeId: home.id,
+            title: '',
+            when: {
+              kind: 'timed',
+              date: '2026-11-27',
+              time: '7:05',
+              zone: 'Europe/Amsterdam',
+              duration: 30,
+            },
+            location: '',
+            description: '',
+          },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        AddEvent,
+        Editor.Message.FailedSaveEvent({
+          request: 1,
+          reason: 'Give the event a title.',
+        }),
+      ),
+    )
+  })
+
+  test("Rust's refusal is shown in the panel", () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      submit(newEventPanel),
+      Command.resolve(
+        AddEvent,
+        Editor.Message.FailedSaveEvent({
+          request: 1,
+          reason: 'Give the event a title.',
+        }),
+      ),
+      expect(role('alert')).toHaveText('Give the event a title.'),
+      expect(label('Title')).toHaveAttr('aria-invalid', 'true'),
+      expect(newEventPanel).toExist(),
+    )
+  })
+
+  test('the panel is one named form, not a second landmark of the same name', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      expect(newEventPanel).toExist(),
+      expect(role('region', { name: 'New event' })).toBeAbsent(),
+    )
+  })
+
+  test('Escape discards the draft and focus returns to the grid', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      type(label('Title'), 'Lunch'),
+      keydown(newEventPanel, 'Escape'),
+      expect(newEventPanel).toBeAbsent(),
+      Command.expectExact(FocusOpener({ elementId: gridScrollerId })),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+    )
+  })
+
+  test('clicking an event opens it with every field, saving sends the change, and focus returns to the event', () => {
+    const dentistBlockId = `event-${dentist.eventId}-3`
+    scene(
+      { update, view },
+      given(shown),
+      expect(dentistButton).toHaveAttr('id', dentistBlockId),
+      click(dentistButton),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      expect(role('form', { name: 'Edit event' })).toExist(),
+      expect(label('Title')).toHaveValue('Dentist'),
+      expect(role('radio', { name: 'Work' })).toBeChecked(),
+      expect(role('checkbox', { name: 'All day' })).toHaveAttr(
+        'checked',
+        'false',
+      ),
+      expect(label('Date')).toHaveValue('2026-11-26'),
+      expect(label('Start')).toHaveValue('09:00'),
+      expect(label('Minutes')).toHaveValue('30'),
+      expect(label('Location')).toHaveValue('Main street 1'),
+      expect(label('Description')).toHaveValue('Bring the card'),
+      type(label('Title'), 'Dentist (Dr. Bos)'),
+      submit(role('form', { name: 'Edit event' })),
+      Command.expectExact(
+        UpdateEvent({
+          id: dentist.eventId,
+          patch: {
+            typeId: null,
+            title: 'Dentist (Dr. Bos)',
+            when: null,
+            location: null,
+            description: null,
+          },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        UpdateEvent,
+        Editor.Message.SucceededSaveEvent({ request: 1 }),
+      ),
+      Command.expectExact(
+        LoadGrid({ view: 'week', date: '2026-11-26', request: 2 }),
+        FocusOpener({ elementId: dentistBlockId }),
+      ),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+      loadedGrid(2),
+      expect(role('form', { name: 'Edit event' })).toBeAbsent(),
+    )
+  })
+
+  test('Cancel closes an event unsaved and focus returns to it', () => {
+    scene(
+      { update, view },
+      given(shown),
+      click(dentistButton),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      type(label('Title'), 'Dentist (Dr. Bos)'),
+      click(role('button', { name: 'Cancel' })),
+      expect(role('form', { name: 'Edit event' })).toBeAbsent(),
+      Command.expectExact(
+        FocusOpener({ elementId: `event-${dentist.eventId}-3` }),
+      ),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+    )
+  })
+
+  test('the all-day switch trades the start time and minutes for a day count', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      click(role('checkbox', { name: 'All day' })),
+      expect(label('Start')).toBeAbsent(),
+      expect(label('First day')).toHaveValue('2026-11-27'),
+      expect(label('Days')).toHaveValue('1'),
+    )
+  })
+})

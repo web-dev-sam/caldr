@@ -1,0 +1,321 @@
+import { Array, Option } from 'effect'
+import { Submodel } from 'foldkit'
+import { Html, HtmlBuilder } from 'foldkit/html'
+
+import { button } from '@/components/ui/button'
+import {
+  input,
+  inputClass,
+  inputLabelClass,
+  inputWrapperClass,
+} from '@/components/ui/input'
+import { cn } from '@/lib/utils'
+
+import { type Type } from '../../../backend'
+import { titleInputId } from './command'
+import { Message } from './message'
+import {
+  type Fields,
+  type Model,
+  type Open,
+  Panel,
+  Saving,
+  Target,
+} from './model'
+
+// VIEW
+
+export type ViewInputs = Readonly<{
+  types: ReadonlyArray<Type>
+  homeZone: string
+}>
+
+/** Every field in one panel, never a second screen: on the right on a wide window, a bottom sheet on a
+ *  narrow one. Escape anywhere in it discards the draft or the changes. The fields are not checked here
+ *  (`Novalidate`): Rust reads them on save and its refusal is shown. */
+export const view = Submodel.defineView<Model, Message, ViewInputs>(
+  (model, inputs, h) =>
+    Panel.match(model.panel, {
+      Closed: () => h.empty,
+      Open: open => panelView(open, inputs, h),
+    }),
+)
+
+const refusalId = 'event-refusal'
+
+const panelView = (
+  open: Open,
+  inputs: ViewInputs,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const { fields } = open
+  const isNew = Target.guards.New(open.target)
+  const heading = isNew ? 'New event' : 'Edit event'
+  const maybeRefusal = Saving.guards.Failed(open.saving)
+    ? Option.some(open.saving.reason)
+    : Option.none()
+  return h.div(
+    [
+      h.Class(
+        'fixed inset-x-0 bottom-0 z-30 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card p-4 shadow-2xl sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:shadow-none',
+      ),
+    ],
+    [
+      h.form(
+        [
+          h.AriaLabel(heading),
+          h.Novalidate(true),
+          h.Class('flex flex-col gap-4'),
+          h.OnSubmit(Message.SubmittedEvent()),
+          h.OnKeyDownPreventDefault(key =>
+            key === 'Escape'
+              ? Option.some(Message.PressedEscape())
+              : Option.none(),
+          ),
+        ],
+        [
+          h.h2(
+            [h.Class('text-xs font-medium text-muted-foreground')],
+            [heading],
+          ),
+          input(
+            {
+              id: titleInputId,
+              label: 'Title',
+              labelClass: 'sr-only',
+              placeholder: 'Title',
+              className: 'h-9 text-base font-medium',
+              value: fields.title,
+              isInvalid: Option.isSome(maybeRefusal),
+              onInput: value => Message.UpdatedTitle({ value }),
+              attributes: [
+                h.Autocomplete('off'),
+                h.EnterKeyHint('done'),
+                ...(Option.isSome(maybeRefusal)
+                  ? [h.AriaDescribedBy(refusalId)]
+                  : []),
+              ],
+            },
+            h,
+          ),
+          typesView(fields, inputs.types, h),
+          timingView(fields, inputs.homeZone, h),
+          input(
+            {
+              id: 'event-location',
+              label: 'Location',
+              value: fields.location,
+              onInput: value => Message.UpdatedLocation({ value }),
+              attributes: [h.Autocomplete('off')],
+            },
+            h,
+          ),
+          h.div(
+            [h.Class(inputWrapperClass)],
+            [
+              h.label(
+                [h.For('event-description'), h.Class(inputLabelClass)],
+                ['Description'],
+              ),
+              h.textarea([
+                h.Id('event-description'),
+                h.Rows(4),
+                h.Value(fields.description),
+                h.Class(cn(inputClass, 'h-auto resize-y py-1.5')),
+                h.OnInput(value => Message.UpdatedDescription({ value })),
+              ]),
+            ],
+          ),
+          Option.match(maybeRefusal, {
+            onNone: () => h.empty,
+            onSome: reason =>
+              h.p(
+                [
+                  h.Id(refusalId),
+                  h.Role('alert'),
+                  h.Class('text-sm text-destructive'),
+                ],
+                [reason],
+              ),
+          }),
+          h.div(
+            [h.Class('flex gap-2')],
+            [
+              button(
+                {
+                  type: 'submit',
+                  isDisabled: Saving.guards.Saving(open.saving),
+                },
+                'Save',
+                h,
+              ),
+              button(
+                { onClick: Message.ClickedDiscard(), variant: 'ghost' },
+                isNew ? 'Discard' : 'Cancel',
+                h,
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  )
+}
+
+const typesView = (
+  fields: Fields,
+  types: ReadonlyArray<Type>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.fieldset(
+    [h.Class('flex flex-col gap-1.5')],
+    [
+      h.legend([h.Class(cn(inputLabelClass, 'mb-1.5'))], ['Type']),
+      Array.match(types, {
+        onEmpty: () =>
+          h.p(
+            [h.Class('text-sm text-muted-foreground')],
+            ['No types yet: add one in the sidebar.'],
+          ),
+        onNonEmpty: nonEmpty =>
+          h.div(
+            [h.Class('flex flex-wrap gap-1')],
+            Array.map(nonEmpty, type =>
+              typeOptionView(
+                type,
+                Option.contains(fields.maybeTypeId, type.id),
+                h,
+              ),
+            ),
+          ),
+      }),
+    ],
+  )
+
+const typeOptionView = (
+  type: Type,
+  isChosen: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.label(
+    [
+      h.For(typeOptionId(type.id)),
+      h.Class(
+        'flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring',
+      ),
+    ],
+    [
+      h.input([
+        h.Id(typeOptionId(type.id)),
+        h.Type('radio'),
+        h.Name('event-type'),
+        h.Value(type.id),
+        h.Checked(isChosen),
+        h.Class('sr-only'),
+        h.OnChange(typeId => Message.SelectedType({ typeId })),
+      ]),
+      h.span([
+        h.AriaHidden(true),
+        h.Class('size-2.5 rounded-full'),
+        h.Style({ backgroundColor: `var(--type-${type.color}-strong)` }),
+      ]),
+      type.name,
+    ],
+  )
+
+const typeOptionId = (typeId: string) => `event-type-${typeId}`
+
+const timingView = (
+  fields: Fields,
+  homeZone: string,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-3')],
+    [
+      h.label(
+        [
+          h.For('event-all-day'),
+          h.Class('flex w-fit items-center gap-2 text-sm'),
+        ],
+        [
+          h.input([
+            h.Id('event-all-day'),
+            h.Type('checkbox'),
+            h.Checked(fields.kind === 'allDay'),
+            h.Class('size-4 accent-primary'),
+            h.OnClick(Message.ToggledAllDay()),
+          ]),
+          'All day',
+        ],
+      ),
+      h.div(
+        [h.Class('grid grid-cols-2 gap-2')],
+        fields.kind === 'timed'
+          ? [
+              dateFieldView('Date', fields.date, h),
+              input(
+                {
+                  id: 'event-time',
+                  label: 'Start',
+                  placeholder: 'HH:MM',
+                  value: fields.time,
+                  onInput: value => Message.UpdatedTime({ value }),
+                  // NOTE: no numeric keypad: a phone's lacks the ':' a time needs.
+                  attributes: [h.Autocomplete('off')],
+                },
+                h,
+              ),
+              input(
+                {
+                  id: 'event-duration',
+                  label: 'Minutes',
+                  type: 'number',
+                  value: fields.duration,
+                  onInput: value => Message.UpdatedDuration({ value }),
+                  attributes: [h.InputMode('numeric')],
+                },
+                h,
+              ),
+            ]
+          : [
+              dateFieldView('First day', fields.date, h),
+              input(
+                {
+                  id: 'event-days',
+                  label: 'Days',
+                  type: 'number',
+                  value: fields.days,
+                  onInput: value => Message.UpdatedDays({ value }),
+                  attributes: [h.InputMode('numeric')],
+                },
+                h,
+              ),
+            ],
+      ),
+      fields.kind === 'timed' && fields.zone !== homeZone
+        ? h.p(
+            [h.Class('text-xs text-muted-foreground')],
+            [`Times in ${fields.zone}`],
+          )
+        : h.empty,
+    ],
+  )
+
+/** A date as text, `YYYY-MM-DD`: a date picker would show it in the device's own order. */
+const dateFieldView = (
+  label: string,
+  date: string,
+  h: HtmlBuilder<Message>,
+): Html =>
+  input(
+    {
+      id: 'event-date',
+      label,
+      placeholder: 'YYYY-MM-DD',
+      value: date,
+      onInput: value => Message.UpdatedDate({ value }),
+      attributes: [h.Autocomplete('off')],
+    },
+    h,
+  )

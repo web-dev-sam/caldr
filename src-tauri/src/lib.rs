@@ -7,6 +7,7 @@ mod commands;
 mod error;
 #[cfg(desktop)]
 mod theme;
+mod zones;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -38,7 +39,7 @@ pub fn run() {
             theme::follow_system(app)?;
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
-            let store = Store::open(folder.join(DOCUMENT_FILE))?;
+            let store = Store::open(folder.join(DOCUMENT_FILE), zones::SystemZones)?;
             app.manage(Shared(Arc::new(Mutex::new(store))));
             Ok(())
         })

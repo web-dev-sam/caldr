@@ -86,6 +86,30 @@
           }
         ]
       }
+    },
+    {
+      "files": ["src/page/*/*/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/generated/*"],
+                "message": "Only src/backend.ts imports the generated IPC files; import from backend."
+              },
+              {
+                "regex": "^\\.\\./\\.\\./\\.\\./(main|model|message|update|view|entry)$",
+                "message": "A page never imports the app root: the root composes pages, not the other way round."
+              },
+              {
+                "regex": "^\\.\\./\\.\\./[^.]",
+                "message": "A page never imports another page; share through ../../../domain or an OutMessage."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

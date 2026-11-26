@@ -10,6 +10,7 @@ import {
   pointerDown,
   role,
   scene,
+  selector,
   submit,
   text,
   type,
@@ -19,15 +20,18 @@ import { describe, test } from 'vitest'
 import {
   AddType,
   CheckWindowFocus,
+  FocusDrawerControl,
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
   RecolorType,
   RenameType,
   colorButtonId,
+  drawerButtonId,
+  drawerCloseId,
   nameButtonId,
 } from './command'
-import { home, work } from './fixture'
+import { gridAtRest, home, work } from './fixture'
 import { Message } from './message'
 import {
   Adding,
@@ -47,10 +51,13 @@ const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   editing: Editing.Nothing(),
   renaming: Renaming.Idle(),
   recoloring: Recoloring.Idle(),
+  ...gridAtRest,
 })
 
 const empty = withTypes(TypesData.Success({ data: [] }))
 const loaded = withTypes(TypesData.Success({ data: [home, work] }))
+
+const sidebar = role('complementary', { name: 'Types' })
 
 describe('view', () => {
   test('an empty sidebar says so and offers the field to add one', () => {
@@ -229,13 +236,13 @@ describe('view', () => {
     )
   })
 
-  test('Escape on the colour button closes the palette it opened', () => {
+  test('Escape in the sidebar closes the palette that is open', () => {
     scene(
       { update, view },
       given(loaded),
       click(role('button', { name: 'Change colour of Work' })),
       expect(role('group', { name: 'Colour of Work' })).toExist(),
-      keydown(role('button', { name: 'Change colour of Work' }), 'Escape'),
+      keydown(sidebar, 'Escape'),
       Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
       expect(role('group', { name: 'Colour of Work' })).not.toExist(),
     )
@@ -248,7 +255,7 @@ describe('view', () => {
       click(role('button', { name: 'Rename Work' })),
       Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
       type(label('Name of Work'), 'Job'),
-      keydown(label('Name of Work'), 'Escape'),
+      keydown(sidebar, 'Escape'),
       Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
       expect(role('button', { name: 'Rename Work' })).toExist(),
     )
@@ -303,6 +310,44 @@ describe('view', () => {
         }),
       ),
       expect(role('alert')).toHaveText('That type no longer exists.'),
+    )
+  })
+
+  test('on a narrow window the types open in a drawer and close with Escape, a tap beside it, or its button', () => {
+    const typesButton = role('button', { name: 'Types' })
+    const openDrawer = [
+      click(typesButton),
+      Command.expectExact(FocusDrawerControl({ elementId: drawerCloseId })),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      expect(typesButton).toHaveAttr('aria-expanded', 'true'),
+      expect(sidebar).toHaveClass('fixed'),
+    ] as const
+    const drawerClosed = [
+      Command.expectExact(FocusDrawerControl({ elementId: drawerButtonId })),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      expect(typesButton).toHaveAttr('aria-expanded', 'false'),
+      expect(sidebar).toHaveClass('hidden'),
+    ] as const
+    scene(
+      { update, view },
+      given(loaded),
+      expect(typesButton).toHaveAttr('aria-controls', 'types-drawer'),
+      expect(sidebar).toHaveClass('hidden'),
+      ...openDrawer,
+      keydown(sidebar, 'Escape'),
+      ...drawerClosed,
+      ...openDrawer,
+      click(selector('#types-drawer-backdrop')),
+      ...drawerClosed,
+      ...openDrawer,
+      click(role('button', { name: 'Close types' })),
+      ...drawerClosed,
     )
   })
 })

@@ -1,4 +1,4 @@
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 import { Command as FoldkitCommand } from 'foldkit'
 import { Command, given, message, model, story } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
@@ -7,18 +7,22 @@ import { describe, expect, test } from 'vitest'
 import {
   AddType,
   CheckWindowFocus,
+  FocusDrawerControl,
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
   RecolorType,
   RenameType,
   colorButtonId,
+  drawerButtonId,
+  drawerCloseId,
   nameButtonId,
 } from './command'
-import { home, work } from './fixture'
+import { gridAtRest, home, work } from './fixture'
 import { Message } from './message'
 import {
   Adding,
+  Drawer,
   Editing,
   type Model,
   Recoloring,
@@ -35,6 +39,7 @@ const loaded = (newName = ''): Model => ({
   editing: Editing.Nothing(),
   renaming: Renaming.Idle(),
   recoloring: Recoloring.Idle(),
+  ...gridAtRest,
 })
 
 const renamingWork = (value: string): Model =>
@@ -43,9 +48,13 @@ const renamingWork = (value: string): Model =>
   })
 
 describe('update', () => {
-  test('the page asks Rust for the types as it opens', () => {
-    const opened = init()
-    expect(opened.commands?.map(command => command.name)).toEqual(['ListTypes'])
+  test('the page asks Rust for the types, the clock and the screen width as it opens', () => {
+    const opened = init(Option.none())
+    expect(opened.commands?.map(command => command.name)).toEqual([
+      'ListTypes',
+      'LoadClock',
+      'MeasureScreen',
+    ])
     story(
       update,
       given(opened.model),
@@ -59,7 +68,7 @@ describe('update', () => {
   test('a list that fails to load can be asked for again', () => {
     story(
       update,
-      given(init().model),
+      given(init(Option.none()).model),
       message(Message.SettledListTypes({ result: Result.fail('unreachable') })),
       model(model => {
         expect(model.types).toEqual(TypesData.Failure({ error: 'unreachable' }))
@@ -312,7 +321,7 @@ describe('update', () => {
     story(
       update,
       given(renamingWork('Job')),
-      message(Message.PressedRenameEscape()),
+      message(Message.PressedSidebarEscape()),
       Command.expectExact(
         FocusTypeControl({ elementId: nameButtonId(work.id) }),
       ),
@@ -419,7 +428,7 @@ describe('update', () => {
         expect(model.editing).toEqual(Editing.Nothing())
       }),
       message(Message.ClickedTypeColor({ id: home.id })),
-      message(Message.PressedPaletteEscape()),
+      message(Message.PressedSidebarEscape()),
       Command.expectExact(
         FocusTypeControl({ elementId: colorButtonId(home.id) }),
       ),
@@ -427,6 +436,41 @@ describe('update', () => {
       model(model => {
         expect(model.editing).toEqual(Editing.Nothing())
       }),
+    )
+  })
+
+  test('on a narrow window the types open in a drawer, focused, and Escape puts away an edit before the drawer', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedOpenDrawer()),
+      Command.expectExact(FocusDrawerControl({ elementId: drawerCloseId })),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      model(model => {
+        expect(model.drawer).toEqual(Drawer.Open())
+      }),
+      message(Message.ClickedTypeName({ id: work.id, name: work.name })),
+      Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
+      message(Message.PressedSidebarEscape()),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+        expect(model.drawer).toEqual(Drawer.Open())
+      }),
+      message(Message.PressedSidebarEscape()),
+      Command.expectExact(FocusDrawerControl({ elementId: drawerButtonId })),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      model(model => {
+        expect(model.drawer).toEqual(Drawer.Closed())
+      }),
+      message(Message.PressedSidebarEscape()),
+      Command.expectNone(),
     )
   })
 

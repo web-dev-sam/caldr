@@ -1,4 +1,4 @@
-use caldr_core::NameError;
+use caldr_core::{EventError, NameError};
 use caldr_store::StoreError;
 use serde::Serialize;
 use specta::Type;
@@ -12,6 +12,11 @@ pub(crate) enum AppError {
     },
     /// No type has that id in this device's document.
     NoSuchType,
+    InvalidEvent {
+        reason: EventError,
+    },
+    /// No event has that id in this device's document.
+    NoSuchEvent,
     Storage {
         message: String,
     },
@@ -24,10 +29,18 @@ impl From<NameError> for AppError {
     }
 }
 
+impl From<EventError> for AppError {
+    fn from(reason: EventError) -> Self {
+        Self::InvalidEvent { reason }
+    }
+}
+
 impl From<StoreError> for AppError {
     fn from(error: StoreError) -> Self {
-        if let StoreError::NoSuchType { .. } = error {
-            return Self::NoSuchType;
+        match error {
+            StoreError::NoSuchType { .. } => return Self::NoSuchType,
+            StoreError::NoSuchEvent { .. } => return Self::NoSuchEvent,
+            _ => {}
         }
         eprintln!("caldr storage: {error}");
         Self::Storage {

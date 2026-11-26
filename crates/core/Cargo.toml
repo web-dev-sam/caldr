@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 jiff = { workspace = true, features = ["serde"] }
 serde.workspace = true
-specta = { workspace = true, features = ["uuid"] }
+specta = { workspace = true, features = ["jiff", "uuid"] }
 thiserror.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 

@@ -10,18 +10,257 @@ export const commands = {
 	addType: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Type>("add_type", { name }, options),
 	/**  Renames and/or recolours one type; a field sent as `null` stays as it is. */
 	updateType: (id: TypeId, name: string | null, color: Color | null, options?: InvokeOptions) => __TAURI_INVOKE<Type>("update_type", { id, name, color }, options),
+	/**  The clock and the home zone, which is the system's zone for now. */
+	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
+	/**  The day or week view around `date`, on the home zone's clock. */
+	occurrences: (view: GridView, date: string, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date }, options),
+	addEvent: (event: EventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("add_event", { event }, options),
+	/**  Changes the fields `patch` carries; one sent as `null` stays as it is. */
+	updateEvent: (id: EventId, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("update_event", { id, patch }, options),
+	deleteEvent: (id: EventId, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_event", { id }, options),
+	restoreEvent: (id: EventId, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_event", { id }, options),
 };
 
 /* Types */
+/**  An event in the all-day lane, spanning `days` columns from column `first_day`. */
+export type AllDayBar = AllDayBar_Serialize | AllDayBar_Deserialize;
+
+/**  An event in the all-day lane, spanning `days` columns from column `first_day`. */
+export type AllDayBar_Deserialize = {
+	occurrence: Occurrence_Deserialize,
+	firstDay: number,
+	days: number,
+	row: number,
+};
+
+/**  An event in the all-day lane, spanning `days` columns from column `first_day`. */
+export type AllDayBar_Serialize = {
+	occurrence: Occurrence_Serialize,
+	firstDay: number,
+	days: number,
+	row: number,
+};
+
 /**  What a command answers instead of its result; the frontend decodes it with the generated schema. */
 export type AppError = { kind: "invalidName"; reason: NameError } | 
 /**  No type has that id in this device's document. */
-{ kind: "noSuchType" } | { kind: "storage"; message: string } | { kind: "workerStopped" };
+{ kind: "noSuchType" } | { kind: "invalidEvent"; reason: EventError } | 
+/**  No event has that id in this device's document. */
+{ kind: "noSuchEvent" } | { kind: "storage"; message: string } | { kind: "workerStopped" };
+
+/**  The time on the home zone's clock, and that zone: where new events are set. */
+export type Clock = {
+	now: string,
+	zone: TimeZoneName,
+};
 
 /**  A type's colour: a closed palette, so the theme can give each one a light and a dark shade. */
 export type Color = "slate" | "red" | "orange" | "amber" | "green" | "teal" | "blue" | "indigo" | "purple" | "pink";
 
+/**  How many days an all-day event covers: at least one, at most [`MAX_DAYS`]. */
+export type Days = number;
+
+export type Event = Event_Serialize | Event_Deserialize;
+
+/**  Why an event's fields were refused. */
+export type EventError = { kind: "emptyTitle" } | { kind: "noType" } | { kind: "titleTooLong"; max: number } | { kind: "noDuration" } | { kind: "noDays" } | { kind: "tooLong"; days: number } | { kind: "unknownZone"; zone: string } | { kind: "outOfRange" } | { kind: "badDate" } | { kind: "badTime" };
+
+/**  Identity of an event on every device; minted once by whoever creates it. */
+export type EventId = string;
+
+/**  A new event's fields as the frontend sends them. */
+export type EventInput = EventInput_Serialize | EventInput_Deserialize;
+
+/**  A new event's fields as the frontend sends them. */
+export type EventInput_Deserialize = {
+	/**  `None` when there is no type to choose yet. */
+	typeId?: TypeId | null,
+	title: string,
+	when: WhenInput,
+	/**  Plain text; blank for no place. */
+	location: string,
+	description: string,
+};
+
+/**  A new event's fields as the frontend sends them. */
+export type EventInput_Serialize = {
+	/**  `None` when there is no type to choose yet. */
+	typeId: TypeId | null,
+	title: string,
+	when: WhenInput,
+	/**  Plain text; blank for no place. */
+	location: string,
+	description: string,
+};
+
+/**  The fields of an edit; one sent as `null` stays as it is. */
+export type EventPatch = EventPatch_Serialize | EventPatch_Deserialize;
+
+/**  The fields of an edit; one sent as `null` stays as it is. */
+export type EventPatch_Deserialize = {
+	typeId?: TypeId | null,
+	title?: string | null,
+	when?: WhenInput | null,
+	/**  Blank removes the place. */
+	location?: string | null,
+	description?: string | null,
+};
+
+/**  The fields of an edit; one sent as `null` stays as it is. */
+export type EventPatch_Serialize = {
+	typeId: TypeId | null,
+	title: string | null,
+	when: WhenInput | null,
+	/**  Blank removes the place. */
+	location: string | null,
+	description: string | null,
+};
+
+export type Event_Deserialize = {
+	id: EventId,
+	typeId: TypeId,
+	title: Title,
+	when: When,
+	location?: Place | null,
+	description: string,
+	/**
+	 *  Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
+	 *  with an edit made meanwhile on another device.
+	 */
+	deletedAt?: string | null,
+};
+
+export type Event_Serialize = {
+	id: EventId,
+	typeId: TypeId,
+	title: Title,
+	when: When,
+	location: Place | null,
+	description: string,
+	/**
+	 *  Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
+	 *  with an edit made meanwhile on another device.
+	 */
+	deletedAt: string | null,
+};
+
+/**  A view of the time grid. */
+export type GridView = "day" | "week";
+
+/**  How long a timed event lasts: at least a minute, at most [`MAX_DAYS`]. */
+export type Minutes = number;
+
 export type NameError = { kind: "empty" } | { kind: "tooLong"; max: number };
+
+/**  One event on the grid's days, with the display fields the grid and the editor need. */
+export type Occurrence = Occurrence_Serialize | Occurrence_Deserialize;
+
+/**  One event on the grid's days, with the display fields the grid and the editor need. */
+export type Occurrence_Deserialize = {
+	eventId: EventId,
+	typeId: TypeId,
+	title: Title,
+	/**  As the event was set: on its own zone's clock. */
+	when: When,
+	location?: Place | null,
+	description: string,
+	/**
+	 *  On the home zone's clock; an all-day event runs from its first midnight to the one after its last
+	 *  day.
+	 */
+	start: string,
+	end: string,
+};
+
+/**  One event on the grid's days, with the display fields the grid and the editor need. */
+export type Occurrence_Serialize = {
+	eventId: EventId,
+	typeId: TypeId,
+	title: Title,
+	/**  As the event was set: on its own zone's clock. */
+	when: When,
+	location: Place | null,
+	description: string,
+	/**
+	 *  On the home zone's clock; an all-day event runs from its first midnight to the one after its last
+	 *  day.
+	 */
+	start: string,
+	end: string,
+};
+
+/**  A place, as the text it was typed as. Coordinates come with location search. */
+export type Place = {
+	label: string,
+};
+
+/**  The day or week view: its days, the dates the arrows go to, and where each event sits. */
+export type TimeGrid = TimeGrid_Serialize | TimeGrid_Deserialize;
+
+/**  The day or week view: its days, the dates the arrows go to, and where each event sits. */
+export type TimeGrid_Deserialize = {
+	view: GridView,
+	days: string[],
+	previous: string,
+	next: string,
+	/**  How many rows the all-day lane needs. */
+	allDayRows: number,
+	allDay: AllDayBar_Deserialize[],
+	timed: TimedBlock_Deserialize[],
+};
+
+/**  The day or week view: its days, the dates the arrows go to, and where each event sits. */
+export type TimeGrid_Serialize = {
+	view: GridView,
+	days: string[],
+	previous: string,
+	next: string,
+	/**  How many rows the all-day lane needs. */
+	allDayRows: number,
+	allDay: AllDayBar_Serialize[],
+	timed: TimedBlock_Serialize[],
+};
+
+/**
+ *  An IANA time-zone name such as `Europe/Amsterdam`. Whether this device knows it is a question for
+ *  [`Zones`]; an event keeps its zone name even where the zone is unknown.
+ */
+export type TimeZoneName = string;
+
+/**
+ *  One day's part of a timed event: minutes since that day's midnight, `end_minute` up to 1440. Events
+ *  that overlap share the day's width: this one takes `column` of `columns`.
+ */
+export type TimedBlock = TimedBlock_Serialize | TimedBlock_Deserialize;
+
+/**
+ *  One day's part of a timed event: minutes since that day's midnight, `end_minute` up to 1440. Events
+ *  that overlap share the day's width: this one takes `column` of `columns`.
+ */
+export type TimedBlock_Deserialize = {
+	occurrence: Occurrence_Deserialize,
+	day: number,
+	startMinute: number,
+	endMinute: number,
+	column: number,
+	columns: number,
+};
+
+/**
+ *  One day's part of a timed event: minutes since that day's midnight, `end_minute` up to 1440. Events
+ *  that overlap share the day's width: this one takes `column` of `columns`.
+ */
+export type TimedBlock_Serialize = {
+	occurrence: Occurrence_Serialize,
+	day: number,
+	startMinute: number,
+	endMinute: number,
+	column: number,
+	columns: number,
+};
+
+/**  An event's title: trimmed, not empty, at most [`Title::MAX_CHARS`] characters. */
+export type Title = string;
 
 /**  A type is a calendar: every event belongs to one and takes its colour from it. */
 export type Type = {
@@ -35,3 +274,18 @@ export type TypeId = string;
 
 /**  A type's name: trimmed, not empty, at most [`TypeName::MAX_CHARS`] characters. */
 export type TypeName = string;
+
+/**
+ *  When an event happens. A timed event keeps the wall-clock time it was set at in its own zone, so a
+ *  daylight-saving change or a trip does not move it; an all-day event is a span of dates in no zone.
+ */
+export type When = { kind: "timed"; start: string; zone: TimeZoneName; duration: Minutes } | { kind: "allDay"; start: string; days: Days };
+
+/**  `When` as the frontend sends it: the date and time as typed, before its rules are checked. */
+export type WhenInput = { kind: "timed"; 
+/**  `YYYY-MM-DD`. */
+date: string; 
+/**  `HH:MM` or `H:MM` on the 24-hour clock. */
+time: string; zone: string; duration: number } | { kind: "allDay"; 
+/**  `YYYY-MM-DD`. */
+date: string; days: number };

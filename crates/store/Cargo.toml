@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 caldr-core.workspace = true
+jiff.workspace = true
 automerge.workspace = true
 autosurgeon.workspace = true
 thiserror.workspace = true
