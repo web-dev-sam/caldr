@@ -5,6 +5,8 @@
 mod bindings;
 mod commands;
 mod error;
+#[cfg(desktop)]
+mod theme;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -32,6 +34,8 @@ pub fn run() {
     let result = tauri::Builder::default()
         .invoke_handler(commands.invoke_handler())
         .setup(|app| {
+            #[cfg(desktop)]
+            theme::follow_system(app)?;
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
             let store = Store::open(folder.join(DOCUMENT_FILE))?;

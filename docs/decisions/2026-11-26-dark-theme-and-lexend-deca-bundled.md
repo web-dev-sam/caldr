@@ -1,6 +1,6 @@
 # Dark theme and Lexend Deca, bundled
 
-- Status: accepted
+- Status: superseded by 2026-11-26-theme-follows-the-system
 - Date: 2026-11-26
 - Trace: omp session 01a2190e-473e-754b-aed4-5cc4eff504a3
 
