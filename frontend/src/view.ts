@@ -29,9 +29,12 @@ const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
     [h.Class('mx-auto flex min-h-screen max-w-md flex-col gap-4 p-4')],
     [
       h.h1([h.Class('text-2xl font-semibold')], ['Nothing here']),
-      h.p([h.Class('text-gray-500')], [`caldr has no page at ${path}.`]),
+      h.p(
+        [h.Class('text-muted-foreground')],
+        [`caldr has no page at ${path}.`],
+      ),
       h.a(
-        [h.Href(calendarsRouter()), h.Class('text-blue-700 underline')],
+        [h.Href(calendarsRouter()), h.Class('text-primary underline')],
         ['Back to calendars'],
       ),
     ],

@@ -2,7 +2,8 @@ import { Array, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
-import { Button, Input } from '@foldkit/ui'
+import { button } from '@/components/ui/button'
+import { input } from '@/components/ui/input'
 
 import { type Calendars } from '../../backend'
 import { Message } from './message'
@@ -24,7 +25,7 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
 const calendarsView = (model: Model, h: HtmlBuilder<Message>): Html =>
   AsyncData.matchDataSplitEmpty(model.calendars, {
     onIdle: () => h.empty,
-    onLoading: () => h.p([h.Class('text-gray-500')], ['Loading…']),
+    onLoading: () => h.p([h.Class('text-muted-foreground')], ['Loading…']),
     onFailure: reason => failureView(reason, h),
     onData: calendars =>
       h.div(
@@ -44,12 +45,13 @@ const calendarListView = (
   h: HtmlBuilder<Message>,
 ): Html =>
   Array.match(calendars, {
-    onEmpty: () => h.p([h.Class('text-gray-500')], ['No calendars yet.']),
+    onEmpty: () =>
+      h.p([h.Class('text-muted-foreground')], ['No calendars yet.']),
     onNonEmpty: nonEmpty =>
       h.ul(
         [
           h.AriaLabel('Calendars'),
-          h.Class('flex flex-col divide-y divide-gray-200'),
+          h.Class('flex flex-col divide-y divide-border'),
         ],
         Array.map(nonEmpty, calendar =>
           h.keyed('li')(calendar.id, [h.Class('py-3')], [calendar.name]),
@@ -61,16 +63,14 @@ const failureView = (reason: string, h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.Role('alert'), h.Class('flex items-center justify-between gap-2')],
     [
-      h.p([h.Class('text-red-700')], [reason]),
-      Button.view(
+      h.p([h.Class('text-destructive')], [reason]),
+      button(
         {
           onClick: Message.ClickedRetryListCalendars(),
-          toView: attributes =>
-            h.button(
-              [...attributes.button, h.Class(secondaryButtonClass)],
-              ['Try again'],
-            ),
+          variant: 'outline',
+          size: 'sm',
         },
+        'Try again',
         h,
       ),
     ],
@@ -91,7 +91,7 @@ const newCalendarFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
       ),
       Adding.guards.Failed(model.adding)
         ? h.p(
-            [h.Id(refusalId), h.Role('alert'), h.Class('text-red-700')],
+            [h.Id(refusalId), h.Role('alert'), h.Class('text-destructive')],
             [model.adding.reason],
           )
         : h.empty,
@@ -105,44 +105,31 @@ const nameInputView = (
   model: Model,
   isSaving: boolean,
   h: HtmlBuilder<Message>,
-): Html =>
-  Input.view(
+): Html => {
+  const isRefused = Adding.guards.Failed(model.adding)
+  return input(
     {
       id: 'calendar-name',
+      label: 'Calendar name',
+      labelClass: 'sr-only',
+      wrapperClass: 'min-w-0 flex-1',
       value: model.nameInput,
       placeholder: 'New calendar',
       isReadOnly: isSaving,
+      isInvalid: isRefused,
       onInput: value => Message.UpdatedNameInput({ value }),
-      toView: attributes =>
-        h.input([
-          ...attributes.input,
-          h.AriaLabel('Calendar name'),
-          ...(Adding.guards.Failed(model.adding)
-            ? [h.AriaDescribedBy(refusalId)]
-            : []),
-          h.Autocomplete('off'),
-          h.Class('min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2'),
-        ]),
+      attributes: [
+        ...(isRefused ? [h.AriaDescribedBy(refusalId)] : []),
+        h.Autocomplete('off'),
+      ],
     },
     h,
   )
+}
 
 const submitButtonView = (isSaving: boolean, h: HtmlBuilder<Message>): Html =>
-  Button.view(
-    {
-      type: 'submit',
-      isDisabled: isSaving,
-      toView: attributes =>
-        h.button(
-          [...attributes.button, h.Class(primaryButtonClass)],
-          [isSaving ? 'Adding…' : 'Add'],
-        ),
-    },
+  button(
+    { type: 'submit', isDisabled: isSaving },
+    isSaving ? 'Adding…' : 'Add',
     h,
   )
-
-const primaryButtonClass =
-  'rounded-lg bg-black px-4 py-2 text-white data-[disabled]:opacity-50'
-
-const secondaryButtonClass =
-  'rounded-lg px-3 py-1 text-sm text-gray-700 hover:bg-gray-100'

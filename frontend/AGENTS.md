@@ -31,6 +31,7 @@ src/
   backend.ts (+ backend.test.ts)     the only module that talks to Rust
   domain/                            frontend-only concepts shared by pages, one module each
   page/index.ts                      export * as <Page> from './<page>'
+  components/ui/  lib/               foldcn registry items (`@/` = `src/`), the only shared view code
   page/<page>/                       index.ts barrel, model, message, command, update (init + update),
                                      view (Submodel.defineView), story.test.ts, scene.test.ts
 ```
@@ -43,6 +44,17 @@ src/
   `./generated`.
 - Files appear when the page has that concern; a page that outgrows its files splits into `update/` and
   `view/` folders, never into a shared `components/` dump.
+
+### UI components (foldcn)
+
+- Styled widgets come from foldcn, a shadcn registry for Foldkit: `npx shadcn@latest add @foldcn/<name>`
+  from `frontend/`. Docs per item: `https://foldcn.elianiva.com/docs/<name>.md`. The theme lives in
+  `src/styles.css`; use its tokens (`bg-primary`, `text-muted-foreground`), not raw colours.
+- The copied files are ours. After adding one, run `pnpm typecheck`: registry code passes possibly-undefined
+  options to Foldkit helpers, which `exactOptionalPropertyTypes` refuses. Destructure the styling options and
+  spread the rest, as `button.ts` does. Never `add --overwrite` an item already edited this way.
+- The registry pins `effect` and `@effect/platform-browser` to an older patch. When an `add` downgrades them,
+  restore the versions Foldkit allows (`~4.1`), and keep every `foldkit`/`@foldkit/*` package on one version.
 
 ### Boundary
 

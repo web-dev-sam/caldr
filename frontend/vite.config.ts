@@ -8,6 +8,8 @@ const tauriDevHost = process.env['TAURI_DEV_HOST']
 
 export default defineConfig({
   plugins: [tailwindcss(), foldkit()],
+  // `@/` (components installed from the foldcn registry) comes from tsconfig.json's `paths`.
+  resolve: { tsconfigPaths: true },
   optimizeDeps: {
     entries: ['src/entry.ts'],
   },
