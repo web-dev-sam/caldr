@@ -4,6 +4,7 @@
 mod event;
 mod event_type;
 mod grid;
+mod repeat;
 
 pub use event::{
     Days, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS, Minutes,
@@ -11,3 +12,7 @@ pub use event::{
 };
 pub use event_type::{Color, NameError, Type, TypeId, TypeName, sort_for_display};
 pub use grid::{AllDayBar, DayRange, GridView, Occurrence, TimeGrid, TimedBlock, Window};
+pub use repeat::{
+    ByWeekday, End, Freq, OccurrenceKey, Repeat, RepeatError, Rule, SeriesSplit, Weekday,
+    is_missed, last_start, next_after_completed, next_starts, rekey, split_until, starts,
+};
