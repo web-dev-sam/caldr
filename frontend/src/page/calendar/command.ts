@@ -1,19 +1,20 @@
 import { Duration, Effect, Option, Schema } from 'effect'
 import { Command } from 'foldkit'
 import * as Dom from 'foldkit/dom'
-import { afterPaint } from 'foldkit/render'
+import { afterCommit, afterPaint } from 'foldkit/render'
 
 import {
   Color,
-  GridView,
   addType,
   listTypes,
+  logNavTiming,
   nowAndZone,
   occurrences,
   recolorType,
   renameType,
 } from '../../backend'
 import { Message } from './message'
+import { NavTiming, Place } from './model'
 
 // COMMAND
 
@@ -46,17 +47,61 @@ export const MeasureScreen = Command.define('MeasureScreen', {
 })
 
 export const LoadGrid = Command.define('LoadGrid', {
-  args: { view: GridView, date: Schema.String, request: Schema.Number },
+  args: { place: Place, generation: Schema.Number },
   messages: [Message.SettledLoadGrid],
-  execute: ({ view, date, request }) =>
-    occurrences(view, date).pipe(
+  execute: ({ place, generation }) =>
+    occurrences(place.view, place.date).pipe(
       Effect.result,
-      Effect.map(result => Message.SettledLoadGrid({ request, result })),
+      Effect.map(result =>
+        Message.SettledLoadGrid({ place, generation, result }),
+      ),
     ),
+})
+
+/** Resumes after the browser has rendered the frame in progress: a message posted from a frame's
+ *  callbacks is handled once that frame has been painted. */
+const afterFramePainted: Effect.Effect<void> = Effect.callback<void>(resume => {
+  const channel = new MessageChannel()
+  channel.port1.onmessage = () => resume(Effect.void)
+  channel.port2.postMessage(null)
+  return Effect.sync(() => channel.port1.close())
+})
+
+/** The start of the next frame, as the browser stamps it for its animation-frame callbacks. */
+const nextFrameStart: Effect.Effect<number> = Effect.callback<number>(
+  resume => {
+    const handle = requestAnimationFrame(start => resume(Effect.succeed(start)))
+    return Effect.sync(() => cancelAnimationFrame(handle))
+  },
+)
+
+/** Dev builds only: logs `nav-timing <ms> <view> <date> cache hit|miss (frame <ms>, dom <ms>)` to the
+ *  console and the app's terminal: from the key press to the first frame painted with the new place's
+ *  grid, and on the way to the start of the frame that renders it and to the DOM patched. What lies
+ *  between the frame's start and the paint is the page's work; before it, the wait for the frame. */
+export const LogNavTiming = Command.define('LogNavTiming', {
+  args: NavTiming.fields,
+  messages: [Message.CompletedLogNavTiming],
+  execute: ({ pressedAt, place, isCacheHit }) =>
+    Effect.gen(function* () {
+      const since = (time: number) => (time - pressedAt).toFixed(1)
+      const [frameStart, patched] = yield* Effect.all(
+        [nextFrameStart, afterCommit.pipe(Effect.map(() => performance.now()))],
+        { concurrency: 'unbounded' },
+      )
+      yield* afterFramePainted
+      const cache = isCacheHit ? 'hit' : 'miss'
+      const line = `nav-timing ${since(performance.now())} ${place.view} ${place.date} cache ${cache} (frame ${since(frameStart)}, dom ${since(patched)})`
+      console.log(line)
+      yield* logNavTiming(line)
+      return Message.CompletedLogNavTiming()
+    }),
 })
 
 export const gridScrollerId = 'time-grid-scroller'
 export const gridHoursId = 'time-grid-hours'
+export const monthGridId = 'month-grid'
+export const monthDayId = (date: string) => `month-day-${date}`
 
 const morningHour = 7
 
@@ -191,6 +236,11 @@ export const eventElementId = (
     onNone: () => `event-${eventId}-all-day`,
     onSome: day => `event-${eventId}-${day}`,
   })
+
+/** An event's bar in the month view, in the week that holds day `firstDay`: a bar that runs into the
+ *  next week has a piece in each. */
+export const monthBarElementId = (eventId: string, firstDay: number) =>
+  `event-${eventId}-from-${firstDay}`
 
 /** Moves focus into the drawer as it opens, and back to the button that opened it as it closes. */
 export const FocusDrawerControl = Command.define('FocusDrawerControl', {

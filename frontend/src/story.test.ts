@@ -9,7 +9,14 @@ import { describe, expect, test } from 'vitest'
 import { Message } from './message'
 import { type Model } from './model'
 import { Calendar } from './page'
-import { AppRoute, calendarRouter, homeRouter, urlToAppRoute } from './route'
+import {
+  AppRoute,
+  homeRouter,
+  monthRouter,
+  placeOf,
+  placeRouter,
+  urlToAppRoute,
+} from './route'
 import { NavigateInternal, RedirectInternal, update } from './update'
 
 const at = (route: AppRoute): Model => ({
@@ -28,6 +35,23 @@ const calendarMessage = (message: Calendar.Message) =>
 
 const clock = { now: '2026-11-26T10:04:30', zone: 'Europe/Amsterdam' }
 
+/** Rust cannot be reached: each of `places` is asked for and refused. */
+const unreachable = (places: ReadonlyArray<Calendar.Place>) =>
+  places.map(
+    place =>
+      [
+        Calendar.LoadGrid({ place, generation: 0 }),
+        Calendar.Message.SettledLoadGrid({
+          place,
+          generation: 0,
+          result: Result.fail('unreachable'),
+        }),
+      ] as const,
+  )
+
+const week = (date: string) => ({ view: 'week' as const, date })
+const day = (date: string) => ({ view: 'day' as const, date })
+
 describe('update', () => {
   test('an address names its page', () => {
     story(
@@ -43,7 +67,7 @@ describe('update', () => {
       }),
       message(
         Message.ChangedUrl({
-          url: url(calendarRouter({ view: 'day', date: '2026-11-26' })),
+          url: url(placeRouter(day('2026-11-26'))),
         }),
       ),
       model(model => {
@@ -51,14 +75,30 @@ describe('update', () => {
           AppRoute.Calendar({ view: 'day', date: '2026-11-26' }),
         )
       }),
-      Command.resolve(
-        Calendar.LoadGrid,
-        Calendar.Message.SettledLoadGrid({
-          request: 2,
-          result: Result.fail('unreachable'),
-        }),
+      Command.resolveAll(
+        ...unreachable([
+          day('2026-11-26'),
+          day('2026-11-27'),
+          day('2026-11-25'),
+        ]),
       ),
     )
+  })
+
+  test('a month has an address of its own, and opens on its 1st', () => {
+    expect(placeRouter({ view: 'month', date: '2026-11-26' })).toBe(
+      '/month/2026-11',
+    )
+    expect(urlToAppRoute(url('/month/2026-11'))).toEqual(
+      AppRoute.Month({ month: '2026-11' }),
+    )
+    expect(placeOf(AppRoute.Month({ month: '2026-11' }))).toEqual(
+      Option.some({ view: 'month', date: '2026-11-01' }),
+    )
+    expect(monthRouter({ month: '2027-01' })).toBe('/month/2027-01')
+    expect(urlToAppRoute(url('/month/2026-13'))).toEqual(AppRoute.Home())
+    expect(urlToAppRoute(url('/month/2026-11-26'))).toEqual(AppRoute.Home())
+    expect(urlToAppRoute(url('/week/2026-11'))).toEqual(AppRoute.Home())
   })
 
   test("at / the calendar's choice replaces the address, so Back does not return to /", () => {
@@ -79,29 +119,27 @@ describe('update', () => {
         ),
       ),
       Command.expectExact(
-        RedirectInternal({
-          url: calendarRouter({ view: 'day', date: '2026-11-26' }),
-        }),
+        RedirectInternal({ url: placeRouter(day('2026-11-26')) }),
       ),
       Command.resolve(RedirectInternal, Message.CompletedNavigateInternal()),
       message(Message.ChangedUrl({ url: url('/day/2026-11-26') })),
       model(model => {
         expect(model.calendar.maybePlace).toEqual(
-          Option.some({ view: 'day', date: '2026-11-26' }),
+          Option.some(day('2026-11-26')),
         )
       }),
-      Command.resolve(
-        Calendar.LoadGrid,
-        Calendar.Message.SettledLoadGrid({
-          request: 2,
-          result: Result.fail('unreachable'),
-        }),
+      Command.resolveAll(
+        ...unreachable([
+          day('2026-11-26'),
+          day('2026-11-27'),
+          day('2026-11-25'),
+        ]),
       ),
     )
   })
 
   test('the arrows and the view switch load the new place and go to its address once', () => {
-    const shown = { view: 'week' as const, date: '2026-11-26' }
+    const shown = week('2026-11-26')
     story(
       update,
       given({
@@ -111,10 +149,19 @@ describe('update', () => {
       message(
         calendarMessage(
           Calendar.Message.SettledLoadGrid({
-            request: 1,
+            place: shown,
+            generation: 0,
             result: Result.succeed({
               view: 'week',
-              days: ['2026-11-23'],
+              days: [
+                '2026-11-23',
+                '2026-11-24',
+                '2026-11-25',
+                '2026-11-26',
+                '2026-11-27',
+                '2026-11-28',
+                '2026-11-29',
+              ],
               previous: '2026-11-19',
               next: '2026-12-03',
               allDayRows: 0,
@@ -130,36 +177,86 @@ describe('update', () => {
       ),
       message(calendarMessage(Calendar.Message.ClickedNext())),
       Command.expectExact(
-        NavigateInternal({
-          url: calendarRouter({ view: 'week', date: '2026-12-03' }),
-        }),
-        Calendar.LoadGrid({ view: 'week', date: '2026-12-03', request: 2 }),
+        NavigateInternal({ url: placeRouter(week('2026-12-03')) }),
+        Calendar.LoadGrid({ place: week('2026-12-10'), generation: 0 }),
       ),
       Command.resolve(NavigateInternal, Message.CompletedNavigateInternal()),
-      Command.resolve(
-        Calendar.LoadGrid,
-        Calendar.Message.SettledLoadGrid({
-          request: 2,
-          result: Result.fail('unreachable'),
-        }),
-      ),
+      Command.resolveAll(...unreachable([week('2026-12-10')])),
       message(Message.ChangedUrl({ url: url('/week/2026-12-03') })),
       Command.expectNone(),
-      message(calendarMessage(Calendar.Message.ClickedView({ view: 'day' }))),
+      message(calendarMessage(Calendar.Message.ClickedView({ view: 'month' }))),
       Command.expectExact(
-        NavigateInternal({
-          url: calendarRouter({ view: 'day', date: '2026-12-03' }),
+        NavigateInternal({ url: '/month/2026-12' }),
+        Calendar.LoadGrid({
+          place: { view: 'month', date: '2026-12-03' },
+          generation: 0,
         }),
-        Calendar.LoadGrid({ view: 'day', date: '2026-12-03', request: 3 }),
+        Calendar.LoadGrid({
+          place: { view: 'month', date: '2027-01-01' },
+          generation: 0,
+        }),
+        Calendar.LoadGrid({
+          place: { view: 'month', date: '2026-11-01' },
+          generation: 0,
+        }),
       ),
       Command.resolve(NavigateInternal, Message.CompletedNavigateInternal()),
-      Command.resolve(
-        Calendar.LoadGrid,
-        Calendar.Message.SettledLoadGrid({
-          request: 3,
-          result: Result.fail('unreachable'),
-        }),
+      Command.resolveAll(
+        ...unreachable([
+          { view: 'month', date: '2026-12-03' },
+          { view: 'month', date: '2027-01-01' },
+          { view: 'month', date: '2026-11-01' },
+        ]),
       ),
+      message(Message.ChangedUrl({ url: url('/month/2026-12') })),
+      Command.expectNone(),
+    )
+  })
+
+  test('Today within the days shown replaces the address instead of adding to the history', () => {
+    const shown = week('2026-11-23')
+    story(
+      update,
+      given({
+        route: AppRoute.Calendar(shown),
+        calendar: modifyFields(Calendar.init(Option.some(shown)).model, {
+          clock: () => AsyncData.Success({ data: clock }),
+        }),
+      }),
+      message(
+        calendarMessage(
+          Calendar.Message.SettledLoadGrid({
+            place: shown,
+            generation: 0,
+            result: Result.succeed({
+              view: 'week',
+              days: [
+                '2026-11-23',
+                '2026-11-24',
+                '2026-11-25',
+                '2026-11-26',
+                '2026-11-27',
+                '2026-11-28',
+                '2026-11-29',
+              ],
+              previous: '2026-11-16',
+              next: '2026-11-30',
+              allDayRows: 0,
+              allDay: [],
+              timed: [],
+            }),
+          }),
+        ),
+      ),
+      Command.resolve(
+        Calendar.ScrollToMorning,
+        Calendar.Message.CompletedScrollToMorning(),
+      ),
+      message(calendarMessage(Calendar.Message.ClickedToday())),
+      Command.expectExact(
+        RedirectInternal({ url: placeRouter(week('2026-11-26')) }),
+      ),
+      Command.resolve(RedirectInternal, Message.CompletedNavigateInternal()),
     )
   })
 
@@ -169,7 +266,7 @@ describe('update', () => {
     expect(urlToAppRoute(url('/day/2028-02-29'))).toEqual(
       AppRoute.Calendar({ view: 'day', date: '2028-02-29' }),
     )
-    const shown = { view: 'week' as const, date: '2026-11-26' }
+    const shown = week('2026-11-26')
     story(
       update,
       given({
@@ -186,9 +283,7 @@ describe('update', () => {
         ),
       ),
       Command.expectExact(
-        RedirectInternal({
-          url: calendarRouter({ view: 'day', date: '2026-11-26' }),
-        }),
+        RedirectInternal({ url: placeRouter(day('2026-11-26')) }),
       ),
       Command.resolve(RedirectInternal, Message.CompletedNavigateInternal()),
       model(model => {

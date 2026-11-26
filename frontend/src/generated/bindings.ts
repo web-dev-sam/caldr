@@ -12,7 +12,7 @@ export const commands = {
 	updateType: (id: TypeId, name: string | null, color: Color | null, options?: InvokeOptions) => __TAURI_INVOKE<Type>("update_type", { id, name, color }, options),
 	/**  The clock and the home zone, which is the system's zone for now. */
 	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
-	/**  The day or week view around `date`, on the home zone's clock. */
+	/**  The day, week or month view around `date`, on the home zone's clock. */
 	occurrences: (view: GridView, date: string, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date }, options),
 	addEvent: (event: EventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("add_event", { event }, options),
 	/**  Changes the fields `patch` carries; one sent as `null` stays as it is. */
@@ -22,10 +22,18 @@ export const commands = {
 };
 
 /* Types */
-/**  An event in the all-day lane, spanning `days` columns from column `first_day`. */
+/**
+ *  An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
+ *  columns run on from week to week (`first_day` 7 is the second week's first day), a bar never
+ *  crosses into the next week, and `row` counts within its week.
+ */
 export type AllDayBar = AllDayBar_Serialize | AllDayBar_Deserialize;
 
-/**  An event in the all-day lane, spanning `days` columns from column `first_day`. */
+/**
+ *  An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
+ *  columns run on from week to week (`first_day` 7 is the second week's first day), a bar never
+ *  crosses into the next week, and `row` counts within its week.
+ */
 export type AllDayBar_Deserialize = {
 	occurrence: Occurrence_Deserialize,
 	firstDay: number,
@@ -33,7 +41,11 @@ export type AllDayBar_Deserialize = {
 	row: number,
 };
 
-/**  An event in the all-day lane, spanning `days` columns from column `first_day`. */
+/**
+ *  An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
+ *  columns run on from week to week (`first_day` 7 is the second week's first day), a bar never
+ *  crosses into the next week, and `row` counts within its week.
+ */
 export type AllDayBar_Serialize = {
 	occurrence: Occurrence_Serialize,
 	firstDay: number,
@@ -144,8 +156,8 @@ export type Event_Serialize = {
 	deletedAt: string | null,
 };
 
-/**  A view of the time grid. */
-export type GridView = "day" | "week";
+/**  A view of the calendar. */
+export type GridView = "day" | "week" | "month";
 
 /**  How long a timed event lasts: at least a minute, at most [`MAX_DAYS`]. */
 export type Minutes = number;
@@ -194,10 +206,10 @@ export type Place = {
 	label: string,
 };
 
-/**  The day or week view: its days, the dates the arrows go to, and where each event sits. */
+/**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */
 export type TimeGrid = TimeGrid_Serialize | TimeGrid_Deserialize;
 
-/**  The day or week view: its days, the dates the arrows go to, and where each event sits. */
+/**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */
 export type TimeGrid_Deserialize = {
 	view: GridView,
 	days: string[],
@@ -209,7 +221,7 @@ export type TimeGrid_Deserialize = {
 	timed: TimedBlock_Deserialize[],
 };
 
-/**  The day or week view: its days, the dates the arrows go to, and where each event sits. */
+/**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */
 export type TimeGrid_Serialize = {
 	view: GridView,
 	days: string[],

@@ -41,6 +41,11 @@ pub fn run() {
             std::fs::create_dir_all(&folder)?;
             let store = Store::open(folder.join(DOCUMENT_FILE), zones::SystemZones)?;
             app.manage(Shared(Arc::new(Mutex::new(store))));
+            // Dev builds print the frontend's navigation timings (`nav-timing …`) to the terminal.
+            #[cfg(debug_assertions)]
+            tauri::Listener::listen_any(app, "nav-timing", |event| {
+                println!("{}", event.payload().trim_matches('"'));
+            });
             Ok(())
         })
         .run(tauri::generate_context!());

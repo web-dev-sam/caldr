@@ -1,13 +1,30 @@
-import { Option } from 'effect'
+import { Array, Option, Result } from 'effect'
+import { AsyncData } from 'foldkit'
 
 import {
   type Clock,
+  type GridView,
   type Occurrence,
   type TimeGrid,
   type Type,
 } from '../../backend'
+import { LoadGrid } from './command'
 import * as Editor from './editor'
-import { ClockData, Drawer, GridData, MorningScroll, Screen } from './model'
+import { Message } from './message'
+import {
+  Adding,
+  ClockData,
+  Drawer,
+  Editing,
+  GridData,
+  type Model,
+  type Place,
+  Recoloring,
+  Renaming,
+  Screen,
+  TypesData,
+} from './model'
+import { addDays } from './time'
 
 export const work: Type = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -27,11 +44,28 @@ export const gridAtRest = {
   clock: ClockData.Loading(),
   screen: Screen.Wide(),
   grid: GridData.Idle(),
-  gridRequest: 1,
-  morningScroll: MorningScroll.Done(),
+  cache: [],
+  pendingGrids: [],
+  generation: 0,
+  maybeNavTiming: Option.none(),
   drawer: Drawer.Closed(),
   editor: Editor.closed,
 }
+
+/** A grid of `view` with no events, its `count` days from `first`, as Rust lays it out. */
+export const emptyGrid = (
+  view: GridView,
+  first: string,
+  count: number,
+): TimeGrid => ({
+  view,
+  days: Array.makeBy(count, day => addDays(first, day)),
+  previous: first,
+  next: first,
+  allDayRows: 0,
+  allDay: [],
+  timed: [],
+})
 
 /** Thursday 26 November 2026, 10:04:30 in Amsterdam. */
 export const clock: Clock = {
@@ -114,3 +148,87 @@ export const day: TimeGrid = {
     },
   ],
 }
+
+/** A short meeting on Tuesday 10 November, the `n`th of a busy day. */
+const meeting = (n: number): Occurrence => {
+  const start = `2026-11-10T${String(8 + n).padStart(2, '0')}:00:00`
+  return {
+    eventId: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`,
+    typeId: work.id,
+    title: `Meeting ${n}`,
+    when: { kind: 'timed', start, zone: 'Europe/Amsterdam', duration: 30 },
+    location: null,
+    description: '',
+    start,
+    end: start.replace(':00:00', ':30:00'),
+  }
+}
+
+/** Five meetings on Tuesday 10 November: more than a day in the month has lines for. */
+export const meetings = Array.makeBy(5, n => meeting(n + 1))
+
+/** November 2026 as Rust lays it out: six weeks from Monday 26 October to Sunday 6 December, with
+ *  the dentist, the holiday and a busy Tuesday. */
+export const month: TimeGrid = {
+  ...emptyGrid('month', '2026-10-26', 42),
+  previous: '2026-10-01',
+  next: '2026-12-01',
+  allDayRows: 1,
+  allDay: [{ occurrence: holiday, firstDay: 32, days: 2, row: 0 }],
+  timed: [
+    ...Array.map(meetings, (occurrence, n) => ({
+      occurrence,
+      day: 15,
+      startMinute: (9 + n) * 60,
+      endMinute: (9 + n) * 60 + 30,
+      column: 0,
+      columns: 1,
+    })),
+    {
+      occurrence: dentist,
+      day: 31,
+      startMinute: 540,
+      endMinute: 570,
+      column: 0,
+      columns: 1,
+    },
+  ],
+}
+
+/** The week of `monday`, with no events. */
+export const weekOf = (monday: string): TimeGrid => emptyGrid('week', monday, 7)
+
+export const thursday: Place = { view: 'week', date: '2026-11-26' }
+
+/** The week of 26 November on screen and in the cache, the clock read, the panel closed. */
+export const weekShown: Model = {
+  types: TypesData.Success({ data: [home, work] }),
+  newName: '',
+  adding: Adding.Idle(),
+  editing: Editing.Nothing(),
+  renaming: Renaming.Idle(),
+  recoloring: Recoloring.Idle(),
+  ...gridAtRest,
+  maybePlace: Option.some(thursday),
+  clock: AsyncData.Success({ data: clock }),
+  grid: GridData.Success({ data: week }),
+  cache: [week],
+}
+
+/** Rust's answer to `LoadGrid` for `place`, as a resolver: the Command and the Message it settles with. */
+export const answer = (place: Place, grid: TimeGrid, generation = 0) =>
+  [
+    LoadGrid({ place, generation }),
+    Message.SettledLoadGrid({
+      place,
+      generation,
+      result: Result.succeed(grid),
+    }),
+  ] as const
+
+/** The grids asked for again after a save on `weekShown`: Thursday's week and the weeks around it. */
+export const refetchedWeek = [
+  answer(thursday, week, 1),
+  answer({ view: 'week', date: '2026-12-03' }, weekOf('2026-11-30'), 1),
+  answer({ view: 'week', date: '2026-11-19' }, weekOf('2026-11-16'), 1),
+] as const

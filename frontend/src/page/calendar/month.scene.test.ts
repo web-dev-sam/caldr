@@ -1,0 +1,165 @@
+import { Option } from 'effect'
+import {
+  Command,
+  click,
+  expect,
+  expectOutMessage,
+  given,
+  label,
+  role,
+  scene,
+  selector,
+  text,
+} from 'foldkit/scene'
+import { modifyFields } from 'foldkit/struct'
+import { describe, test } from 'vitest'
+
+import { ScrollToMorning, monthDayId } from './command'
+import * as Editor from './editor'
+import { FocusTitle } from './editor/command'
+import { answer, dentist, emptyGrid, month, weekShown } from './fixture'
+import { Message, OutMessage } from './message'
+import { GridData } from './model'
+import { longDate } from './time'
+import { update } from './update'
+import { view } from './view'
+import { monthDraftId } from './view/monthGrid'
+
+const monthShown = modifyFields(weekShown, {
+  maybePlace: () => Option.some({ view: 'month' as const, date: '2026-11-26' }),
+  grid: () => GridData.Success({ data: month }),
+  cache: () => [month],
+})
+
+const dayButton = (date: string) =>
+  role('button', { name: `Open ${longDate(date)}` })
+
+describe('the month view', () => {
+  test('six weeks from Monday, today marked, days outside the month dimmed', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      expect(role('heading', { name: 'November 2026' })).toExist(),
+      expect(text('Nov 2026')).toExist(),
+      expect(role('button', { name: 'Month' })).toHaveAttr(
+        'aria-pressed',
+        'true',
+      ),
+      expect(role('button', { name: 'Next month' })).toExist(),
+      expect(selector('[aria-current="date"]')).toHaveText('26'),
+      expect(dayButton('2026-11-26')).toHaveAttr('aria-current', 'date'),
+      expect(dayButton('2026-10-26')).toHaveClass('text-muted-foreground'),
+      expect(dayButton('2026-12-06')).toHaveClass('text-muted-foreground'),
+      expect(dayButton('2026-11-01')).toHaveClass('text-foreground'),
+      expect(selector(`#${monthDayId('2026-10-26')}`)).toHaveClass(
+        'bg-muted/40',
+      ),
+    )
+  })
+
+  test('each day lists its events as chips with their start, under the bars of all-day events', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      expect(
+        role('list', { name: `Events on ${longDate('2026-11-26')}` }),
+      ).toExist(),
+      expect(role('button', { name: 'Dentist, 09:00–09:30' })).toHaveText(
+        '09:00 Dentist',
+      ),
+      expect(role('button', { name: 'Dentist, 09:00–09:30' })).toHaveStyle(
+        '--fill',
+        'var(--type-blue)',
+      ),
+      expect(role('button', { name: 'Holiday, all day' })).toHaveStyle(
+        '--fill',
+        'var(--type-green)',
+      ),
+    )
+  })
+
+  test('a day with more events than lines shows "+N more", which opens that day', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      expect(role('button', { name: 'Meeting 2, 10:00–10:30' })).toExist(),
+      expect(role('button', { name: 'Meeting 3, 11:00–11:30' })).toBeAbsent(),
+      click(role('button', { name: `3 more on ${longDate('2026-11-10')}` })),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'day', date: '2026-11-10' },
+        }),
+      ),
+      Command.resolveAll(
+        answer(
+          { view: 'day', date: '2026-11-10' },
+          emptyGrid('day', '2026-11-10', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-11' },
+          emptyGrid('day', '2026-11-11', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-09' },
+          emptyGrid('day', '2026-11-09', 1),
+        ),
+        [ScrollToMorning, Message.CompletedScrollToMorning()],
+      ),
+    )
+  })
+
+  test('clicking or tapping an empty part of a day opens an all-day draft on it, shown on that day', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      click(selector(`#${monthDayId('2026-11-12')}`)),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      expect(role('form', { name: 'New event' })).toExist(),
+      expect(role('checkbox', { name: 'All day' })).toHaveAttr(
+        'checked',
+        'true',
+      ),
+      expect(label('First day')).toHaveValue('2026-11-12'),
+      expect(selector(`#${monthDraftId}`)).toHaveText('New event'),
+    )
+  })
+
+  test('clicking a chip opens its event', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      click(role('button', { name: 'Dentist, 09:00–09:30' })),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      expect(role('form', { name: 'Edit event' })).toExist(),
+      expect(label('Title')).toHaveValue(dentist.title),
+    )
+  })
+
+  test('a day number opens that day', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      click(dayButton('2026-11-26')),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'day', date: '2026-11-26' },
+        }),
+      ),
+      Command.resolveAll(
+        answer(
+          { view: 'day', date: '2026-11-26' },
+          emptyGrid('day', '2026-11-26', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-27' },
+          emptyGrid('day', '2026-11-27', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-25' },
+          emptyGrid('day', '2026-11-25', 1),
+        ),
+        [ScrollToMorning, Message.CompletedScrollToMorning()],
+      ),
+    )
+  })
+})

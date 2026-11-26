@@ -1,26 +1,10 @@
-import { Option, Result } from 'effect'
+import { Option } from 'effect'
 import { AsyncData } from 'foldkit'
-import {
-  Command,
-  expectNoOutMessage,
-  expectOutMessage,
-  given,
-  message,
-  model,
-  story,
-} from 'foldkit/story'
+import { Command, given, message, model, story } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
-import {
-  LoadClock,
-  LoadGrid,
-  LocateSlot,
-  ScrollToMorning,
-  WaitForNextMinute,
-  gridScrollerId,
-  newEventButtonId,
-} from './command'
+import { LocateSlot, gridScrollerId, newEventButtonId } from './command'
 import * as Editor from './editor'
 import {
   AddEvent,
@@ -29,36 +13,12 @@ import {
   UpdateEvent,
 } from './editor/command'
 import { Panel, Saving, Target } from './editor/model'
-import { clock, day, dentist, gridAtRest, home, week, work } from './fixture'
-import { Message, OutMessage } from './message'
-import {
-  Adding,
-  Editing,
-  GridData,
-  type Model,
-  MorningScroll,
-  Recoloring,
-  Renaming,
-  Screen,
-  TypesData,
-} from './model'
-import { changedPlace, init, update } from './update'
+import { dentist, home, refetchedWeek, week, weekShown, work } from './fixture'
+import { Message } from './message'
+import { GridData, type Model } from './model'
+import { update } from './update'
 
-const thursday = { view: 'week' as const, date: '2026-11-26' }
-
-/** The week of 26 November on screen, the clock read, the panel closed. */
-const shown: Model = {
-  types: TypesData.Success({ data: [home, work] }),
-  newName: '',
-  adding: Adding.Idle(),
-  editing: Editing.Nothing(),
-  renaming: Renaming.Idle(),
-  recoloring: Recoloring.Idle(),
-  ...gridAtRest,
-  maybePlace: Option.some(thursday),
-  clock: AsyncData.Success({ data: clock }),
-  grid: GridData.Success({ data: week }),
-}
+const shown = weekShown
 
 const dentistBlockId = `event-${dentist.eventId}-3`
 
@@ -74,6 +34,9 @@ const openFields = (model: Model) =>
   })
 
 const isClosed = (model: Model) => Panel.guards.Closed(model.editor.panel)
+
+/** The grids a save asks for again: Thursday's week and the weeks on either side, after the save. */
+const refetchCommands = refetchedWeek.map(([command]) => command)
 
 /** A draft at 10:10 on Thursday, opened from New event, titled Lunch. */
 const lunchDraft = {
@@ -95,204 +58,6 @@ const lunchDraft = {
 
 const withEditor = (panel: Panel, lastSaveRequest: number): Model =>
   modifyFields(shown, { editor: () => ({ panel, lastSaveRequest }) })
-
-describe('the grid', () => {
-  test('opening on a place loads its grid and scrolls it to the morning once', () => {
-    const opened = init(Option.some(thursday))
-    expect(opened.commands?.map(command => command.name)).toEqual([
-      'ListTypes',
-      'LoadClock',
-      'MeasureScreen',
-      'LoadGrid',
-    ])
-    story(
-      update,
-      given(opened.model),
-      message(
-        Message.SettledLoadGrid({ request: 1, result: Result.succeed(week) }),
-      ),
-      Command.expectExact(ScrollToMorning()),
-      Command.resolve(ScrollToMorning, Message.CompletedScrollToMorning()),
-      model(model => {
-        expect(model.grid).toEqual(GridData.Success({ data: week }))
-        expect(model.morningScroll).toEqual(MorningScroll.Done())
-      }),
-    )
-  })
-
-  test('a new place keeps the old grid on screen until its own arrives, and late answers are dropped', () => {
-    const next = { view: 'day' as const, date: '2026-11-26' }
-    const moved = changedPlace(shown, Option.some(next))
-    expect(moved.commands?.map(({ name, args }) => [name, args])).toEqual([
-      ['LoadGrid', { ...next, request: 2 }],
-    ])
-    expect(moved.model.grid).toEqual(GridData.Refreshing({ data: week }))
-    story(
-      update,
-      given(moved.model),
-      message(
-        Message.SettledLoadGrid({ request: 1, result: Result.succeed(week) }),
-      ),
-      model(model => {
-        expect(model.grid).toEqual(GridData.Refreshing({ data: week }))
-      }),
-      message(
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(day) }),
-      ),
-      model(model => {
-        expect(model.grid).toEqual(GridData.Success({ data: day }))
-      }),
-    )
-  })
-
-  test('the same place again asks for nothing', () => {
-    expect(changedPlace(shown, Option.some(thursday))).toEqual({
-      model: shown,
-    })
-  })
-
-  test('the arrows step a week or a day from the place, which loads at once and goes to the address', () => {
-    story(
-      update,
-      given(shown),
-      message(Message.ClickedNext()),
-      expectOutMessage(
-        OutMessage.RequestedPlace({
-          place: { view: 'week', date: '2026-12-03' },
-        }),
-      ),
-      Command.expectExact(
-        LoadGrid({ view: 'week', date: '2026-12-03', request: 2 }),
-      ),
-      model(model => {
-        expect(model.maybePlace).toEqual(
-          Option.some({ view: 'week', date: '2026-12-03' }),
-        )
-        expect(model.grid).toEqual(GridData.Refreshing({ data: week }))
-      }),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(week) }),
-      ),
-    )
-    story(
-      update,
-      given(
-        modifyFields(shown, {
-          maybePlace: () => Option.some({ view: 'day', date: '2026-03-01' }),
-        }),
-      ),
-      message(Message.ClickedPrevious()),
-      expectOutMessage(
-        OutMessage.RequestedPlace({
-          place: { view: 'day', date: '2026-02-28' },
-        }),
-      ),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(day) }),
-      ),
-    )
-  })
-
-  test('a press while the grid is still loading steps from the place asked for, not the grid on screen', () => {
-    story(
-      update,
-      given(
-        modifyFields(shown, {
-          maybePlace: () => Option.some({ view: 'week', date: '2026-12-03' }),
-          grid: () => GridData.Refreshing({ data: week }),
-          gridRequest: () => 2,
-        }),
-      ),
-      message(Message.ClickedNext()),
-      expectOutMessage(
-        OutMessage.RequestedPlace({
-          place: { view: 'week', date: '2026-12-10' },
-        }),
-      ),
-      Command.expectExact(
-        LoadGrid({ view: 'week', date: '2026-12-10', request: 3 }),
-      ),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 3, result: Result.succeed(week) }),
-      ),
-      message(Message.ClickedView({ view: 'day' })),
-      expectOutMessage(
-        OutMessage.RequestedPlace({
-          place: { view: 'day', date: '2026-12-10' },
-        }),
-      ),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 4, result: Result.succeed(day) }),
-      ),
-    )
-  })
-
-  test('Today and the view switch on the place already shown ask for nothing', () => {
-    story(
-      update,
-      given(shown),
-      message(Message.ClickedToday()),
-      expectNoOutMessage(),
-      Command.expectNone(),
-      message(Message.ClickedView({ view: 'week' })),
-      expectNoOutMessage(),
-      Command.expectNone(),
-    )
-    story(
-      update,
-      given(
-        modifyFields(shown, {
-          maybePlace: () => Option.some({ view: 'day', date: '2027-01-04' }),
-        }),
-      ),
-      message(Message.ClickedToday()),
-      expectOutMessage(
-        OutMessage.RequestedPlace({
-          place: { view: 'day', date: '2026-11-26' },
-        }),
-      ),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(day) }),
-      ),
-    )
-  })
-
-  test('at / the page chooses today, in the day view on a narrow window', () => {
-    story(
-      update,
-      given(
-        modifyFields(shown, {
-          maybePlace: () => Option.none(),
-          screen: () => Screen.Unmeasured(),
-        }),
-      ),
-      message(Message.CompletedMeasureScreen({ isNarrow: true })),
-      expectOutMessage(
-        OutMessage.ChoseHome({ place: { view: 'day', date: '2026-11-26' } }),
-      ),
-    )
-  })
-
-  test('the clock is read again when the minute turns', () => {
-    story(
-      update,
-      given(shown),
-      message(Message.SettledLoadClock({ result: Result.succeed(clock) })),
-      Command.expectExact(WaitForNextMinute({ seconds: 30 })),
-      Command.resolve(WaitForNextMinute, Message.CompletedWaitForNextMinute()),
-      Command.expectExact(LoadClock()),
-      Command.resolve(
-        LoadClock,
-        Message.SettledLoadClock({ result: Result.fail('stopped') }),
-      ),
-    )
-  })
-})
 
 describe('creating an event', () => {
   test('a press on an empty slot opens a draft there, of the first type, with the title focused', () => {
@@ -327,7 +92,7 @@ describe('creating an event', () => {
     )
   })
 
-  test('typing a title and pressing Enter adds the event, reloads the grid and focuses New event again', () => {
+  test('typing a title and pressing Enter adds the event, reloads the grids and focuses New event again', () => {
     story(
       update,
       given(shown),
@@ -368,14 +133,14 @@ describe('creating an event', () => {
         expect(model.grid).toEqual(GridData.Refreshing({ data: week }))
       }),
       Command.expectExact(
-        LoadGrid({ ...thursday, request: 2 }),
+        ...refetchCommands,
         FocusOpener({ elementId: newEventButtonId }),
       ),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(week) }),
-      ),
+      Command.resolveAll(...refetchedWeek),
+      model(model => {
+        expect(model.grid).toEqual(GridData.Success({ data: week }))
+      }),
     )
   })
 
@@ -497,7 +262,7 @@ describe('creating an event', () => {
 })
 
 describe('a save that outlives its panel', () => {
-  test('closing the panel while it saves still reloads the grid once the save lands', () => {
+  test('closing the panel while it saves still reloads the grids once the save lands', () => {
     story(
       update,
       given(
@@ -512,11 +277,8 @@ describe('a save that outlives its panel', () => {
         expect(isClosed(model)).toBe(true)
       }),
       message(editorMessage(Editor.Message.SucceededSaveEvent({ request: 1 }))),
-      Command.expectExact(LoadGrid({ ...thursday, request: 2 })),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(week) }),
-      ),
+      Command.expectExact(...refetchCommands),
+      Command.resolveAll(...refetchedWeek),
       model(model => {
         expect(isClosed(model)).toBe(true)
       }),
@@ -545,10 +307,7 @@ describe('a save that outlives its panel', () => {
       model(model => {
         expect(model.editor.panel).toEqual(later)
       }),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(week) }),
-      ),
+      Command.resolveAll(...refetchedWeek),
     )
   })
 })
@@ -607,14 +366,11 @@ describe('editing an event', () => {
         Editor.Message.SucceededSaveEvent({ request: 1 }),
       ),
       Command.expectExact(
-        LoadGrid({ ...thursday, request: 2 }),
+        ...refetchCommands,
         FocusOpener({ elementId: dentistBlockId }),
       ),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
-      Command.resolve(
-        LoadGrid,
-        Message.SettledLoadGrid({ request: 2, result: Result.succeed(week) }),
-      ),
+      Command.resolveAll(...refetchedWeek),
       model(model => {
         expect(isClosed(model)).toBe(true)
       }),

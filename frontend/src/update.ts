@@ -7,7 +7,7 @@ import { toString as urlToString } from 'foldkit/url'
 import { Message } from './message'
 import { type Model } from './model'
 import { Calendar } from './page'
-import { AppRoute, calendarRouter, placeOf, urlToAppRoute } from './route'
+import { AppRoute, placeOf, placeRouter, urlToAppRoute } from './route'
 
 // COMMAND
 
@@ -18,7 +18,8 @@ export const NavigateInternal = Command.define('NavigateInternal', {
     pushUrl(url).pipe(Effect.as(Message.CompletedNavigateInternal())),
 })
 
-/** Replaces `/` with the place the calendar chose, so Back does not land on `/` again. */
+/** Replaces the address without a step in the history: `/` with the place the calendar chose, so Back
+ *  does not land on `/` again, and a place within the days already shown. */
 export const RedirectInternal = Command.define('RedirectInternal', {
   args: { url: Schema.String },
   messages: [Message.CompletedNavigateInternal],
@@ -46,14 +47,20 @@ const foldCalendarOutMessage = Calendar.OutMessage.match<
       AppRoute.guards.Home(model.route)
         ? {
             model,
-            commands: [RedirectInternal({ url: calendarRouter(place) })],
+            commands: [RedirectInternal({ url: placeRouter(place) })],
           }
         : { model },
   RequestedPlace:
     ({ place }) =>
     model => ({
       model,
-      commands: [NavigateInternal({ url: calendarRouter(place) })],
+      commands: [NavigateInternal({ url: placeRouter(place) })],
+    }),
+  ReplacedPlace:
+    ({ place }) =>
+    model => ({
+      model,
+      commands: [RedirectInternal({ url: placeRouter(place) })],
     }),
 })
 

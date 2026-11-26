@@ -1,5 +1,7 @@
 import { Effect, Match, Option, Schema } from 'effect'
 
+import { emit } from '@tauri-apps/api/event'
+
 import { commands } from './generated/bindings'
 import {
   AppErrorSchema,
@@ -121,7 +123,7 @@ export const recolorType = (id: string, color: Color) =>
 
 export const nowAndZone = call(Clock, () => commands.nowAndZone())
 
-/** The day or week around `date` (`YYYY-MM-DD`), laid out by Rust. */
+/** The day, week or month around `date` (`YYYY-MM-DD`), laid out by Rust. */
 export const occurrences = (view: GridView, date: string) =>
   call(TimeGrid, () => commands.occurrences(view, date))
 
@@ -136,3 +138,8 @@ export const deleteEvent = (id: string) =>
 
 export const restoreEvent = (id: string) =>
   call(Schema.Null, () => commands.restoreEvent(id))
+
+/** Dev builds: a `nav-timing …` line for the terminal the app runs in (Rust prints what it hears). A
+ *  line that does not arrive is no loss, so a failure is ignored. */
+export const logNavTiming = (line: string): Effect.Effect<void> =>
+  Effect.tryPromise(() => emit('nav-timing', line)).pipe(Effect.ignore)

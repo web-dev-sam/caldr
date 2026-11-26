@@ -113,6 +113,11 @@ decision +title:
 screenshot out data="":
     scripts/screenshot "{{ out }}" {{ data }}
 
+# Dev only: key press to painted grid in the debug app (dev frontend) on a virtual display, from an empty data
+# folder or the one given; prints the app's `nav-timing` lines and a summary. A proxy: software rendering.
+nav-timing data="" rounds="15":
+    scripts/nav-timing "{{ data }}" "{{ rounds }}"
+
 # Cold start of the release APK on the connected phone or emulator: TotalTime of `am start -W` per run, and the median.
 startup-time runs="5":
     scripts/startup-time "{{ runs }}"

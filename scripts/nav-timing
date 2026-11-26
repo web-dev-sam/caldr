@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Dev only: how long a key press takes to paint the next week, month or day in the debug app built with a
+# dev frontend, on a virtual display: `scripts/nav-timing [data folder] [rounds]`. The app logs a
+# `nav-timing <ms> <view> <date> cache hit|miss` line per press (dev builds only); this presses the keys
+# through XTEST, prints those lines and a summary per view and cache outcome. Software rendering on a
+# virtual display: the figures are a proxy for the desktop, not the desktop.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+data=$(realpath -m "${1:-$(mktemp -d)}")
+rounds=${2:-15}
+mkdir -p "$data"
+
+log=$(mktemp)
+# A development build (`NODE_ENV=development`) makes `import.meta.env.DEV` true, which turns the log on.
+cargo tauri build --debug --no-bundle \
+    --config '{"build":{"beforeBuildCommand":{"script":"NODE_ENV=development pnpm build --mode development","cwd":"../frontend"}}}' \
+    >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+
+# Each key, then a pause long enough for the neighbour behind it to arrive. First → and ← between this week
+# and the next (where a seeded folder has its events), then a walk on and back through the weeks, the
+# months (M) and the days (D), and W back to the week. All but the view switches find their place cached.
+keys=()
+for _ in $(seq "$rounds"); do keys+=(Right Left); done
+for _ in $(seq "$rounds"); do keys+=(Right); done
+for _ in $(seq "$rounds"); do keys+=(Left); done
+keys+=(m)
+for _ in $(seq 5); do keys+=(Right); done
+for _ in $(seq 5); do keys+=(Left); done
+keys+=(d)
+for _ in $(seq 5); do keys+=(Right); done
+keys+=(w)
+
+out=$(mktemp)
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$data" \
+    xvfb-run -a -s "-screen 0 900x700x24" bash -c '
+        out=$1; shift
+        target/debug/caldr >"$out" 2>&1 & app=$!
+        sleep "${CALDR_NAV_WAIT:-8}"
+        python3 - "$@" <<"PY"
+import ctypes, sys, time
+
+x11 = ctypes.CDLL("libX11.so.6")
+xtst = ctypes.CDLL("libXtst.so.6")
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XStringToKeysym.restype = ctypes.c_ulong
+x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
+x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x11.XFlush.argtypes = [ctypes.c_void_p]
+xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+
+display = x11.XOpenDisplay(None)
+# The pointer over the top bar title (nothing to press there), and a click to give the page focus.
+xtst.XTestFakeMotionEvent(display, -1, 420, 24, 0)
+xtst.XTestFakeButtonEvent(display, 1, 1, 0)
+xtst.XTestFakeButtonEvent(display, 1, 0, 0)
+x11.XFlush(display)
+time.sleep(0.5)
+for name in sys.argv[1:]:
+    code = x11.XKeysymToKeycode(display, x11.XStringToKeysym(name.encode()))
+    xtst.XTestFakeKeyEvent(display, code, 1, 0)
+    xtst.XTestFakeKeyEvent(display, code, 0, 0)
+    x11.XFlush(display)
+    time.sleep(0.4)
+PY
+        sleep 1
+        kill "$app"
+    ' _ "$out" "${keys[@]}"
+
+if ! grep '^nav-timing' "$out"; then
+    echo "nav-timing: the app logged no timings; its output:" >&2
+    tail -30 "$out" >&2
+    exit 1
+fi
+echo
+# Per view and cache outcome: the key press to the paint, and the part of it from the start of the frame
+# that rendered the new grid (the page's own work; the rest is the wait for that frame).
+grep '^nav-timing' "$out" | awk '
+    function sorted(list, values,    n, i, j, swap) {
+        n = split(substr(list, 2), values, " ")
+        for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++)
+            if (values[j] + 0 < values[i] + 0) { swap = values[i]; values[i] = values[j]; values[j] = swap }
+        return n
+    }
+    {
+        key = $3 " cache " $6
+        frame = $8; sub(",", "", frame)
+        totals[key] = totals[key] " " $2
+        works[key] = works[key] " " ($2 - frame)
+    }
+    END {
+        for (key in totals) {
+            n = sorted(totals[key], total)
+            sorted(works[key], work)
+            printf "%-16s n=%-3d key to paint: median %5.1f ms, max %5.1f ms; in its frame: median %5.1f ms, max %5.1f ms\n",
+                key, n, total[int((n + 1) / 2)], total[n], work[int((n + 1) / 2)], work[n]
+        }
+    }' | sort

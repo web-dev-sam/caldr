@@ -85,7 +85,7 @@ async fn now_and_zone() -> Result<Clock, AppError> {
     .await
 }
 
-/// The day or week view around `date`, on the home zone's clock.
+/// The day, week or month view around `date`, on the home zone's clock.
 #[tauri::command]
 #[specta::specta]
 async fn occurrences(

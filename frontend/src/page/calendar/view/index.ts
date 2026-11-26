@@ -9,6 +9,7 @@ import * as Editor from '../editor'
 import { Message } from '../message'
 import { type Model } from '../model'
 import { minuteOf, minutesPerDay, today } from '../time'
+import { type MonthDraft, monthGridView } from './monthGrid'
 import { drawerBackdropView, sidebarView } from './sidebar'
 import { type Draft, timeGridView } from './timeGrid'
 import { topBarView } from './topBar'
@@ -71,34 +72,55 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
     onData: grid => {
       const types = AsyncData.getOrElse(model.types, () => [])
       const maybeClock = AsyncData.getData(model.clock)
-      return timeGridView(
-        {
-          grid,
-          colorOf: typeId =>
-            Option.match(
-              Array.findFirst(types, type => type.id === typeId),
-              {
-                onNone: (): Color => 'slate',
-                onSome: type => type.color,
-              },
-            ),
-          maybeToday: Option.map(maybeClock, today),
-          nowMinute: Option.match(maybeClock, {
-            onNone: () => 0,
-            onSome: clock => minuteOf(clock.now),
-          }),
-          maybeDraft: draftOf(model.editor, grid),
-          maybeOpenEventId: Editor.Panel.match(model.editor.panel, {
-            Closed: () => Option.none(),
-            Open: ({ target }) =>
-              Editor.Target.guards.Existing(target)
-                ? Option.some(target.eventId)
-                : Option.none(),
-          }),
-        },
-        h,
-      )
+      const common = {
+        grid,
+        colorOf: (typeId: string) =>
+          Option.match(
+            Array.findFirst(types, type => type.id === typeId),
+            {
+              onNone: (): Color => 'slate',
+              onSome: type => type.color,
+            },
+          ),
+        maybeToday: Option.map(maybeClock, today),
+        maybeOpenEventId: Editor.Panel.match(model.editor.panel, {
+          Closed: () => Option.none(),
+          Open: ({ target }) =>
+            Editor.Target.guards.Existing(target)
+              ? Option.some(target.eventId)
+              : Option.none(),
+        }),
+      }
+      return grid.view === 'month'
+        ? monthGridView(
+            { ...common, maybeDraft: monthDraftOf(model.editor, grid) },
+            h,
+          )
+        : timeGridView(
+            {
+              ...common,
+              nowMinute: Option.match(maybeClock, {
+                onNone: () => 0,
+                onSome: clock => minuteOf(clock.now),
+              }),
+              maybeDraft: draftOf(model.editor, grid),
+            },
+            h,
+          )
     },
+  })
+
+/** A new event in the panel, as a chip on its day if that day is shown. */
+const monthDraftOf = (
+  editor: Editor.Model,
+  grid: TimeGrid,
+): Option.Option<MonthDraft> =>
+  Editor.Panel.match(editor.panel, {
+    Closed: () => Option.none(),
+    Open: ({ target, fields }) =>
+      Editor.Target.guards.New(target) && grid.days.includes(fields.date)
+        ? Option.some({ date: fields.date, title: fields.title })
+        : Option.none(),
   })
 
 /** A new timed event in the panel, drawn on its day if that day is shown. */

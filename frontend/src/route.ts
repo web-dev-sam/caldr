@@ -1,6 +1,6 @@
 import { Option, Schema, pipe } from 'effect'
 import { Route } from 'foldkit'
-import { defineRouteUnion, schemaSegment, slash } from 'foldkit/route'
+import { defineRouteUnion, literal, schemaSegment, slash } from 'foldkit/route'
 
 import { GridView } from './backend'
 import { Calendar } from './page'
@@ -24,10 +24,21 @@ const DateSegment = Schema.String.pipe(
   Schema.check(Schema.makeFilter(isCalendarDate)),
 )
 
+/** A month in the address, `YYYY-MM`. */
+const MonthSegment = Schema.String.pipe(
+  Schema.check(
+    Schema.makeFilter((text: string) => isCalendarDate(`${text}-01`)),
+  ),
+)
+
+/** The views whose address names a day. */
+const DayView = Schema.Literals(['day', 'week'])
+
 export const AppRoute = defineRouteUnion({
   /** `/`: the calendar chooses today's week, or today's day on a narrow window. */
   Home: {},
-  Calendar: { view: GridView, date: DateSegment },
+  Calendar: { view: DayView, date: DateSegment },
+  Month: { month: MonthSegment },
   NotFound: { path: Schema.String },
 })
 export type AppRoute = typeof AppRoute.Type
@@ -35,12 +46,19 @@ export type AppRoute = typeof AppRoute.Type
 export const homeRouter = pipe(Route.root, Route.mapTo(AppRoute.Home))
 
 export const calendarRouter = pipe(
-  schemaSegment('view', GridView),
+  schemaSegment('view', DayView),
   slash(schemaSegment('date', DateSegment)),
   Route.mapTo(AppRoute.Calendar),
 )
 
-/** A view with a date that is no day (`/week/2026-02-30`, `/day/soon`) opens like `/`, on today. */
+export const monthRouter = pipe(
+  literal('month'),
+  slash(schemaSegment('month', MonthSegment)),
+  Route.mapTo(AppRoute.Month),
+)
+
+/** A view with a date that is no day or month (`/week/2026-02-30`, `/month/2026-11-26`) opens like
+ *  `/`, on today. */
 const unreadableDateRouter = pipe(
   schemaSegment('view', GridView),
   slash(Route.string('date')),
@@ -51,12 +69,21 @@ const unreadableDateRouter = pipe(
 )
 
 export const urlToAppRoute = Route.parseUrlWithFallback(
-  Route.oneOf(calendarRouter, unreadableDateRouter, homeRouter),
+  Route.oneOf(monthRouter, calendarRouter, unreadableDateRouter, homeRouter),
   AppRoute.NotFound,
 )
 
-/** The calendar place an address names: `None` at `/` and elsewhere. */
+/** The address of a calendar place: `/week/2026-11-26`, or `/month/2026-11` for any day in November. */
+export const placeRouter = (place: Calendar.Place): string =>
+  place.view === 'month'
+    ? monthRouter({ month: place.date.slice(0, 7) })
+    : calendarRouter({ view: place.view, date: place.date })
+
+/** The calendar place an address names: `None` at `/` and elsewhere. A month opens on its 1st. */
 export const placeOf = (route: AppRoute): Option.Option<Calendar.Place> =>
-  AppRoute.guards.Calendar(route)
-    ? Option.some({ view: route.view, date: route.date })
-    : Option.none()
+  AppRoute.match<Option.Option<Calendar.Place>>(route, {
+    Calendar: ({ view, date }) => Option.some({ view, date }),
+    Month: ({ month }) => Option.some({ view: 'month', date: `${month}-01` }),
+    Home: () => Option.none(),
+    NotFound: () => Option.none(),
+  })

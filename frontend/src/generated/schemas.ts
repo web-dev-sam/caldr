@@ -87,7 +87,7 @@ export const EventPatchSchema = Schema.Struct({
 	description: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
 
-export const GridViewSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week")]);
+export const GridViewSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week"), Schema.Literal("month")]);
 
 export const MinutesSchema = Schema.Int;
 

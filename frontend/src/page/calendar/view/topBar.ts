@@ -10,21 +10,32 @@ import { type GridView } from '../../../backend'
 import { drawerButtonId, newEventButtonId } from '../command'
 import { Message } from '../message'
 import { Drawer, type Model } from '../model'
-import { rangeTitle } from '../time'
+import { gridTitle } from '../time'
 import { typesDrawerId } from './sidebar'
 
 // VIEW
 
-const views: ReadonlyArray<Readonly<{ view: GridView; label: string }>> = [
-  { view: 'day', label: 'Day' },
-  { view: 'week', label: 'Week' },
+const views: ReadonlyArray<
+  Readonly<{ view: GridView; label: string; key: string }>
+> = [
+  { view: 'day', label: 'Day', key: 'D' },
+  { view: 'week', label: 'Week', key: 'W' },
+  { view: 'month', label: 'Month', key: 'M' },
 ]
 
+/** A button's keyboard shortcut, announced (`aria-keyshortcuts`) and shown on hover (`title`). */
+const shortcutAttributes = (
+  h: HtmlBuilder<Message>,
+  title: string,
+  keys: string,
+) => [h.Title(title), h.AriaKeyshortcuts(keys)]
+
 /** The types drawer (phone-narrow windows only), Today and the arrows on the left, the shown days as
- *  the title, the view switch and a new event on the right. */
+ *  the title (compact on a narrow window), the view switch and a new event on the right. */
 export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const maybeView = Option.map(model.maybePlace, place => place.view)
-  const unit = Option.contains(maybeView, 'day') ? 'day' : 'week'
+  const unit = Option.getOrElse(maybeView, (): GridView => 'week')
+  const title = Option.map(AsyncData.getData(model.grid), gridTitle)
   return h.header(
     [h.Class('flex h-12 shrink-0 items-center gap-1 px-2 sm:px-3')],
     [
@@ -45,7 +56,12 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
         h,
       ),
       button(
-        { onClick: Message.ClickedToday(), variant: 'secondary', size: 'sm' },
+        {
+          onClick: Message.ClickedToday(),
+          variant: 'secondary',
+          size: 'sm',
+          attributes: shortcutAttributes(h, 'Today (T)', 'T'),
+        },
         'Today',
         h,
       ),
@@ -54,7 +70,14 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
           onClick: Message.ClickedPrevious(),
           variant: 'ghost',
           size: 'icon-sm',
-          attributes: [h.AriaLabel(`Previous ${unit}`)],
+          attributes: [
+            h.AriaLabel(`Previous ${unit}`),
+            ...shortcutAttributes(
+              h,
+              `Previous ${unit} (← or K)`,
+              'ArrowLeft K',
+            ),
+          ],
         },
         icon(h, ChevronLeft),
         h,
@@ -64,30 +87,64 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
           onClick: Message.ClickedNext(),
           variant: 'ghost',
           size: 'icon-sm',
-          attributes: [h.AriaLabel(`Next ${unit}`)],
+          attributes: [
+            h.AriaLabel(`Next ${unit}`),
+            ...shortcutAttributes(h, `Next ${unit} (→ or J)`, 'ArrowRight J'),
+          ],
         },
         icon(h, ChevronRight),
         h,
       ),
       h.h2(
-        [h.Class('ml-1 min-w-0 truncate text-sm font-medium')],
         [
-          Option.match(AsyncData.getData(model.grid), {
-            onNone: () => '',
-            onSome: grid => rangeTitle(grid.days),
+          h.Class('ml-1 min-w-0 truncate text-sm font-medium'),
+          ...Option.match(title, {
+            onNone: () => [],
+            onSome: ({ full }) => [h.AriaLabel(full)],
           }),
         ],
+        Option.match(title, {
+          onNone: () => [],
+          onSome: ({ full, compact }) => [
+            h.span([h.Class('hidden sm:inline')], [full]),
+            h.span([h.Class('sm:hidden')], [compact]),
+          ],
+        }),
       ),
       h.div(
         [h.Class('ml-auto flex shrink-0 items-center gap-1')],
         [
+          // NOTE: a phone-narrow window has no room for three buttons beside the title: one native
+          // select names the view shown instead.
+          h.select(
+            [
+              h.AriaLabel('View'),
+              h.Class(
+                'h-7 rounded-md bg-muted px-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden',
+              ),
+              h.OnChange(value =>
+                Message.ClickedView({
+                  view: Option.match(
+                    Array.findFirst(views, choice => choice.view === value),
+                    { onNone: () => unit, onSome: choice => choice.view },
+                  ),
+                }),
+              ),
+            ],
+            Array.map(views, ({ view, label }) =>
+              h.option(
+                [h.Value(view), h.Selected(Option.contains(maybeView, view))],
+                [label],
+              ),
+            ),
+          ),
           h.div(
             [
               h.Role('group'),
               h.AriaLabel('View'),
-              h.Class('flex rounded-md bg-muted p-0.5'),
+              h.Class('hidden rounded-md bg-muted p-0.5 sm:flex'),
             ],
-            Array.map(views, ({ view, label }) => {
+            Array.map(views, ({ view, label, key }) => {
               const isShown = Option.contains(maybeView, view)
               return button(
                 {
@@ -97,7 +154,10 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
                   className: isShown
                     ? 'bg-background text-foreground shadow-xs hover:bg-background'
                     : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
-                  attributes: [h.AriaPressed(String(isShown))],
+                  attributes: [
+                    h.AriaPressed(String(isShown)),
+                    ...shortcutAttributes(h, `${label} (${key})`, key),
+                  ],
                 },
                 label,
                 h,
@@ -108,7 +168,11 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
             {
               onClick: Message.ClickedNewEvent(),
               size: 'sm',
-              attributes: [h.Id(newEventButtonId), h.AriaLabel('New event')],
+              attributes: [
+                h.Id(newEventButtonId),
+                h.AriaLabel('New event'),
+                ...shortcutAttributes(h, 'New event (N)', 'N'),
+              ],
             },
             [
               icon(h, Plus, 'size-3.5', 'inline-start'),

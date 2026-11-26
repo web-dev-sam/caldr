@@ -1,7 +1,7 @@
-import { type Clock } from '../../backend'
+import { type Clock, type GridView, type TimeGrid } from '../../backend'
 
 /** Civil dates and times arrive from Rust as ISO strings (`2026-11-26T09:05:00`); the page reads their
- *  parts and formats them. The only arithmetic here is stepping a date by whole days. */
+ *  parts and formats them. The only arithmetic here is stepping a date by whole days or months. */
 
 export const minutesPerDay = 24 * 60
 
@@ -28,6 +28,21 @@ export const addDays = (date: string, days: number): string => {
   return noon.toISOString().slice(0, 10)
 }
 
+/** `YYYY-MM` of a date. */
+export const monthOf = (date: string): string => date.slice(0, 7)
+
+/** The first day of the month `months` months after (or before, when negative) `date`'s. */
+export const addMonths = (date: string, months: number): string => {
+  const noon = asUtcNoon(`${monthOf(date)}-01`)
+  noon.setUTCMonth(noon.getUTCMonth() + months)
+  return noon.toISOString().slice(0, 10)
+}
+
+/** The month a month grid shows. Rust lays it out from the week holding the 1st, at most six days
+ *  before it, over at least four weeks, so its sixteenth day always falls in the month. */
+export const shownMonth = (grid: TimeGrid): string =>
+  monthOf(grid.days[15] ?? grid.days[0] ?? '')
+
 const weekdayFormat = new Intl.DateTimeFormat('en-GB', {
   weekday: 'short',
   timeZone: 'UTC',
@@ -39,8 +54,29 @@ const longDayFormat = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
   timeZone: 'UTC',
 })
+const shortDayFormat = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+})
 const rangeFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+const shortRangeFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+})
+const longMonthFormat = new Intl.DateTimeFormat('en-GB', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+const shortMonthFormat = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
   year: 'numeric',
   timeZone: 'UTC',
@@ -51,14 +87,37 @@ export const weekdayName = (date: string): string =>
 
 export const dayOfMonth = (date: string): number => Number(date.slice(8, 10))
 
-/** The days shown as a title: `Thursday 26 November 2026`, or `23–29 Nov 2026`. */
-export const rangeTitle = (days: ReadonlyArray<string>): string => {
-  const [first] = days
-  const last = days.at(-1)
+/** `Thursday 26 November 2026`. */
+export const longDate = (date: string): string =>
+  longDayFormat.format(asUtcNoon(date))
+
+/** What a grid shows, as a title: in full, and compact for a narrow window. */
+export type Title = Readonly<{ full: string; compact: string }>
+
+/** `Thursday 26 November 2026` (`Thu 26 Nov`), `23–29 Nov 2026` (`23–29 Nov`), or `November 2026`
+ *  (`Nov 2026`). */
+export const gridTitle = (grid: TimeGrid): Title => {
+  const [first] = grid.days
+  const last = grid.days.at(-1)
   if (first === undefined || last === undefined) {
-    return ''
+    return { full: '', compact: '' }
   }
-  return first === last
-    ? longDayFormat.format(asUtcNoon(first))
-    : rangeFormat.formatRange(asUtcNoon(first), asUtcNoon(last))
+  const titles: Record<GridView, () => Title> = {
+    day: () => ({
+      full: longDate(first),
+      compact: shortDayFormat.format(asUtcNoon(first)),
+    }),
+    week: () => ({
+      full: rangeFormat.formatRange(asUtcNoon(first), asUtcNoon(last)),
+      compact: shortRangeFormat.formatRange(asUtcNoon(first), asUtcNoon(last)),
+    }),
+    month: () => {
+      const month = asUtcNoon(`${shownMonth(grid)}-01`)
+      return {
+        full: longMonthFormat.format(month),
+        compact: shortMonthFormat.format(month),
+      }
+    },
+  }
+  return titles[grid.view]()
 }

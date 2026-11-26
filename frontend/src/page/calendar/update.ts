@@ -2,7 +2,7 @@ import { Array, Option, Result } from 'effect'
 import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
-import { type Clock } from '../../backend'
+import { type Clock, type GridView, type TimeGrid } from '../../backend'
 import {
   AddType,
   CheckWindowFocus,
@@ -13,6 +13,7 @@ import {
   LoadClock,
   LoadGrid,
   LocateSlot,
+  LogNavTiming,
   MeasureScreen,
   RecolorType,
   RenameType,
@@ -22,11 +23,12 @@ import {
   drawerButtonId,
   drawerCloseId,
   gridScrollerId,
+  monthGridId,
   nameButtonId,
   newEventButtonId,
 } from './command'
 import * as Editor from './editor'
-import { Message, OutMessage } from './message'
+import { Message, OutMessage, type Shortcut } from './message'
 import {
   Adding,
   ClockData,
@@ -34,7 +36,6 @@ import {
   Editing,
   GridData,
   type Model,
-  MorningScroll,
   type Place,
   Recoloring,
   RenameTrigger,
@@ -42,7 +43,16 @@ import {
   Screen,
   TypesData,
 } from './model'
-import { addDays, clockTime, minuteOf, minutesPerDay, today } from './time'
+import {
+  addDays,
+  addMonths,
+  clockTime,
+  minuteOf,
+  minutesPerDay,
+  monthOf,
+  shownMonth,
+  today,
+} from './time'
 
 export type UpdateReturn = Update.ReturnWithOutMessage<
   Model,
@@ -55,8 +65,8 @@ export type UpdateReturn = Update.ReturnWithOutMessage<
 /** Opens on `place`, or at `/` (`None`) on the place the page then chooses (`ChoseHome`). */
 export const init = (
   maybePlace: Option.Option<Place>,
-): Update.Return<Model, Message> => ({
-  model: {
+): Update.Return<Model, Message> => {
+  const model: Model = {
     types: TypesData.Loading(),
     newName: '',
     adding: Adding.Idle(),
@@ -67,23 +77,24 @@ export const init = (
     clock: ClockData.Loading(),
     screen: Screen.Unmeasured(),
     grid: Option.isSome(maybePlace) ? GridData.Loading() : GridData.Idle(),
-    gridRequest: firstGridRequest,
-    morningScroll: MorningScroll.Pending(),
+    cache: [],
+    pendingGrids: [],
+    generation: 0,
+    maybeNavTiming: Option.none(),
     drawer: Drawer.Closed(),
     editor: Editor.closed,
-  },
-  commands: [
-    ListTypes(),
-    LoadClock(),
-    MeasureScreen(),
+  }
+  return Update.combine(model, [
+    opened => ({
+      model: opened,
+      commands: [ListTypes(), LoadClock(), MeasureScreen()],
+    }),
     ...Option.match(maybePlace, {
       onNone: () => [],
-      onSome: place => [LoadGrid({ ...place, request: firstGridRequest })],
+      onSome: place => [fetch(around(place))],
     }),
-  ],
-})
-
-const firstGridRequest = 1
+  ])
+}
 
 /** The address changed to `place`, or to `/`. */
 export const changedPlace = (
@@ -96,10 +107,7 @@ export const changedPlace = (
     onSome: place =>
       Option.exists(model.maybePlace, current => isSamePlace(current, place))
         ? { model }
-        : loadGrid(
-            modifyFields(model, { maybePlace: () => Option.some(place) }),
-            place,
-          ),
+        : goTo(model, place),
   })
 
 // UPDATE
@@ -256,22 +264,32 @@ export const update = (model: Model, message: Message) =>
 
     CompletedFocusDrawerControl: () => ({ model }),
 
+    // NOTE: the grids are laid out on the home zone's clock, so a new zone (a trip) asks for them again.
     SettledLoadClock: ({ result }) => {
       const home = chooseHome(
         modifyFields(model, { clock: AsyncData.settle(result) }),
       )
       return Result.match(result, {
         onFailure: () => home,
-        onSuccess: clock =>
-          Update.withOutMessage(
+        onSuccess: clock => {
+          const isNewZone = Option.exists(
+            AsyncData.getData(model.clock),
+            shown => shown.zone !== clock.zone,
+          )
+          const settled = isNewZone
+            ? refetch(home.model)
+            : { model: home.model }
+          return Update.withOutMessage(
             {
-              model: home.model,
+              model: settled.model,
               commands: [
                 WaitForNextMinute({ seconds: Number(clock.now.slice(17, 19)) }),
+                ...(settled.commands ?? []),
               ],
             },
             home.outMessage,
-          ),
+          )
+        },
       })
     },
 
@@ -284,25 +302,39 @@ export const update = (model: Model, message: Message) =>
         }),
       ),
 
-    // NOTE: only the answer to the latest request counts; an earlier one may have been read before a
-    // save, or be for a place left since.
-    SettledLoadGrid: ({ request, result }) => {
-      if (request !== model.gridRequest) {
+    // NOTE: an answer asked for before the latest save may be stale, so it is dropped; the save asked
+    // again. One for a place left since still fills the cache.
+    SettledLoadGrid: ({ place, generation, result }) => {
+      if (generation !== model.generation) {
         return { model }
       }
-      const settled = modifyFields(model, { grid: AsyncData.settle(result) })
-      return Result.isSuccess(result) &&
-        MorningScroll.guards.Pending(model.morningScroll)
-        ? {
-            model: modifyFields(settled, {
-              morningScroll: () => MorningScroll.Done(),
-            }),
-            commands: [ScrollToMorning()],
-          }
-        : { model: settled }
+      const settled = modifyFields(model, {
+        pendingGrids: pending =>
+          Array.filter(pending, asked => !isSamePlace(asked, place)),
+      })
+      return Result.match(result, {
+        onFailure: error => ({
+          model: Option.exists(
+            model.maybePlace,
+            current => isSamePlace(current, place) && !isShown(model, current),
+          )
+            ? modifyFields(settled, { grid: () => GridData.Failure({ error }) })
+            : settled,
+        }),
+        onSuccess: grid =>
+          Update.combine(
+            modifyFields(settled, { cache: cache => remember(cache, grid) }),
+            [show, logTimingIfShown],
+          ),
+      })
     },
 
-    ClickedRetryLoadGrid: () => reloadGrid(model),
+    ClickedRetryLoadGrid: () =>
+      Option.match(model.maybePlace, {
+        onNone: () => ({ model }),
+        onSome: place =>
+          fetch(around(place))(modifyFields(model, { grid: awaitingGrid })),
+      }),
 
     CompletedScrollToMorning: () => ({ model }),
 
@@ -310,52 +342,37 @@ export const update = (model: Model, message: Message) =>
 
     ClickedNext: () => step(model, 1),
 
-    ClickedToday: () =>
-      Option.match(AsyncData.getData(model.clock), {
-        onNone: () => ({ model }),
-        onSome: clock =>
-          request(model, {
-            view: Option.match(model.maybePlace, {
-              onNone: () => 'week',
-              onSome: place => place.view,
-            }),
-            date: today(clock),
-          }),
-      }),
+    ClickedToday: () => goToToday(model),
 
-    ClickedView: ({ view }) =>
-      Option.match(model.maybePlace, {
-        onNone: () => ({ model }),
-        onSome: place => request(model, { view, date: place.date }),
-      }),
+    ClickedView: ({ view }) => switchView(model, view),
 
-    // NOTE: on the day shown, or today when today is shown: from the next ten minutes on the clock, but
-    // early enough that the draft ends by midnight.
-    ClickedNewEvent: () =>
-      Option.match(AsyncData.getData(model.clock), {
-        onNone: () => ({ model }),
-        onSome: clock => {
-          const date = Option.match(model.maybePlace, {
-            onNone: () => today(clock),
-            onSome: place => place.date,
-          })
-          const time =
-            date === today(clock)
-              ? clockTime(
-                  Math.min(
-                    Math.ceil(minuteOf(clock.now) / 10) * 10,
-                    minutesPerDay - Editor.newEventMinutes,
-                  ),
-                )
-              : morningTime
-          return openDraft(model, clock, date, time, newEventButtonId)
-        },
-      }),
+    ClickedDay: ({ date }) => request(model, { view: 'day', date }),
+
+    PressedShortcut: ({ shortcut, pressedAt }) =>
+      timeNavigation(model, pressedAt, shortcutSteps[shortcut](model)),
+
+    CompletedLogNavTiming: () => ({ model }),
+
+    ClickedNewEvent: () => newEvent(model),
 
     PressedSlot: ({ date, clientY }) => ({
       model,
       commands: [LocateSlot({ date, clientY })],
     }),
+
+    // NOTE: a day in the month names no time, so the draft is all-day, as noting something for a day
+    // is; the panel's all-day switch makes it timed, at 09:00.
+    PressedDay: ({ date }) =>
+      Option.match(AsyncData.getData(model.clock), {
+        onNone: () => ({ model }),
+        onSome: clock =>
+          openDraft(model, clock, {
+            kind: 'allDay',
+            date,
+            time: morningTime,
+            opener: monthGridId,
+          }),
+      }),
 
     CompletedLocateSlot: ({ date, maybeMinute }) =>
       Option.match(
@@ -363,7 +380,12 @@ export const update = (model: Model, message: Message) =>
         {
           onNone: () => ({ model }),
           onSome: ([minute, clock]) =>
-            openDraft(model, clock, date, clockTime(minute), gridScrollerId),
+            openDraft(model, clock, {
+              kind: 'timed',
+              date,
+              time: clockTime(minute),
+              opener: gridScrollerId,
+            }),
         },
       ),
 
@@ -391,33 +413,276 @@ export const update = (model: Model, message: Message) =>
 
 const morningTime = '09:00'
 
+/** The same place in the address: the same day, or in the month view the same month. */
 const isSamePlace = (left: Place, right: Place): boolean =>
+  left.view === right.view &&
+  (left.view === 'month'
+    ? monthOf(left.date) === monthOf(right.date)
+    : left.date === right.date)
+
+/** The same view on the same day. */
+const isSameDay = (left: Place, right: Place): boolean =>
   left.view === right.view && left.date === right.date
 
-/** Goes to `place`: its grid is asked for at once and the address follows (`RequestedPlace`), so a
- *  press that comes before the new address steps from the place already asked for. The place already
- *  there asks for nothing. */
+/** Whether `grid` is the one `place` shows: of its view, and holding its day (or its month). */
+const covers = (grid: TimeGrid, place: Place): boolean =>
+  grid.view === place.view &&
+  (place.view === 'month'
+    ? shownMonth(grid) === monthOf(place.date)
+    : grid.days.includes(place.date))
+
+const findGrid = (
+  cache: ReadonlyArray<TimeGrid>,
+  place: Place,
+): Option.Option<TimeGrid> => Array.findLast(cache, grid => covers(grid, place))
+
+/** Whether the grid on screen is `place`'s, read and current. */
+const isShown = (model: Model, place: Place): boolean =>
+  AsyncData.isSuccess(model.grid) && covers(model.grid.data, place)
+
+/** Enough for the place on screen and its neighbours, after a switch of view and back. */
+const cacheSize = 12
+
+/** Keeps `grid`, in place of an older read of the same days. */
+const remember = (
+  cache: ReadonlyArray<TimeGrid>,
+  grid: TimeGrid,
+): ReadonlyArray<TimeGrid> => [
+  ...Array.filter(
+    cache,
+    cached => cached.view !== grid.view || cached.days[0] !== grid.days[0],
+  ).slice(1 - cacheSize),
+  grid,
+]
+
+/** The place one day, week or month before (`-1`) or after (`1`) `place`; a month lands on its 1st,
+ *  as Rust's arrows do. */
+const stepPlace = (place: Place, direction: -1 | 1): Place => ({
+  view: place.view,
+  date:
+    place.view === 'month'
+      ? addMonths(place.date, direction)
+      : addDays(place.date, direction * (place.view === 'day' ? 1 : 7)),
+})
+
+/** `place` and the places on either side of it, next first: the arrows' likely way. */
+const around = (place: Place): ReadonlyArray<Place> => [
+  place,
+  stepPlace(place, 1),
+  stepPlace(place, -1),
+]
+
+/** While a place's grid loads, the grid before it stays on screen. */
+const awaitingGrid = (grid: Model['grid']): Model['grid'] =>
+  Option.match(AsyncData.getData(grid), {
+    onNone: () => GridData.Loading(),
+    onSome: data => GridData.Refreshing({ data }),
+  })
+
+/** Asks Rust for the grids of `places` that are neither read nor asked for already. */
+const fetch =
+  (places: ReadonlyArray<Place>): Update.Step<Model, Message> =>
+  model => {
+    const missing = Array.filter(
+      places,
+      place =>
+        Option.isNone(findGrid(model.cache, place)) &&
+        !Array.some(model.pendingGrids, asked => isSamePlace(asked, place)),
+    )
+    return {
+      model: modifyFields(model, {
+        pendingGrids: pending => [...pending, ...missing],
+      }),
+      commands: Array.map(missing, place =>
+        LoadGrid({ place, generation: model.generation }),
+      ),
+    }
+  }
+
+/** Puts the grid of the place asked for on screen, once it is read. The time grid opens scrolled to
+ *  the morning when it appears (at first, or from the month); after that the scroll is the person's. */
+const show = (model: Model): Update.Return<Model, Message> =>
+  Option.match(
+    Option.flatMap(model.maybePlace, place => findGrid(model.cache, place)),
+    {
+      onNone: () => ({ model }),
+      onSome: grid => {
+        const wasTimeGrid = Option.exists(
+          AsyncData.getData(model.grid),
+          shown => shown.view !== 'month',
+        )
+        return {
+          model: modifyFields(model, {
+            grid: () => GridData.Success({ data: grid }),
+          }),
+          commands:
+            grid.view !== 'month' && !wasTimeGrid ? [ScrollToMorning()] : [],
+        }
+      },
+    },
+  )
+
+/** Shows `place`: from the cache at once when it was read before, else as soon as Rust answers. Its
+ *  neighbours are asked for behind it. */
+const goTo = (model: Model, place: Place): Update.Return<Model, Message> =>
+  Update.combine(
+    modifyFields(model, {
+      maybePlace: () => Option.some(place),
+      grid: awaitingGrid,
+      maybeNavTiming: () => Option.none(),
+    }),
+    [show, fetch(around(place))],
+  )
+
+/** Goes to `place` and the address follows (`RequestedPlace`), so a press that comes before the new
+ *  address steps from the place already asked for. The place already there asks for nothing. */
 const request = (model: Model, place: Place): UpdateReturn =>
   Option.exists(model.maybePlace, current => isSamePlace(current, place))
     ? { model }
     : Update.withOutMessage(
-        loadGrid(
-          modifyFields(model, { maybePlace: () => Option.some(place) }),
-          place,
-        ),
+        goTo(model, place),
         OutMessage.RequestedPlace({ place }),
       )
 
-/** The day or week before (`-1`) or after (`1`) the place asked for. */
+/** The day, week or month before (`-1`) or after (`1`) the place asked for. */
 const step = (model: Model, direction: -1 | 1): UpdateReturn =>
   Option.match(model.maybePlace, {
     onNone: () => ({ model }),
-    onSome: place =>
-      request(model, {
-        view: place.view,
-        date: addDays(place.date, direction * (place.view === 'day' ? 1 : 7)),
-      }),
+    onSome: place => request(model, stepPlace(place, direction)),
   })
+
+const switchView = (model: Model, view: GridView): UpdateReturn =>
+  Option.match(model.maybePlace, {
+    onNone: () => ({ model }),
+    onSome: place => request(model, { view, date: place.date }),
+  })
+
+/** Today, in the view shown. When today is in the days on screen nothing moves: the place becomes
+ *  today without a step in the history (`ReplacedPlace`), so the view switch then lands on it. */
+const goToToday = (model: Model): UpdateReturn =>
+  Option.match(AsyncData.getData(model.clock), {
+    onNone: () => ({ model }),
+    onSome: clock => {
+      const place: Place = {
+        view: Option.match(model.maybePlace, {
+          onNone: () => 'week',
+          onSome: current => current.view,
+        }),
+        date: today(clock),
+      }
+      if (
+        !isShown(model, place) ||
+        Option.exists(model.maybePlace, current => isSameDay(current, place))
+      ) {
+        return request(model, place)
+      }
+      return {
+        model: modifyFields(model, { maybePlace: () => Option.some(place) }),
+        outMessage: OutMessage.ReplacedPlace({ place }),
+      }
+    },
+  })
+
+// NOTE: on the day shown, or today when today is shown: from the next ten minutes on the clock, but
+// early enough that the draft ends by midnight. In the month view: today when it is in the month shown,
+// else the month's 1st.
+const newEvent = (model: Model): UpdateReturn =>
+  Option.match(AsyncData.getData(model.clock), {
+    onNone: () => ({ model }),
+    onSome: clock => {
+      const date = Option.match(model.maybePlace, {
+        onNone: () => today(clock),
+        onSome: place =>
+          place.view !== 'month'
+            ? place.date
+            : monthOf(place.date) === monthOf(today(clock))
+              ? today(clock)
+              : `${monthOf(place.date)}-01`,
+      })
+      const time =
+        date === today(clock)
+          ? clockTime(
+              Math.min(
+                Math.ceil(minuteOf(clock.now) / 10) * 10,
+                minutesPerDay - Editor.newEventMinutes,
+              ),
+            )
+          : morningTime
+      return openDraft(model, clock, {
+        kind: 'timed',
+        date,
+        time,
+        opener: newEventButtonId,
+      })
+    },
+  })
+
+const shortcutSteps: Readonly<
+  Record<Shortcut, (model: Model) => UpdateReturn>
+> = {
+  previous: model => step(model, -1),
+  next: model => step(model, 1),
+  today: goToToday,
+  day: model => switchView(model, 'day'),
+  week: model => switchView(model, 'week'),
+  month: model => switchView(model, 'month'),
+  newEvent,
+}
+
+/** Dev builds time a key press that moves the calendar, until its grid has painted (`LogNavTiming`). */
+const timeNavigation = (
+  before: Model,
+  pressedAt: number,
+  pressed: UpdateReturn,
+): UpdateReturn => {
+  const { maybePlace } = pressed.model
+  if (
+    !import.meta.env.DEV ||
+    Option.makeEquivalence(isSameDay)(before.maybePlace, maybePlace)
+  ) {
+    return pressed
+  }
+  return Option.match(maybePlace, {
+    onNone: () => pressed,
+    onSome: place => {
+      const timed = logTimingIfShown(
+        modifyFields(pressed.model, {
+          maybeNavTiming: () =>
+            Option.some({
+              pressedAt,
+              place,
+              isCacheHit: isShown(pressed.model, place),
+            }),
+        }),
+      )
+      return {
+        ...pressed,
+        model: timed.model,
+        commands: [...(pressed.commands ?? []), ...(timed.commands ?? [])],
+      }
+    },
+  })
+}
+
+/** Dev builds: logs the timed key press once its place's grid is on screen. A release build has the
+ *  condition as `false`, so the log and its Command fall out of the bundle. */
+const logTimingIfShown = (model: Model): Update.Return<Model, Message> =>
+  import.meta.env.DEV
+    ? Option.match(
+        Option.filter(model.maybeNavTiming, timing =>
+          isShown(model, timing.place),
+        ),
+        {
+          onNone: () => ({ model }),
+          onSome: timing => ({
+            model: modifyFields(model, {
+              maybeNavTiming: () => Option.none(),
+            }),
+            commands: [LogNavTiming(timing)],
+          }),
+        },
+      )
+    : { model }
 
 const closeDrawer = (model: Model): UpdateReturn =>
   Drawer.guards.Open(model.drawer)
@@ -450,50 +715,41 @@ const chooseHome = (model: Model): UpdateReturn => {
   })
 }
 
-/** Asks Rust for `place`'s grid; the grid on screen stays until the answer replaces it. */
-const loadGrid = (
-  model: Model,
-  place: Place,
-): Update.Return<Model, Message> => {
-  const gridRequest = model.gridRequest + 1
-  return {
-    model: modifyFields(model, {
-      gridRequest: () => gridRequest,
-      grid: grid =>
-        Option.match(AsyncData.getData(grid), {
-          onNone: () => GridData.Loading(),
-          onSome: data => GridData.Refreshing({ data }),
-        }),
-    }),
-    commands: [LoadGrid({ ...place, request: gridRequest })],
-  }
+/** Asks for the place on screen and its neighbours again: a save may have changed any of them. The
+ *  grid on screen stays until the fresh one replaces it; answers already on their way are dropped. */
+const refetch = (model: Model): Update.Return<Model, Message> => {
+  const cleared = modifyFields(model, {
+    generation: generation => generation + 1,
+    cache: () => [],
+    pendingGrids: () => [],
+  })
+  return Option.match(model.maybePlace, {
+    onNone: () => ({ model: cleared }),
+    onSome: place =>
+      fetch(around(place))(modifyFields(cleared, { grid: awaitingGrid })),
+  })
 }
 
-const reloadGrid = (model: Model): Update.Return<Model, Message> =>
-  Option.match(model.maybePlace, {
-    onNone: () => ({ model }),
-    onSome: place => loadGrid(model, place),
-  })
-
-/** A draft at `date` and `time` in the home zone, of the first type in the list. `opener` is the id of
- *  the control that asked for it. */
+/** A draft on `date` in the home zone, of the first type in the list. `opener` is the id of the
+ *  control that asked for it. */
 const openDraft = (
   model: Model,
   clock: Clock,
-  date: string,
-  time: string,
-  opener: string,
+  draft: Readonly<{
+    kind: Editor.Kind
+    date: string
+    time: string
+    opener: string
+  }>,
 ): UpdateReturn =>
   Update.foldChildInit(
     Editor.openNew(model.editor, {
-      date,
-      time,
+      ...draft,
       maybeTypeId: Option.map(
         Option.flatMap(AsyncData.getData(model.types), Array.head),
         type => type.id,
       ),
       zone: clock.zone,
-      opener,
     }),
     {
       toParentModel: nextEditor =>
@@ -509,7 +765,7 @@ const foldEditor = Update.foldChild({
     modifyFields(model, { editor: () => nextEditor }),
   toParentMessage: message => Message.GotEditorMessage({ message }),
   foldOutMessage: Editor.OutMessage.match<Update.Step<Model, Message>>({
-    SavedEvent: () => reloadGrid,
+    SavedEvent: () => refetch,
   }),
 })
 

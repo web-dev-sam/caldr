@@ -1,5 +1,5 @@
-//! What the day and week views show: which days, and where each event sits on them. Everything here is
-//! on the home zone's clock, passed in by the caller.
+//! What the day, week and month views show: which days, and where each event sits on them. Everything
+//! here is on the home zone's clock, passed in by the caller.
 
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
@@ -9,12 +9,13 @@ use serde::{Deserialize, Serialize};
 use crate::TypeId;
 use crate::event::{Event, EventId, Place, Timing, Title, When};
 
-/// A view of the time grid.
+/// A view of the calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum GridView {
     Day,
     Week,
+    Month,
 }
 
 /// A run of whole days: `first` and the days after it, `days` in all.
@@ -25,32 +26,48 @@ pub struct DayRange {
 }
 
 impl GridView {
-    /// The days the view shows around `date`: that day, or the week holding it, starting on
-    /// `week_start`.
+    /// The days the view shows around `date`: that day, the week holding it, or the whole weeks
+    /// holding its month; weeks start on `week_start`.
     #[must_use]
     pub fn range(self, date: Date, week_start: Weekday) -> DayRange {
+        let week_of =
+            |day: Date| day.saturating_sub(Span::new().days(day.weekday().since(week_start)));
         match self {
             Self::Day => DayRange {
                 first: date,
                 days: 1,
             },
             Self::Week => DayRange {
-                first: date.saturating_sub(Span::new().days(date.weekday().since(week_start))),
+                first: week_of(date),
                 days: 7,
             },
+            Self::Month => {
+                let (first, last) = (date.first_of_month(), date.last_of_month());
+                let before = first.weekday().since(week_start).unsigned_abs();
+                let after = 6 - last.weekday().since(week_start).unsigned_abs();
+                DayRange {
+                    first: week_of(first),
+                    days: u32::from(before)
+                        + u32::from(last.day().unsigned_abs())
+                        + u32::from(after),
+                }
+            }
         }
     }
 
-    /// The date the view moves to from `date`, one day or one week on (`forward`) or back. The weekday
-    /// stays, so switching to the day view after paging lands on the same weekday.
+    /// The date the view moves to from `date`, one day, week or month on (`forward`) or back. Days and
+    /// weeks keep the weekday, so switching to the day view after paging lands on the same weekday; a
+    /// month lands on its first day.
     #[must_use]
     pub fn step(self, date: Date, forward: bool) -> Date {
-        let days = match self {
-            Self::Day => 1,
-            Self::Week => 7,
-        };
-        let span = Span::new().days(if forward { days } else { -days });
-        date.saturating_add(span)
+        let sign = if forward { 1 } else { -1 };
+        match self {
+            Self::Day => date.saturating_add(Span::new().days(sign)),
+            Self::Week => date.saturating_add(Span::new().weeks(sign)),
+            Self::Month => date
+                .first_of_month()
+                .saturating_add(Span::new().months(sign)),
+        }
     }
 }
 
@@ -170,10 +187,12 @@ impl Occurrence {
 
 const MINUTES_PER_DAY: u32 = 24 * 60;
 
+const DAYS_PER_WEEK: usize = 7;
+
 /// Blocks shorter than this are drawn this tall, so overlap is judged at this length too.
 const SHORTEST_BLOCK_MINUTES: u32 = 20;
 
-/// The day or week view: its days, the dates the arrows go to, and where each event sits.
+/// The day, week or month view: its days, the dates the arrows go to, and where each event sits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TimeGrid {
@@ -187,7 +206,9 @@ pub struct TimeGrid {
     pub timed: Vec<TimedBlock>,
 }
 
-/// An event in the all-day lane, spanning `days` columns from column `first_day`.
+/// An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
+/// columns run on from week to week (`first_day` 7 is the second week's first day), a bar never
+/// crosses into the next week, and `row` counts within its week.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AllDayBar {
@@ -213,7 +234,7 @@ pub struct TimedBlock {
 impl TimeGrid {
     /// Lays `occurrences` out on the days `view` shows around `date`. A timed event crossing midnight
     /// becomes one block per day; all-day events and timed ones of a day or more become bars in the
-    /// all-day lane.
+    /// all-day lane, cut at the end of each week in the month view.
     #[must_use]
     pub fn lay_out(
         view: GridView,
@@ -232,7 +253,11 @@ impl TimeGrid {
         let days = range.dates();
         let (long, short): (Vec<_>, Vec<_>) =
             occurrences.into_iter().partition(Occurrence::is_all_day);
-        let all_day = bars(long, &days);
+        let row_length = match view {
+            GridView::Day | GridView::Week => days.len(),
+            GridView::Month => DAYS_PER_WEEK,
+        };
+        let all_day = bars(&long, &days, row_length);
         let all_day_rows = all_day.iter().map(|bar| bar.row + 1).max().unwrap_or(0);
         Self {
             view,
@@ -330,35 +355,41 @@ fn take_lane(lane_ends: &mut Vec<u32>, from: u32, until: u32) -> u32 {
     u32::try_from(lane).unwrap_or(u32::MAX)
 }
 
-fn bars(occurrences: Vec<Occurrence>, days: &[Date]) -> Vec<AllDayBar> {
-    let (Some(&first_shown), Some(&last_shown)) = (days.first(), days.last()) else {
-        return Vec::new();
-    };
-    let index_of =
-        |date: Date| u32::try_from(date.duration_since(first_shown).as_hours() / 24).unwrap_or(0);
-    let mut row_ends: Vec<u32> = Vec::new();
+/// The all-day lane: a bar per event, cut at the end of every row of `row_length` days (a week, in the
+/// month view) and carried on in the next, each row with lanes of its own.
+fn bars(occurrences: &[Occurrence], days: &[Date], row_length: usize) -> Vec<AllDayBar> {
+    let row_length = row_length.max(1);
     let mut bars = Vec::new();
-    for occurrence in occurrences {
-        let first = occurrence.start.date();
-        // The last day it touches: an end at midnight belongs to the day before.
-        let last = if occurrence.end.time() == Time::midnight() && occurrence.end > occurrence.start
-        {
-            occurrence.end.date().saturating_sub(Span::new().days(1))
-        } else {
-            occurrence.end.date()
-        };
-        if last < first_shown || first > last_shown {
+    for (row, offset) in days.chunks(row_length).zip((0_u32..).step_by(row_length)) {
+        let (Some(&first_shown), Some(&last_shown)) = (row.first(), row.last()) else {
             continue;
+        };
+        let index_of = |date: Date| {
+            offset + u32::try_from(date.duration_since(first_shown).as_hours() / 24).unwrap_or(0)
+        };
+        let mut row_ends: Vec<u32> = Vec::new();
+        for occurrence in occurrences {
+            let first = occurrence.start.date();
+            // The last day it touches: an end at midnight belongs to the day before.
+            let last =
+                if occurrence.end.time() == Time::midnight() && occurrence.end > occurrence.start {
+                    occurrence.end.date().saturating_sub(Span::new().days(1))
+                } else {
+                    occurrence.end.date()
+                };
+            if last < first_shown || first > last_shown {
+                continue;
+            }
+            let first_day = index_of(first.max(first_shown));
+            let end_day = index_of(last.min(last_shown)) + 1;
+            let lane = take_lane(&mut row_ends, first_day, end_day);
+            bars.push(AllDayBar {
+                occurrence: occurrence.clone(),
+                first_day,
+                days: end_day - first_day,
+                row: lane,
+            });
         }
-        let first_day = index_of(first.max(first_shown));
-        let end_day = index_of(last.min(last_shown)) + 1;
-        let row = take_lane(&mut row_ends, first_day, end_day);
-        bars.push(AllDayBar {
-            occurrence,
-            first_day,
-            days: end_day - first_day,
-            row,
-        });
     }
     bars
 }
@@ -703,5 +734,98 @@ mod tests {
         let (from, to) = range.instants(&home);
         assert_eq!(from.to_string(), "2026-03-22T23:00:00Z");
         assert_eq!(to.to_string(), "2026-03-29T22:00:00Z");
+    }
+
+    #[test]
+    fn a_month_shows_the_whole_weeks_holding_it() {
+        // November 2026 starts on a Sunday and ends on a Monday: six weeks, 26 October to 6 December.
+        let november = GridView::Month.range(date(2026, 11, 26), Weekday::Monday);
+        assert_eq!(
+            november,
+            DayRange {
+                first: date(2026, 10, 26),
+                days: 42
+            }
+        );
+        assert_eq!(november.end(), date(2026, 12, 7));
+        // February 2027 runs Monday 1 to Sunday 28: exactly four weeks.
+        assert_eq!(
+            GridView::Month.range(date(2027, 2, 14), Weekday::Monday),
+            DayRange {
+                first: date(2027, 2, 1),
+                days: 28
+            }
+        );
+        assert_eq!(
+            GridView::Month
+                .range(date(2027, 2, 14), Weekday::Sunday)
+                .first,
+            date(2027, 1, 31)
+        );
+    }
+
+    #[test]
+    fn the_month_arrows_land_on_the_first_of_the_month() {
+        assert_eq!(
+            GridView::Month.step(date(2027, 1, 31), true),
+            date(2027, 2, 1)
+        );
+        assert_eq!(
+            GridView::Month.step(date(2027, 1, 31), false),
+            date(2026, 12, 1)
+        );
+        let grid = grid(
+            GridView::Month,
+            date(2026, 11, 26),
+            Vec::new(),
+            &TestZones::new(),
+        );
+        assert_eq!(
+            (grid.previous, grid.next, grid.days.len()),
+            (date(2026, 10, 1), date(2026, 12, 1), 42)
+        );
+    }
+
+    #[test]
+    fn in_the_month_a_bar_stops_at_the_end_of_its_week_and_goes_on_in_the_next() {
+        let zones = TestZones::new();
+        let all_day = |start: Date, days| WhenInput::AllDay {
+            date: start.to_string(),
+            days,
+        };
+        let events = vec![
+            // Saturday 21 to Tuesday 24 November: the end of the fourth week, the start of the fifth.
+            event(1, "Trip", all_day(date(2026, 11, 21), 4), &zones),
+            event(2, "Birthday", all_day(date(2026, 11, 24), 1), &zones),
+            event(
+                3,
+                "Standup",
+                timed(date(2026, 11, 24).at(9, 0, 0, 0), HOME, 20),
+                &zones,
+            ),
+        ];
+        let grid = grid(GridView::Month, date(2026, 11, 1), events, &zones);
+        let bars: Vec<_> = grid
+            .all_day
+            .iter()
+            .map(|bar| {
+                (
+                    bar.occurrence.title.as_str(),
+                    bar.first_day,
+                    bar.days,
+                    bar.row,
+                )
+            })
+            .collect();
+        assert_eq!(
+            bars,
+            [
+                ("Trip", 26, 2, 0),
+                ("Trip", 28, 2, 0),
+                ("Birthday", 29, 1, 1)
+            ]
+        );
+        assert_eq!(grid.all_day_rows, 2);
+        assert_eq!(spans(&grid), [("Standup", 29, 540, 560)]);
     }
 }

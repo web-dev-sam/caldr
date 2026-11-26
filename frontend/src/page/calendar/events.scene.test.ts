@@ -1,5 +1,4 @@
-import { Option, Result } from 'effect'
-import { AsyncData } from 'foldkit'
+import { Option } from 'effect'
 import {
   Command,
   click,
@@ -19,7 +18,12 @@ import {
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
-import { LoadGrid, LocateSlot, gridScrollerId } from './command'
+import {
+  LoadGrid,
+  LocateSlot,
+  ScrollToMorning,
+  gridScrollerId,
+} from './command'
 import * as Editor from './editor'
 import {
   AddEvent,
@@ -27,35 +31,29 @@ import {
   FocusTitle,
   UpdateEvent,
 } from './editor/command'
-import { clock, day, dentist, gridAtRest, home, week, work } from './fixture'
-import { Message, OutMessage } from './message'
 import {
-  Adding,
-  Editing,
-  GridData,
-  type Model,
-  Recoloring,
-  Renaming,
-  TypesData,
-} from './model'
+  answer,
+  day,
+  dentist,
+  emptyGrid,
+  home,
+  refetchedWeek,
+  thursday,
+  week,
+  weekOf,
+  weekShown,
+} from './fixture'
+import { Message, OutMessage } from './message'
+import { GridData } from './model'
 import { update } from './update'
 import { view } from './view'
 
-const shown: Model = {
-  types: TypesData.Success({ data: [home, work] }),
-  newName: '',
-  adding: Adding.Idle(),
-  editing: Editing.Nothing(),
-  renaming: Renaming.Idle(),
-  recoloring: Recoloring.Idle(),
-  ...gridAtRest,
-  maybePlace: Option.some({ view: 'week', date: '2026-11-26' }),
-  clock: AsyncData.Success({ data: clock }),
-  grid: GridData.Success({ data: week }),
-}
+const shown = weekShown
 
 const dentistButton = role('button', { name: 'Dentist, 09:00–09:30' })
 const newEventPanel = role('form', { name: 'New event' })
+
+const refetchCommands = refetchedWeek.map(([command]) => command)
 
 /** Presses the slot at 14:10 on Friday and lets the page place a draft there. */
 const pressFridayAfternoon = [
@@ -70,12 +68,6 @@ const pressFridayAfternoon = [
   ),
   Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
 ] as const
-
-const loadedGrid = (request: number, grid = week) =>
-  Command.resolve(
-    LoadGrid,
-    Message.SettledLoadGrid({ request, result: Result.succeed(grid) }),
-  )
 
 describe('the week and day views', () => {
   test('the week shows its days, today, and its events as fills in their type colours', () => {
@@ -110,7 +102,7 @@ describe('the week and day views', () => {
     )
   })
 
-  test('the day view shows one day under its full date', () => {
+  test('the day view shows one day under its full date, compact on a narrow window', () => {
     scene(
       { update, view },
       given(
@@ -120,8 +112,40 @@ describe('the week and day views', () => {
         }),
       ),
       expect(role('heading', { name: 'Thursday, 26 November 2026' })).toExist(),
+      expect(text('Thu 26 Nov')).toExist(),
       expect(role('button', { name: 'Next day' })).toExist(),
       expect(dentistButton).toExist(),
+    )
+  })
+
+  test('the buttons name their keyboard shortcuts', () => {
+    scene(
+      { update, view },
+      given(shown),
+      expect(role('button', { name: 'Today' })).toHaveAttr(
+        'aria-keyshortcuts',
+        'T',
+      ),
+      expect(role('button', { name: 'Today' })).toHaveAttr(
+        'title',
+        'Today (T)',
+      ),
+      expect(role('button', { name: 'Previous week' })).toHaveAttr(
+        'aria-keyshortcuts',
+        'ArrowLeft K',
+      ),
+      expect(role('button', { name: 'Next week' })).toHaveAttr(
+        'aria-keyshortcuts',
+        'ArrowRight J',
+      ),
+      expect(role('button', { name: 'Month' })).toHaveAttr(
+        'aria-keyshortcuts',
+        'M',
+      ),
+      expect(role('button', { name: 'New event' })).toHaveAttr(
+        'aria-keyshortcuts',
+        'N',
+      ),
     )
   })
 
@@ -135,21 +159,49 @@ describe('the week and day views', () => {
           place: { view: 'week', date: '2026-12-03' },
         }),
       ),
-      loadedGrid(2),
+      Command.resolveAll(
+        answer({ view: 'week', date: '2026-12-03' }, weekOf('2026-11-30')),
+        answer({ view: 'week', date: '2026-12-10' }, weekOf('2026-12-07')),
+      ),
+      expect(role('heading', { name: /^30\sNov\s–\s6 Dec 2026$/ })).toExist(),
       click(role('button', { name: 'Day' })),
       expectOutMessage(
         OutMessage.RequestedPlace({
           place: { view: 'day', date: '2026-12-03' },
         }),
       ),
-      loadedGrid(3, day),
+      Command.resolveAll(
+        answer(
+          { view: 'day', date: '2026-12-03' },
+          emptyGrid('day', '2026-12-03', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-12-04' },
+          emptyGrid('day', '2026-12-04', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-12-02' },
+          emptyGrid('day', '2026-12-02', 1),
+        ),
+      ),
       click(role('button', { name: 'Today' })),
       expectOutMessage(
         OutMessage.RequestedPlace({
           place: { view: 'day', date: '2026-11-26' },
         }),
       ),
-      loadedGrid(4, day),
+      Command.resolveAll(
+        answer({ view: 'day', date: '2026-11-26' }, day),
+        answer(
+          { view: 'day', date: '2026-11-27' },
+          emptyGrid('day', '2026-11-27', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-25' },
+          emptyGrid('day', '2026-11-25', 1),
+        ),
+      ),
+      expect(dentistButton).toExist(),
     )
   })
 
@@ -158,12 +210,29 @@ describe('the week and day views', () => {
       { update, view },
       given(
         modifyFields(shown, {
+          cache: () => [],
           grid: () => GridData.Failure({ error: 'Saving failed: disk full' }),
         }),
       ),
       expect(role('alert')).toHaveText('Saving failed: disk full'),
       click(role('button', { name: 'Try again' })),
-      loadedGrid(2),
+      Command.expectExact(
+        LoadGrid({ place: thursday, generation: 0 }),
+        LoadGrid({
+          place: { view: 'week', date: '2026-12-03' },
+          generation: 0,
+        }),
+        LoadGrid({
+          place: { view: 'week', date: '2026-11-19' },
+          generation: 0,
+        }),
+      ),
+      Command.resolveAll(
+        answer(thursday, week),
+        answer({ view: 'week', date: '2026-12-03' }, weekOf('2026-11-30')),
+        answer({ view: 'week', date: '2026-11-19' }, weekOf('2026-11-16')),
+        [ScrollToMorning, Message.CompletedScrollToMorning()],
+      ),
       expect(dentistButton).toExist(),
     )
   })
@@ -206,11 +275,11 @@ describe('the panel', () => {
       ),
       expect(newEventPanel).toBeAbsent(),
       Command.expectExact(
-        LoadGrid({ view: 'week', date: '2026-11-26', request: 2 }),
+        ...refetchCommands,
         FocusOpener({ elementId: gridScrollerId }),
       ),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
-      loadedGrid(2),
+      Command.resolveAll(...refetchedWeek),
     )
   })
 
@@ -339,11 +408,11 @@ describe('the panel', () => {
         Editor.Message.SucceededSaveEvent({ request: 1 }),
       ),
       Command.expectExact(
-        LoadGrid({ view: 'week', date: '2026-11-26', request: 2 }),
+        ...refetchCommands,
         FocusOpener({ elementId: dentistBlockId }),
       ),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
-      loadedGrid(2),
+      Command.resolveAll(...refetchedWeek),
       expect(role('form', { name: 'Edit event' })).toBeAbsent(),
     )
   })

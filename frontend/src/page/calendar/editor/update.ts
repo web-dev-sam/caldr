@@ -12,6 +12,7 @@ import { AddEvent, FocusOpener, FocusTitle, UpdateEvent } from './command'
 import { Message, OutMessage } from './message'
 import {
   type Fields,
+  type Kind,
   type Model,
   type Open,
   Panel,
@@ -30,11 +31,13 @@ const defaultTime = '09:00'
 
 export const closed: Model = { panel: Panel.Closed(), lastSaveRequest: 0 }
 
-/** A draft at `date` and `time` in the home zone, of the first type, with the title field focused.
- *  `opener` is the id of the control that asked for it. */
+/** A draft on `date` in the home zone, of the first type, with the title field focused: timed from
+ *  `time`, or all-day (`time` is where the all-day switch then puts it). `opener` is the id of the
+ *  control that asked for it. */
 export const openNew = (
   model: Model,
   draft: {
+    kind: Kind
     date: string
     time: string
     maybeTypeId: Option.Option<string>
@@ -47,7 +50,7 @@ export const openNew = (
     fields: {
       title: '',
       maybeTypeId: draft.maybeTypeId,
-      kind: 'timed',
+      kind: draft.kind,
       date: draft.date,
       time: draft.time,
       duration: String(newEventMinutes),
