@@ -1,12 +1,12 @@
 import { Schema } from 'effect'
 
-import { Calendars } from './page'
+import { Calendar } from './page'
 import { AppRoute } from './route'
 
 // MODEL
 
 export const Model = Schema.Struct({
   route: AppRoute,
-  calendars: Calendars.Model,
+  calendar: Calendar.Model,
 })
 export type Model = typeof Model.Type

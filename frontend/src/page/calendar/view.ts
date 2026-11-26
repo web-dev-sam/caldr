@@ -1,0 +1,363 @@
+import { Array, Option, String } from 'effect'
+import { AsyncData, Submodel } from 'foldkit'
+import { Html, HtmlBuilder } from 'foldkit/html'
+import { Plus, X } from 'lucide'
+
+import { button } from '@/components/ui/button'
+import { input } from '@/components/ui/input'
+import { icon } from '@/lib/icons'
+
+import { type Color, type Type, palette } from '../../backend'
+import { colorButtonId, nameButtonId, renameInputId } from './command'
+import { Message } from './message'
+import { Adding, Editing, type Model, Recoloring, Renaming } from './model'
+
+// VIEW
+
+// NOTE: the main area stays empty until the grid arrives; the sidebar is the whole page for now.
+export const view = Submodel.defineView<Model, Message>((model, h) =>
+  h.div(
+    [h.Class('flex min-h-screen')],
+    [
+      h.h1([h.Class('sr-only')], ['caldr']),
+      h.aside(
+        [
+          h.AriaLabelledBy(typesHeadingId),
+          h.Class(
+            'flex w-full shrink-0 flex-col gap-3 bg-sidebar p-3 text-sidebar-foreground sm:w-60',
+          ),
+        ],
+        [
+          h.h2(
+            [
+              h.Id(typesHeadingId),
+              h.Class('px-2 pt-1 text-xs font-medium text-muted-foreground'),
+            ],
+            ['Types'],
+          ),
+          typesView(model, h),
+          newTypeFormView(model, h),
+        ],
+      ),
+      h.main([h.Class('hidden min-w-0 flex-1 sm:block')]),
+    ],
+  ),
+)
+
+const typesHeadingId = 'types-heading'
+
+const typesView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  AsyncData.matchDataSplitEmpty(model.types, {
+    onIdle: () => h.empty,
+    // NOTE: the list arrives in milliseconds; a loading line would only flicker.
+    onLoading: () => h.empty,
+    onFailure: reason => listFailureView(reason, h),
+    onData: types =>
+      h.div(
+        [h.Class('flex flex-col gap-2')],
+        [
+          Option.match(AsyncData.getError(model.types), {
+            onNone: () => h.empty,
+            onSome: reason => listFailureView(reason, h),
+          }),
+          typeListView(types, model, h),
+        ],
+      ),
+  })
+
+const typeListView = (
+  types: ReadonlyArray<Type>,
+  model: Model,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Array.match(types, {
+    onEmpty: () =>
+      h.p([h.Class('px-2 text-sm text-muted-foreground')], ['No types yet.']),
+    onNonEmpty: nonEmpty =>
+      h.ul(
+        [h.AriaLabelledBy(typesHeadingId), h.Class('flex flex-col')],
+        Array.map(nonEmpty, type => typeView(type, model, h)),
+      ),
+  })
+
+const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
+  const { editing, renaming, recoloring } = model
+  const isChoosingColor =
+    Editing.guards.Color(editing) && editing.id === type.id
+  const maybeRenameRefusal =
+    Renaming.guards.Failed(renaming) && renaming.id === type.id
+      ? Option.some(renaming.reason)
+      : Option.none()
+  const maybeRecolorRefusal =
+    Recoloring.guards.Failed(recoloring) && recoloring.id === type.id
+      ? Option.some(recoloring.reason)
+      : Option.none()
+  return h.keyed('li')(
+    type.id,
+    [h.Class('flex flex-col')],
+    [
+      h.div(
+        [
+          h.Class(
+            'flex h-8 items-center rounded-md hover:bg-sidebar-accent has-[input]:bg-transparent',
+          ),
+        ],
+        [
+          colorButtonView(
+            type,
+            isChoosingColor,
+            Option.isSome(maybeRecolorRefusal),
+            h,
+          ),
+          Editing.guards.Name(editing) && editing.id === type.id
+            ? renameFieldView(
+                type,
+                editing.value,
+                Option.isSome(maybeRenameRefusal),
+                h,
+              )
+            : nameButtonView(type, renaming, h),
+        ],
+      ),
+      isChoosingColor ? paletteView(type, h) : h.empty,
+      Option.match(maybeRenameRefusal, {
+        onNone: () => h.empty,
+        onSome: reason => alertView(renameRefusalId(type.id), reason, h),
+      }),
+      Option.match(maybeRecolorRefusal, {
+        onNone: () => h.empty,
+        onSome: reason => alertView(recolorRefusalId(type.id), reason, h),
+      }),
+    ],
+  )
+}
+
+const paletteId = (id: string) => `type-palette-${id}`
+const renameRefusalId = (id: string) => `type-rename-refusal-${id}`
+const recolorRefusalId = (id: string) => `type-recolor-refusal-${id}`
+
+const colorButtonView = (
+  type: Type,
+  isChoosingColor: boolean,
+  isRefused: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  button(
+    {
+      onClick: Message.ClickedTypeColor({ id: type.id }),
+      variant: 'ghost',
+      size: 'icon',
+      className: 'hover:bg-transparent',
+      attributes: [
+        h.Id(colorButtonId(type.id)),
+        h.AriaLabel(`Change colour of ${type.name}`),
+        h.AriaDescription(String.capitalize(type.color)),
+        h.AriaExpanded(isChoosingColor),
+        ...(isChoosingColor ? [h.AriaControls(paletteId(type.id))] : []),
+        ...(isRefused ? [h.AriaDescribedBy(recolorRefusalId(type.id))] : []),
+        ...(isChoosingColor ? [closePaletteOnEscape(h)] : []),
+      ],
+    },
+    dotView(type.color, 'size-2.5', h),
+    h,
+  )
+
+const dotView = (color: Color, size: string, h: HtmlBuilder<Message>): Html =>
+  h.span([
+    h.Class(`${size} rounded-full`),
+    h.Style({ backgroundColor: `var(--type-${color}-strong)` }),
+  ])
+
+/** While a rename is on its way, and until a fresh list carries it, the name already reads as typed. */
+const nameButtonView = (
+  type: Type,
+  renaming: typeof Renaming.Type,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const name =
+    (Renaming.guards.Saving(renaming) || Renaming.guards.Saved(renaming)) &&
+    renaming.id === type.id
+      ? renaming.name
+      : type.name
+  return button(
+    {
+      onClick: Message.ClickedTypeName({ id: type.id, name }),
+      variant: 'ghost',
+      className:
+        'min-w-0 flex-1 justify-start truncate pl-0 font-normal hover:bg-transparent',
+      attributes: [h.Id(nameButtonId(type.id)), h.AriaLabel(`Rename ${name}`)],
+    },
+    name,
+    h,
+  )
+}
+
+const renameFieldView = (
+  type: Type,
+  value: string,
+  isRefused: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.form(
+    [
+      h.AriaLabel(`Rename ${type.name}`),
+      h.Class('flex min-w-0 flex-1 items-center gap-1'),
+      h.OnSubmit(Message.SubmittedRename()),
+      h.OnFocusLeave(Message.LeftRenameField()),
+    ],
+    [
+      input(
+        {
+          id: renameInputId(type.id),
+          label: `Name of ${type.name}`,
+          labelClass: 'sr-only',
+          className: 'h-7',
+          wrapperClass: 'min-w-0 flex-1',
+          value,
+          isInvalid: isRefused,
+          onInput: value => Message.UpdatedRename({ value }),
+          attributes: [
+            ...(isRefused ? [h.AriaDescribedBy(renameRefusalId(type.id))] : []),
+            h.Autocomplete('off'),
+            h.EnterKeyHint('done'),
+            h.OnKeyDownPreventDefault(key =>
+              key === 'Escape'
+                ? Option.some(Message.PressedRenameEscape())
+                : Option.none(),
+            ),
+          ],
+        },
+        h,
+      ),
+      button(
+        {
+          onClick: Message.ClickedCancelRename(),
+          variant: 'ghost',
+          size: 'icon-xs',
+          attributes: [
+            h.AriaLabel('Cancel rename'),
+            // NOTE: on pointerdown, before the field loses focus and leaving it would save.
+            h.OnPointerDown((_pointerType, button) =>
+              button === 0
+                ? Option.some(Message.ClickedCancelRename())
+                : Option.none(),
+            ),
+          ],
+        },
+        icon(h, X, 'size-3.5'),
+        h,
+      ),
+    ],
+  )
+
+/** Escape closes the palette from its swatches and from the colour button that opened it. */
+const closePaletteOnEscape = (h: HtmlBuilder<Message>) =>
+  h.OnKeyDownPreventDefault(key =>
+    key === 'Escape'
+      ? Option.some(Message.PressedPaletteEscape())
+      : Option.none(),
+  )
+
+const paletteView = (type: Type, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [
+      h.Id(paletteId(type.id)),
+      h.Role('group'),
+      h.AriaLabel(`Colour of ${type.name}`),
+      h.Class('flex flex-wrap gap-1 py-1 pl-8'),
+      closePaletteOnEscape(h),
+    ],
+    Array.map(palette, color =>
+      button(
+        {
+          onClick: Message.ClickedSwatch({ id: type.id, color }),
+          variant: 'ghost',
+          size: 'icon-xs',
+          className: 'aria-[current=true]:bg-sidebar-accent',
+          attributes: [
+            h.AriaLabel(String.capitalize(color)),
+            ...(color === type.color ? [h.AriaCurrent('true')] : []),
+          ],
+        },
+        dotView(color, 'size-3.5', h),
+        h,
+      ),
+    ),
+  )
+
+const alertView = (id: string, reason: string, h: HtmlBuilder<Message>): Html =>
+  h.p(
+    [h.Id(id), h.Role('alert'), h.Class('px-2 text-xs text-destructive')],
+    [reason],
+  )
+
+const listFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('flex flex-col items-start gap-2 px-2')],
+    [
+      h.p([h.Role('alert'), h.Class('text-sm text-destructive')], [reason]),
+      button(
+        {
+          onClick: Message.ClickedRetryListTypes(),
+          variant: 'outline',
+          size: 'sm',
+        },
+        'Try again',
+        h,
+      ),
+    ],
+  )
+
+const newTypeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const isSaving = Adding.guards.Saving(model.adding)
+  const isRefused = Adding.guards.Failed(model.adding)
+  return h.form(
+    [
+      h.AriaLabel('Add a type'),
+      h.Class('flex flex-col gap-1'),
+      h.OnSubmit(Message.SubmittedNewType()),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-center gap-1')],
+        [
+          input(
+            {
+              id: 'new-type-name',
+              label: 'New type name',
+              labelClass: 'sr-only',
+              wrapperClass: 'min-w-0 flex-1',
+              value: model.newName,
+              placeholder: 'New type',
+              isReadOnly: isSaving,
+              isInvalid: isRefused,
+              onInput: value => Message.UpdatedNewName({ value }),
+              attributes: [
+                ...(isRefused ? [h.AriaDescribedBy(newTypeRefusalId)] : []),
+                h.Autocomplete('off'),
+                h.EnterKeyHint('done'),
+              ],
+            },
+            h,
+          ),
+          button(
+            {
+              type: 'submit',
+              variant: 'ghost',
+              size: 'icon',
+              isDisabled: isSaving,
+              attributes: [h.AriaLabel('Add type')],
+            },
+            icon(h, Plus),
+            h,
+          ),
+        ],
+      ),
+      Adding.guards.Failed(model.adding)
+        ? alertView(newTypeRefusalId, model.adding.reason, h)
+        : h.empty,
+    ],
+  )
+}
+
+const newTypeRefusalId = 'new-type-refusal'

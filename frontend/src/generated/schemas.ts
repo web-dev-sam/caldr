@@ -5,20 +5,15 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("invalidName"),
 	reason: Schema.suspend(() => NameErrorSchema)
 }), Schema.Struct({
+	kind: Schema.Literal("noSuchType")
+}), Schema.Struct({
 	kind: Schema.Literal("storage"),
 	message: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 }), Schema.Struct({
 	kind: Schema.Literal("workerStopped")
 })]);
 
-export const CalendarSchema = Schema.Struct({
-	id: Schema.suspend(() => CalendarIdSchema),
-	name: Schema.suspend(() => CalendarNameSchema)
-});
-
-export const CalendarIdSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
-
-export const CalendarNameSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
+export const ColorSchema = Schema.Union([Schema.Literal("slate"), Schema.Literal("red"), Schema.Literal("orange"), Schema.Literal("amber"), Schema.Literal("green"), Schema.Literal("teal"), Schema.Literal("blue"), Schema.Literal("indigo"), Schema.Literal("purple"), Schema.Literal("pink")]);
 
 export const NameErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("empty")
@@ -32,3 +27,13 @@ export const ResultSchema = <T extends Schema.Constraint, E extends Schema.Const
 }), Schema.Struct({
 	Err: E
 })]);
+
+export const TypeSchema = Schema.Struct({
+	id: Schema.suspend(() => TypeIdSchema),
+	name: Schema.suspend(() => TypeNameSchema),
+	color: Schema.suspend(() => ColorSchema)
+});
+
+export const TypeIdSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
+
+export const TypeNameSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));

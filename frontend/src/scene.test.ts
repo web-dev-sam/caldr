@@ -2,23 +2,23 @@ import { expect, given, label, role, scene, text, type } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
 import { type Model } from './model'
-import { Calendars } from './page'
+import { Calendar } from './page'
 import { AppRoute } from './route'
 import { update } from './update'
 import { view } from './view'
 
-const calendars: Calendars.Model = Calendars.init().model
+const calendar: Calendar.Model = Calendar.init().model
 
-const at = (route: AppRoute): Model => ({ route, calendars })
+const at = (route: AppRoute): Model => ({ route, calendar })
 
 describe('app', () => {
-  test('the root address shows the calendars page', () => {
+  test('the root address shows the calendar with its types', () => {
     scene(
       { update, view },
-      given(at(AppRoute.Calendars())),
-      expect(role('heading', { name: 'Calendars' })).toExist(),
-      type(label('Calendar name'), 'Work'),
-      expect(label('Calendar name')).toHaveValue('Work'),
+      given(at(AppRoute.Calendar())),
+      expect(role('heading', { name: 'Types' })).toExist(),
+      type(label('New type name'), 'Work'),
+      expect(label('New type name')).toHaveValue('Work'),
     )
   })
 
@@ -27,7 +27,7 @@ describe('app', () => {
       { update, view },
       given(at(AppRoute.NotFound({ path: '/nowhere' }))),
       expect(text('caldr has no page at /nowhere.')).toExist(),
-      expect(role('link', { name: 'Back to calendars' })).toHaveAttr(
+      expect(role('link', { name: 'Back to the calendar' })).toHaveAttr(
         'href',
         '/',
       ),

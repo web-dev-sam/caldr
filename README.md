@@ -1,7 +1,7 @@
 # caldr
 
-A local-first calendar for desktop and Android. Calendars live in an Automerge document on each device;
-devices will sync with each other over the local network, without a server.
+A local-first calendar for desktop and Android. Types and events live in an Automerge document on each
+device; devices will sync with each other over the local network, without a server.
 
 ## Develop
 

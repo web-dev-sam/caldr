@@ -5,14 +5,14 @@ import { defineRouteUnion } from 'foldkit/route'
 // ROUTE
 
 export const AppRoute = defineRouteUnion({
-  Calendars: {},
+  Calendar: {},
   NotFound: { path: Schema.String },
 })
 export type AppRoute = typeof AppRoute.Type
 
-export const calendarsRouter = pipe(Route.root, Route.mapTo(AppRoute.Calendars))
+export const calendarRouter = pipe(Route.root, Route.mapTo(AppRoute.Calendar))
 
 export const urlToAppRoute = Route.parseUrlWithFallback(
-  Route.oneOf(calendarsRouter),
+  Route.oneOf(calendarRouter),
   AppRoute.NotFound,
 )

@@ -1,1 +1,1 @@
-export * as Calendars from './calendars'
+export * as Calendar from './calendar'

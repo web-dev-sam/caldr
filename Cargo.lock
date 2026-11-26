@@ -343,7 +343,9 @@ dependencies = [
 name = "caldr-core"
 version = "0.1.0"
 dependencies = [
+ "jiff 0.2.46",
  "serde",
+ "serde_json",
  "specta",
  "thiserror 2.0.21",
  "uuid",

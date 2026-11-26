@@ -1,10 +1,10 @@
-//! The calendar document on disk. One Automerge file holds every calendar, so a future sync can merge
-//! two devices' files without a server.
+//! The calendar document on disk. One Automerge file holds every type, so a future sync can merge two
+//! devices' files without a server.
 //!
 //! Two rules keep it fast and safe as it grows:
 //! - An operation reads and writes only the part of the document it is about (`hydrate_prop`,
-//!   `reconcile_prop` on its own key), never the whole document: the cost of listing calendars must not
-//!   grow with what calendars hold, and adding one must not re-read every other.
+//!   `reconcile_prop` on its own key), never the whole document: the cost of listing types must not grow
+//!   with what else the document holds, and changing one must not re-read or rewrite every other.
 //! - A file that does not load whole is refused and left as it is. Loading "what still loads" and saving
 //!   would overwrite the rest for good.
 #![forbid(unsafe_code)]
@@ -19,11 +19,13 @@ use automerge::{AutoCommit, AutomergeError, ObjId, ObjType, ROOT, ReadDoc, Value
 use autosurgeon::{
     Hydrate, HydrateError, MaybeMissing, Reconcile, ReconcileError, hydrate_prop, reconcile_prop,
 };
-use caldr_core::{Calendar, CalendarId, CalendarName, sort_for_display};
+use caldr_core::{Color, Type, TypeId, TypeName, sort_for_display};
 use uuid::Uuid;
 
-/// The root key holding every calendar, keyed by id.
-const CALENDARS: &str = "calendars";
+/// The root key holding every type, keyed by id.
+const TYPES: &str = "types";
+const NAME: &str = "name";
+const COLOR: &str = "color";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -36,7 +38,7 @@ pub enum StoreError {
         path: PathBuf,
         source: Box<AutomergeError>,
     },
-    #[error("the document's calendars do not have the expected shape: {0}")]
+    #[error("the document's types do not have the expected shape: {0}")]
     Shape(#[from] HydrateError),
     #[error("cannot record the change in the document: {0}")]
     Change(#[from] ReconcileError),
@@ -44,8 +46,10 @@ pub enum StoreError {
     Document(Box<AutomergeError>),
     #[error("the document's {key:?} is not a map")]
     NotAMap { key: &'static str },
-    #[error("stored calendar {key:?} is invalid: {reason}")]
-    InvalidCalendar { key: String, reason: String },
+    #[error("stored type {key:?} is invalid: {reason}")]
+    InvalidType { key: String, reason: String },
+    #[error("there is no type {id}")]
+    NoSuchType { id: TypeId },
 }
 
 impl From<AutomergeError> for StoreError {
@@ -54,11 +58,25 @@ impl From<AutomergeError> for StoreError {
     }
 }
 
-/// One calendar's own fields as stored. Hydrating it reads only these keys, so whatever a calendar
-/// holds later is not read to list calendars.
+/// One type's own fields as stored. Hydrating it reads only these keys, so whatever a type holds later
+/// is not read to list types.
 #[derive(Hydrate, Reconcile)]
-struct StoredCalendar {
+struct StoredType {
     name: String,
+    color: String,
+}
+
+/// Only a type's colour, for picking the next type's colour without reading names.
+#[derive(Hydrate)]
+struct StoredColor {
+    color: MaybeMissing<String>,
+}
+
+/// What [`Store::update_type`] changes; a field left `None` is not written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypeChange {
+    pub name: Option<TypeName>,
+    pub color: Option<Color>,
 }
 
 pub struct Store {
@@ -81,35 +99,79 @@ impl Store {
         Ok(Self { path, doc })
     }
 
-    pub fn calendars(&self) -> Result<Vec<Calendar>, StoreError> {
-        let stored: MaybeMissing<HashMap<String, StoredCalendar>> =
-            hydrate_prop(&self.doc, ROOT, CALENDARS)?;
+    pub fn list_types(&self) -> Result<Vec<Type>, StoreError> {
+        let stored: MaybeMissing<HashMap<String, StoredType>> =
+            hydrate_prop(&self.doc, ROOT, TYPES)?;
         let stored = match stored {
             MaybeMissing::Present(stored) => stored,
             MaybeMissing::Missing => HashMap::new(),
         };
-        let mut calendars = stored
+        let mut types = stored
             .iter()
-            .map(|(key, stored)| calendar_from(key, stored))
+            .map(|(key, stored)| type_from(key, stored))
             .collect::<Result<Vec<_>, _>>()?;
-        sort_for_display(&mut calendars);
-        Ok(calendars)
+        sort_for_display(&mut types);
+        Ok(types)
     }
 
-    /// Adds a calendar under a fresh id and saves the document.
-    pub fn add_calendar(&mut self, name: CalendarName) -> Result<Calendar, StoreError> {
-        let id = CalendarId::new(Uuid::new_v4());
-        let calendars = self.map_at_root(CALENDARS)?;
+    /// Adds a type under a fresh id, in the palette colour fewest types use, and saves the document.
+    pub fn add_type(&mut self, name: TypeName) -> Result<Type, StoreError> {
+        let stored: MaybeMissing<HashMap<String, StoredColor>> =
+            hydrate_prop(&self.doc, ROOT, TYPES)?;
+        let in_use = match stored {
+            MaybeMissing::Present(stored) => stored
+                .into_values()
+                .filter_map(|stored| match stored.color {
+                    MaybeMissing::Present(color) => Color::from_name(&color),
+                    MaybeMissing::Missing => None,
+                })
+                .collect(),
+            MaybeMissing::Missing => Vec::new(),
+        };
+        let color = Color::least_used(in_use);
+        let id = TypeId::new(Uuid::new_v4());
+        let types = self.map_at_root(TYPES)?;
         reconcile_prop(
             &mut self.doc,
-            &calendars,
+            &types,
             id.to_string().as_str(),
-            StoredCalendar {
+            StoredType {
                 name: name.as_str().to_owned(),
+                color: color.name().to_owned(),
             },
         )?;
         self.save()?;
-        Ok(Calendar { id, name })
+        Ok(Type { id, name, color })
+    }
+
+    /// Writes only the fields `change` names on type `id`, so a concurrent edit of another field (or of
+    /// another type) on another device merges instead of being overwritten, then saves the document.
+    pub fn update_type(&mut self, id: TypeId, change: TypeChange) -> Result<Type, StoreError> {
+        let key = id.to_string();
+        let (types, kind) = self.type_map(id, &key)?;
+        if let Some(name) = change.name {
+            reconcile_prop(&mut self.doc, &kind, NAME, name.as_str())?;
+        }
+        if let Some(color) = change.color {
+            reconcile_prop(&mut self.doc, &kind, COLOR, color.name())?;
+        }
+        let stored: StoredType = hydrate_prop(&self.doc, &types, key.as_str())?;
+        let updated = type_from(&key, &stored)?;
+        self.save()?;
+        Ok(updated)
+    }
+
+    /// The `types` map and, inside it, the map holding type `id`'s fields.
+    fn type_map(&self, id: TypeId, key: &str) -> Result<(ObjId, ObjId), StoreError> {
+        let types = match self.doc.get(ROOT, TYPES)? {
+            Some((Value::Object(ObjType::Map), types)) => types,
+            Some(_) => return Err(StoreError::NotAMap { key: TYPES }),
+            None => return Err(StoreError::NoSuchType { id }),
+        };
+        match self.doc.get(&types, key)? {
+            Some((Value::Object(ObjType::Map), kind)) => Ok((types, kind)),
+            _ => Err(StoreError::NoSuchType { id }),
+        }
     }
 
     /// The map under `key` at the root, created when the document has none yet.
@@ -134,14 +196,16 @@ impl Store {
     }
 }
 
-fn calendar_from(key: &str, stored: &StoredCalendar) -> Result<Calendar, StoreError> {
-    let invalid = |reason: String| StoreError::InvalidCalendar {
+fn type_from(key: &str, stored: &StoredType) -> Result<Type, StoreError> {
+    let invalid = |reason: String| StoreError::InvalidType {
         key: key.to_owned(),
         reason,
     };
-    let id = CalendarId::parse(key).map_err(|error| invalid(error.to_string()))?;
-    let name = CalendarName::parse(&stored.name).map_err(|error| invalid(error.to_string()))?;
-    Ok(Calendar { id, name })
+    let id = TypeId::parse(key).map_err(|error| invalid(error.to_string()))?;
+    let name = TypeName::parse(&stored.name).map_err(|error| invalid(error.to_string()))?;
+    // A colour a newer build added reads as slate here, and is left as it is in the document.
+    let color = Color::from_name(&stored.color).unwrap_or(Color::Slate);
+    Ok(Type { id, name, color })
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -152,29 +216,148 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use automerge::ActorId;
+
     use super::*;
 
-    fn name(text: &str) -> CalendarName {
-        CalendarName::parse(text).unwrap()
+    fn name(text: &str) -> TypeName {
+        TypeName::parse(text).unwrap()
+    }
+
+    fn stored_field(store: &Store, id: TypeId, field: &str) -> Option<String> {
+        autosurgeon::hydrate_path(
+            &store.doc,
+            &ROOT,
+            [TYPES.into(), id.to_string().as_str().into(), field.into()],
+        )
+        .unwrap()
     }
 
     #[test]
-    fn a_missing_file_opens_as_no_calendars() {
+    fn a_missing_file_opens_as_no_types() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(folder.path().join("caldr.automerge")).unwrap();
-        assert_eq!(store.calendars().unwrap(), []);
+        assert_eq!(store.list_types().unwrap(), []);
     }
 
     #[test]
-    fn added_calendars_are_listed_after_reopening() {
+    fn added_types_are_listed_after_reopening() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
         let mut store = Store::open(&path).unwrap();
-        let work = store.add_calendar(name("Work")).unwrap();
-        let home = store.add_calendar(name("Home")).unwrap();
+        let work = store.add_type(name("Work")).unwrap();
+        let home = store.add_type(name("Home")).unwrap();
 
         let reopened = Store::open(&path).unwrap();
-        assert_eq!(reopened.calendars().unwrap(), [home, work]);
+        assert_eq!(reopened.list_types().unwrap(), [home, work]);
+    }
+
+    #[test]
+    fn each_new_type_gets_the_least_used_colour() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut store = Store::open(folder.path().join("caldr.automerge")).unwrap();
+        let work = store.add_type(name("Work")).unwrap();
+        let home = store.add_type(name("Home")).unwrap();
+        assert_eq!((work.color, home.color), (Color::Slate, Color::Red));
+    }
+
+    #[test]
+    fn an_updated_type_is_listed_after_reopening() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = Store::open(&path).unwrap();
+        let work = store.add_type(name("Work")).unwrap();
+        let home = store.add_type(name("Home")).unwrap();
+
+        let renamed = store
+            .update_type(
+                work.id,
+                TypeChange {
+                    name: Some(name("Job")),
+                    color: None,
+                },
+            )
+            .unwrap();
+        let recoloured = store
+            .update_type(
+                home.id,
+                TypeChange {
+                    name: None,
+                    color: Some(Color::Teal),
+                },
+            )
+            .unwrap();
+        assert_eq!((renamed.name.as_str(), renamed.color), ("Job", work.color));
+        assert_eq!(
+            (recoloured.name.as_str(), recoloured.color),
+            ("Home", Color::Teal)
+        );
+
+        let reopened = Store::open(&path).unwrap();
+        assert_eq!(reopened.list_types().unwrap(), [recoloured, renamed]);
+    }
+
+    #[test]
+    fn updating_a_type_that_does_not_exist_is_refused_and_writes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = Store::open(&path).unwrap();
+        let missing = TypeId::new(Uuid::from_u128(7));
+        let change = TypeChange {
+            name: Some(name("Work")),
+            color: None,
+        };
+        assert!(matches!(
+            store.update_type(missing, change.clone()),
+            Err(StoreError::NoSuchType { id }) if id == missing
+        ));
+        store.add_type(name("Home")).unwrap();
+        assert!(matches!(
+            store.update_type(missing, change),
+            Err(StoreError::NoSuchType { .. })
+        ));
+        assert_eq!(Store::open(&path).unwrap().list_types().unwrap().len(), 1);
+    }
+
+    /// A rename on one device and a recolour of the same type on another both survive the merge. Were
+    /// `update_type` to rewrite the unchanged name too, the recolouring side (given the higher actor id)
+    /// would win the name and the rename would be lost.
+    #[test]
+    fn an_update_writes_only_the_fields_it_changes() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = Store::open(&path).unwrap();
+        let work = store.add_type(name("Work")).unwrap();
+        let other = store.add_type(name("Home")).unwrap();
+        store.doc.set_actor(ActorId::from([0xFF; 16]));
+        let mut elsewhere = store.doc.fork().with_actor(ActorId::from([0x00; 16]));
+        let (_, elsewhere_types) = elsewhere.get(ROOT, TYPES).unwrap().unwrap();
+        let (_, elsewhere_work) = elsewhere
+            .get(&elsewhere_types, work.id.to_string())
+            .unwrap()
+            .unwrap();
+        elsewhere.put(&elsewhere_work, NAME, "Job").unwrap();
+
+        store
+            .update_type(
+                work.id,
+                TypeChange {
+                    name: None,
+                    color: Some(Color::Purple),
+                },
+            )
+            .unwrap();
+        store.doc.merge(&mut elsewhere).unwrap();
+
+        assert_eq!(stored_field(&store, work.id, NAME).as_deref(), Some("Job"));
+        assert_eq!(
+            stored_field(&store, work.id, COLOR).as_deref(),
+            Some("purple")
+        );
+        assert_eq!(
+            stored_field(&store, other.id, COLOR).as_deref(),
+            Some(other.color.name())
+        );
     }
 
     #[test]
@@ -193,8 +376,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("caldr.automerge");
         let mut store = Store::open(&path).unwrap();
-        store.add_calendar(name("Work")).unwrap();
-        store.add_calendar(name("Home")).unwrap();
+        store.add_type(name("Work")).unwrap();
+        store.add_type(name("Home")).unwrap();
         let saved = fs::read(&path).unwrap();
 
         let mut flipped = saved.clone();
@@ -216,24 +399,36 @@ mod tests {
         let path = folder.path().join("caldr.automerge");
         let key = "00000000-0000-4000-8000-000000000001";
         let mut newer = AutoCommit::new();
-        let calendars = newer.put_object(ROOT, CALENDARS, ObjType::Map).unwrap();
-        let calendar = newer.put_object(&calendars, key, ObjType::Map).unwrap();
-        newer.put(&calendar, "name", "Work").unwrap();
-        newer.put(&calendar, "color", "magenta").unwrap();
+        let types = newer.put_object(ROOT, TYPES, ObjType::Map).unwrap();
+        let kind = newer.put_object(&types, key, ObjType::Map).unwrap();
+        newer.put(&kind, NAME, "Work").unwrap();
+        newer.put(&kind, COLOR, "magenta").unwrap();
+        newer.put(&kind, "default_reminder", "PT10M").unwrap();
         fs::write(&path, newer.save()).unwrap();
 
         let mut store = Store::open(&path).unwrap();
-        assert_eq!(store.calendars().unwrap()[0].name, name("Work"));
-        store.add_calendar(name("Home")).unwrap();
+        let work = store.list_types().unwrap()[0].clone();
+        assert_eq!((work.name, work.color), (name("Work"), Color::Slate));
+        store.add_type(name("Home")).unwrap();
+        store
+            .update_type(
+                work.id,
+                TypeChange {
+                    name: Some(name("Job")),
+                    color: None,
+                },
+            )
+            .unwrap();
 
         let reopened = Store::open(&path).unwrap();
-        let color: Option<String> = autosurgeon::hydrate_path(
-            &reopened.doc,
-            &ROOT,
-            [CALENDARS.into(), key.into(), "color".into()],
-        )
-        .unwrap();
-        assert_eq!(color.as_deref(), Some("magenta"));
-        assert_eq!(reopened.calendars().unwrap().len(), 2);
+        assert_eq!(
+            stored_field(&reopened, work.id, "default_reminder").as_deref(),
+            Some("PT10M")
+        );
+        assert_eq!(
+            stored_field(&reopened, work.id, COLOR).as_deref(),
+            Some("magenta")
+        );
+        assert_eq!(reopened.list_types().unwrap().len(), 2);
     }
 }

@@ -6,7 +6,7 @@ import { toString as urlToString } from 'foldkit/url'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendars } from './page'
+import { Calendar } from './page'
 import { urlToAppRoute } from './route'
 
 // COMMAND
@@ -29,12 +29,12 @@ const LoadExternal = Command.define('LoadExternal', {
 
 type UpdateReturn = Update.Return<Model, Message>
 
-const foldCalendars = Update.foldChild({
-  update: Calendars.update,
-  read: (model: Model) => Option.some(model.calendars),
-  write: (model, nextCalendars) =>
-    modifyFields(model, { calendars: () => nextCalendars }),
-  toParentMessage: message => Message.GotCalendarsMessage({ message }),
+const foldCalendar = Update.foldChild({
+  update: Calendar.update,
+  read: (model: Model) => Option.some(model.calendar),
+  write: (model, nextCalendar) =>
+    modifyFields(model, { calendar: () => nextCalendar }),
+  toParentMessage: message => Message.GotCalendarMessage({ message }),
 })
 
 export const update = (model: Model, message: Message) =>
@@ -55,7 +55,7 @@ export const update = (model: Model, message: Message) =>
       model: modifyFields(model, { route: () => urlToAppRoute(url) }),
     }),
 
-    GotCalendarsMessage: ({ message }) => foldCalendars(model, message),
+    GotCalendarMessage: ({ message }) => foldCalendar(model, message),
 
     CompletedNavigateInternal: () => ({ model }),
     CompletedLoadExternal: () => ({ model }),

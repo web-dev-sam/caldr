@@ -43,10 +43,10 @@ android-check:
 arch-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    allowed='^(serde|specta|thiserror|uuid)$'
+    allowed='^(jiff|serde|specta|thiserror|uuid)$'
     direct=$(cargo tree -p caldr-core -e normal --depth 1 --prefix none | tail -n +2 | cut -d' ' -f1 | sort -u)
     if extra=$(grep -Ev "$allowed" <<<"$direct"); then
-        echo "arch-check: caldr-core depends on" $extra "- only serde, specta, thiserror, uuid are allowed" >&2
+        echo "arch-check: caldr-core depends on" $extra "- only jiff, serde, specta, thiserror, uuid are allowed" >&2
         exit 1
     fi
     store=$(cargo tree -p caldr-store -e normal --prefix none | cut -d' ' -f1 | sort -u)

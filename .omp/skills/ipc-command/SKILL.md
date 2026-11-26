@@ -5,14 +5,14 @@ description: Adding or changing a caldr feature that crosses Rust and the fronte
 
 # Adding an IPC command
 
-The calendars slice (`list_calendars`, `add_calendar`) is the reference: every step below has a working
+The types slice (`list_types`, `add_type`, `update_type`) is the reference: every step below has a working
 example in it. Copy its shape; do not invent a second one.
 
 Work from the inside out. Each layer only knows the one below it.
 
 ## 1. Domain: `crates/core`
 
-- A value with a rule gets a type whose only constructor checks the rule (`CalendarName::parse`).
+- A value with a rule gets a type whose only constructor checks the rule (`TypeName::parse`).
   Anything the UI shows or sends derives `Serialize` and `specta::Type`.
 - A rule's refusal is an enum variant with the data the message needs (`NameError::TooLong { max }`),
   `#[serde(tag = "kind", rename_all = "camelCase")]`.
@@ -26,7 +26,7 @@ Work from the inside out. Each layer only knows the one below it.
 - One method per operation on `Store`, touching only its own path (decision
   `store-operations-touch-only-their-own-path`): read with `hydrate_prop` / `hydrate_path` and a struct of
   just the fields the operation needs; write with `reconcile_prop` on the one key it changes; then save.
-  Never `hydrate` or `reconcile` the whole document. See `calendars` and `add_calendar`.
+  Never `hydrate` or `reconcile` the whole document. See `list_types`, `add_type` and `update_type`.
 - Changing the stored shape: files written by older builds must still open, and fields a newer build
   wrote must survive this build's changes. A new field gets `#[autosurgeon(missing = "...")]` with a
   default. Test it by writing the old shape with plain Automerge calls and reading it back.
@@ -45,7 +45,7 @@ Work from the inside out. Each layer only knows the one below it.
 ## 4. Boundary: `frontend/src/backend.ts`
 
 - One export per command: `call(GeneratedSchema, () => commands.x(...))`, and a re-export of each schema
-  pages need (`export const Calendar = CalendarSchema`). Nothing else imports `./generated` (lint).
+  pages need (`export const Type = TypeSchema`). Nothing else imports `./generated` (lint).
 - Every new `AppError` kind or core refusal gets its sentence in `describeFailure`; the exhaustive
   `Match` refuses to compile until it does.
 - Add a `backend.test.ts` case with `mockIPC` when a new failure kind or answer shape appears.
@@ -59,7 +59,7 @@ Work from the inside out. Each layer only knows the one below it.
 - `model.ts`: state as tagged unions (`Adding`), never booleans. Do not re-check Rust's rules; show its
   refusal.
 - `update.ts`: `init` and `update`. Order and other rules owned by Rust: ask Rust again (see
-  `SucceededAddCalendar` reloading the list) instead of re-implementing them in TypeScript.
+  `SucceededAddType` reloading the list) instead of re-implementing them in TypeScript.
 - `view.ts`: `Submodel.defineView`.
 
 ## 6. Tests

@@ -3,7 +3,7 @@ import { Url } from 'foldkit/url'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendars } from './page'
+import { Calendar } from './page'
 import { urlToAppRoute } from './route'
 
 // INIT
@@ -11,7 +11,7 @@ import { urlToAppRoute } from './route'
 export const init: Runtime.RoutingApplicationInit<Model, Message> = (
   url: Url,
 ) =>
-  Update.foldChildInit(Calendars.init(), {
-    toParentModel: calendars => ({ route: urlToAppRoute(url), calendars }),
-    toParentMessage: message => Message.GotCalendarsMessage({ message }),
+  Update.foldChildInit(Calendar.init(), {
+    toParentModel: calendar => ({ route: urlToAppRoute(url), calendar }),
+    toParentMessage: message => Message.GotCalendarMessage({ message }),
   })

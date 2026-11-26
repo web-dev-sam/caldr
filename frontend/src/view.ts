@@ -2,23 +2,23 @@ import { type Document, Html, HtmlBuilder } from 'foldkit/html'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendars } from './page'
-import { AppRoute, calendarsRouter } from './route'
+import { Calendar } from './page'
+import { AppRoute, calendarRouter } from './route'
 
 // VIEW
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: AppRoute.match(model.route, {
-    Calendars: () => 'Calendars · caldr',
+    Calendar: () => 'caldr',
     NotFound: () => 'Not found · caldr',
   }),
   body: AppRoute.match(model.route, {
-    Calendars: () =>
+    Calendar: () =>
       h.submodel({
-        slotId: 'calendars',
-        model: model.calendars,
-        view: Calendars.view,
-        toParentMessage: message => Message.GotCalendarsMessage({ message }),
+        slotId: 'calendar',
+        model: model.calendar,
+        view: Calendar.view,
+        toParentMessage: message => Message.GotCalendarMessage({ message }),
       }),
     NotFound: ({ path }) => notFoundView(path, h),
   }),
@@ -34,8 +34,8 @@ const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
         [`caldr has no page at ${path}.`],
       ),
       h.a(
-        [h.Href(calendarsRouter()), h.Class('text-primary underline')],
-        ['Back to calendars'],
+        [h.Href(calendarRouter()), h.Class('text-primary underline')],
+        ['Back to the calendar'],
       ),
     ],
   )

@@ -6,23 +6,32 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
-	listCalendars: (options?: InvokeOptions) => __TAURI_INVOKE<Calendar[]>("list_calendars", undefined, options),
-	addCalendar: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Calendar>("add_calendar", { name }, options),
+	listTypes: (options?: InvokeOptions) => __TAURI_INVOKE<Type[]>("list_types", undefined, options),
+	addType: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Type>("add_type", { name }, options),
+	/**  Renames and/or recolours one type; a field sent as `null` stays as it is. */
+	updateType: (id: TypeId, name: string | null, color: Color | null, options?: InvokeOptions) => __TAURI_INVOKE<Type>("update_type", { id, name, color }, options),
 };
 
 /* Types */
 /**  What a command answers instead of its result; the frontend decodes it with the generated schema. */
-export type AppError = { kind: "invalidName"; reason: NameError } | { kind: "storage"; message: string } | { kind: "workerStopped" };
+export type AppError = { kind: "invalidName"; reason: NameError } | 
+/**  No type has that id in this device's document. */
+{ kind: "noSuchType" } | { kind: "storage"; message: string } | { kind: "workerStopped" };
 
-export type Calendar = {
-	id: CalendarId,
-	name: CalendarName,
-};
-
-/**  Identity of a calendar on every device; minted once by whoever creates it. */
-export type CalendarId = string;
-
-/**  A calendar's name: trimmed, not empty, at most [`CalendarName::MAX_CHARS`] characters. */
-export type CalendarName = string;
+/**  A type's colour: a closed palette, so the theme can give each one a light and a dark shade. */
+export type Color = "slate" | "red" | "orange" | "amber" | "green" | "teal" | "blue" | "indigo" | "purple" | "pink";
 
 export type NameError = { kind: "empty" } | { kind: "tooLong"; max: number };
+
+/**  A type is a calendar: every event belongs to one and takes its colour from it. */
+export type Type = {
+	id: TypeId,
+	name: TypeName,
+	color: Color,
+};
+
+/**  Identity of a type on every device; minted once by whoever creates it. */
+export type TypeId = string;
+
+/**  A type's name: trimmed, not empty, at most [`TypeName::MAX_CHARS`] characters. */
+export type TypeName = string;

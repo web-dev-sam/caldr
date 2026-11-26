@@ -1,0 +1,456 @@
+import { Result } from 'effect'
+import { Command as FoldkitCommand } from 'foldkit'
+import { Command, given, message, model, story } from 'foldkit/story'
+import { modifyFields } from 'foldkit/struct'
+import { describe, expect, test } from 'vitest'
+
+import {
+  AddType,
+  CheckWindowFocus,
+  FocusRenameInput,
+  FocusTypeControl,
+  ListTypes,
+  RecolorType,
+  RenameType,
+  colorButtonId,
+  nameButtonId,
+} from './command'
+import { home, work } from './fixture'
+import { Message } from './message'
+import {
+  Adding,
+  Editing,
+  type Model,
+  Recoloring,
+  RenameTrigger,
+  Renaming,
+  TypesData,
+} from './model'
+import { init, update } from './update'
+
+const loaded = (newName = ''): Model => ({
+  types: TypesData.Success({ data: [home, work] }),
+  newName,
+  adding: Adding.Idle(),
+  editing: Editing.Nothing(),
+  renaming: Renaming.Idle(),
+  recoloring: Recoloring.Idle(),
+})
+
+const renamingWork = (value: string): Model =>
+  modifyFields(loaded(), {
+    editing: () => Editing.Name({ id: work.id, original: work.name, value }),
+  })
+
+describe('update', () => {
+  test('the page asks Rust for the types as it opens', () => {
+    const opened = init()
+    expect(opened.commands?.map(command => command.name)).toEqual(['ListTypes'])
+    story(
+      update,
+      given(opened.model),
+      message(Message.SettledListTypes({ result: Result.succeed([work]) })),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Success({ data: [work] }))
+      }),
+    )
+  })
+
+  test('a list that fails to load can be asked for again', () => {
+    story(
+      update,
+      given(init().model),
+      message(Message.SettledListTypes({ result: Result.fail('unreachable') })),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Failure({ error: 'unreachable' }))
+      }),
+      message(Message.ClickedRetryListTypes()),
+      Command.expectExact(ListTypes()),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([work]) }),
+      ),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Success({ data: [work] }))
+      }),
+    )
+  })
+
+  test('a save that lands while a list is on its way cancels it and asks again', () => {
+    const cancelList = ListTypes.Interrupt(outcome =>
+      Message.CompletedCancelListTypes({ outcome }),
+    )
+    story(
+      update,
+      given(
+        modifyFields(loaded(), {
+          types: () => TypesData.Refreshing({ data: [home, work] }),
+        }),
+      ),
+      message(Message.SucceededAddType()),
+      Command.expectExact(cancelList),
+      Command.resolve(
+        cancelList,
+        Message.CompletedCancelListTypes({
+          outcome: FoldkitCommand.Interruptible.Outcome.Interrupted(),
+        }),
+      ),
+      Command.expectExact(ListTypes()),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Success({ data: [home, work] }))
+      }),
+    )
+  })
+
+  test('adding a type clears the field and reloads the list, keeping it on screen', () => {
+    story(
+      update,
+      given(loaded('Training')),
+      message(Message.SubmittedNewType()),
+      model(model => {
+        expect(model.adding).toEqual(Adding.Saving())
+      }),
+      Command.expectExact(AddType({ name: 'Training' })),
+      Command.resolve(AddType, Message.SucceededAddType()),
+      model(model => {
+        expect(model.newName).toBe('')
+        expect(model.adding).toEqual(Adding.Idle())
+        expect(model.types).toEqual(
+          TypesData.Refreshing({ data: [home, work] }),
+        )
+      }),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+    )
+  })
+
+  test('a second submit while one is saving sends nothing', () => {
+    story(
+      update,
+      given(modifyFields(loaded('Work'), { adding: () => Adding.Saving() })),
+      message(Message.SubmittedNewType()),
+      Command.expectNone(),
+    )
+  })
+
+  test('a refused new name stays shown until the name changes', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.SubmittedNewType()),
+      Command.resolve(
+        AddType,
+        Message.FailedAddType({ reason: 'Give the type a name.' }),
+      ),
+      model(model => {
+        expect(model.adding).toEqual(
+          Adding.Failed({ reason: 'Give the type a name.' }),
+        )
+      }),
+      message(Message.UpdatedNewName({ value: 'W' })),
+      model(model => {
+        expect(model.adding).toEqual(Adding.Idle())
+      }),
+    )
+  })
+
+  test('a rename sent with Enter closes the field and keeps focus on the type', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedTypeName({ id: work.id, name: work.name })),
+      Command.expectExact(FocusRenameInput({ id: work.id })),
+      Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
+      model(model => {
+        expect(model.editing).toEqual(
+          Editing.Name({ id: work.id, original: 'Work', value: 'Work' }),
+        )
+      }),
+      message(Message.UpdatedRename({ value: 'Job' })),
+      message(Message.SubmittedRename()),
+      Command.expectExact(
+        RenameType({ id: work.id, name: 'Job' }),
+        FocusTypeControl({ elementId: nameButtonId(work.id) }),
+      ),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+        expect(model.renaming).toEqual(
+          Renaming.Saving({
+            id: work.id,
+            original: 'Work',
+            name: 'Job',
+            trigger: RenameTrigger.Submitted(),
+          }),
+        )
+      }),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      Command.resolve(RenameType, Message.SucceededRenameType({ id: work.id })),
+      model(model => {
+        expect(model.renaming).toEqual(
+          Renaming.Saved({ id: work.id, name: 'Job' }),
+        )
+        expect(model.types).toEqual(
+          TypesData.Refreshing({ data: [home, work] }),
+        )
+      }),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({
+          result: Result.succeed([home, { ...work, name: 'Job' }]),
+        }),
+      ),
+      model(model => {
+        expect(model.renaming).toEqual(Renaming.Idle())
+      }),
+    )
+  })
+
+  test('leaving the field saves what was typed; an untouched name sends nothing', () => {
+    story(
+      update,
+      given(renamingWork('Job')),
+      message(Message.LeftRenameField()),
+      Command.expectExact(CheckWindowFocus()),
+      Command.resolve(
+        CheckWindowFocus,
+        Message.CompletedCheckWindowFocus({ hasFocus: true }),
+      ),
+      Command.expectExact(RenameType({ id: work.id, name: 'Job' })),
+      Command.resolve(RenameType, Message.SucceededRenameType({ id: work.id })),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+    )
+    story(
+      update,
+      given(renamingWork('Work')),
+      message(Message.LeftRenameField()),
+      Command.resolve(
+        CheckWindowFocus,
+        Message.CompletedCheckWindowFocus({ hasFocus: true }),
+      ),
+      Command.expectNone(),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+      }),
+    )
+  })
+
+  test('switching to another app leaves the field open and unsaved', () => {
+    story(
+      update,
+      given(renamingWork('Job')),
+      message(Message.LeftRenameField()),
+      Command.resolve(
+        CheckWindowFocus,
+        Message.CompletedCheckWindowFocus({ hasFocus: false }),
+      ),
+      Command.expectNone(),
+      model(model => {
+        expect(model.editing).toEqual(
+          Editing.Name({ id: work.id, original: 'Work', value: 'Job' }),
+        )
+      }),
+    )
+  })
+
+  test('the Cancel button puts the field away unsaved', () => {
+    story(
+      update,
+      given(renamingWork('Job')),
+      message(Message.ClickedCancelRename()),
+      Command.expectExact(
+        FocusTypeControl({ elementId: nameButtonId(work.id) }),
+      ),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      message(Message.LeftRenameField()),
+      Command.expectNone(),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+        expect(model.renaming).toEqual(Renaming.Idle())
+      }),
+    )
+  })
+
+  test('another type can be edited while a rename is on its way', () => {
+    story(
+      update,
+      given(
+        modifyFields(loaded(), {
+          renaming: () =>
+            Renaming.Saving({
+              id: work.id,
+              original: 'Work',
+              name: 'Job',
+              trigger: RenameTrigger.Blurred(),
+            }),
+        }),
+      ),
+      message(Message.ClickedTypeColor({ id: home.id })),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Color({ id: home.id }))
+      }),
+      message(Message.FailedRenameType({ id: work.id, reason: 'Nope.' })),
+      Command.expectNone(),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Color({ id: home.id }))
+        expect(model.renaming).toEqual(
+          Renaming.Failed({ id: work.id, reason: 'Nope.' }),
+        )
+      }),
+    )
+  })
+
+  test('Escape puts the field away unsaved and returns focus to the name', () => {
+    story(
+      update,
+      given(renamingWork('Job')),
+      message(Message.PressedRenameEscape()),
+      Command.expectExact(
+        FocusTypeControl({ elementId: nameButtonId(work.id) }),
+      ),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+      }),
+    )
+  })
+
+  test("Rust's refusal of a name sent with Enter reopens the field with the reason", () => {
+    story(
+      update,
+      given(renamingWork(' ')),
+      message(Message.SubmittedRename()),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      Command.resolve(
+        RenameType,
+        Message.FailedRenameType({
+          id: work.id,
+          reason: 'Give the type a name.',
+        }),
+      ),
+      Command.expectExact(FocusRenameInput({ id: work.id })),
+      Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
+      model(model => {
+        expect(model.editing).toEqual(
+          Editing.Name({ id: work.id, original: 'Work', value: ' ' }),
+        )
+        expect(model.renaming).toEqual(
+          Renaming.Failed({ id: work.id, reason: 'Give the type a name.' }),
+        )
+      }),
+      message(Message.SubmittedRename()),
+      Command.expectNone(),
+      message(Message.UpdatedRename({ value: 'J' })),
+      model(model => {
+        expect(model.renaming).toEqual(Renaming.Idle())
+      }),
+    )
+  })
+
+  test('a refused name left unchanged is not sent again on leaving the field', () => {
+    story(
+      update,
+      given(
+        modifyFields(renamingWork(' '), {
+          renaming: () =>
+            Renaming.Failed({ id: work.id, reason: 'Give the type a name.' }),
+        }),
+      ),
+      message(Message.LeftRenameField()),
+      Command.resolve(
+        CheckWindowFocus,
+        Message.CompletedCheckWindowFocus({ hasFocus: true }),
+      ),
+      Command.expectNone(),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+        expect(model.renaming).toEqual(
+          Renaming.Failed({ id: work.id, reason: 'Give the type a name.' }),
+        )
+      }),
+    )
+  })
+
+  test('choosing a swatch recolours the type, closes the palette and reloads', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedTypeColor({ id: work.id })),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Color({ id: work.id }))
+      }),
+      message(Message.ClickedSwatch({ id: work.id, color: 'teal' })),
+      Command.expectExact(
+        RecolorType({ id: work.id, color: 'teal' }),
+        FocusTypeControl({ elementId: colorButtonId(work.id) }),
+      ),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      Command.resolve(RecolorType, Message.SucceededRecolorType()),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+        expect(model.types).toEqual(
+          TypesData.Refreshing({ data: [home, work] }),
+        )
+      }),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({
+          result: Result.succeed([home, { ...work, color: 'teal' }]),
+        }),
+      ),
+    )
+  })
+
+  test('the colour button toggles the palette, and Escape closes it', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedTypeColor({ id: work.id })),
+      message(Message.ClickedTypeColor({ id: work.id })),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+      }),
+      message(Message.ClickedTypeColor({ id: home.id })),
+      message(Message.PressedPaletteEscape()),
+      Command.expectExact(
+        FocusTypeControl({ elementId: colorButtonId(home.id) }),
+      ),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+      }),
+    )
+  })
+
+  test("a refused recolour shows Rust's reason under that type", () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedSwatch({ id: work.id, color: 'red' })),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      Command.resolve(
+        RecolorType,
+        Message.FailedRecolorType({
+          id: work.id,
+          reason: 'That type no longer exists.',
+        }),
+      ),
+      model(model => {
+        expect(model.recoloring).toEqual(
+          Recoloring.Failed({
+            id: work.id,
+            reason: 'That type no longer exists.',
+          }),
+        )
+      }),
+    )
+  })
+})

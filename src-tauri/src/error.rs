@@ -7,8 +7,14 @@ use specta::Type;
 #[derive(Debug, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum AppError {
-    InvalidName { reason: NameError },
-    Storage { message: String },
+    InvalidName {
+        reason: NameError,
+    },
+    /// No type has that id in this device's document.
+    NoSuchType,
+    Storage {
+        message: String,
+    },
     WorkerStopped,
 }
 
@@ -20,6 +26,9 @@ impl From<NameError> for AppError {
 
 impl From<StoreError> for AppError {
     fn from(error: StoreError) -> Self {
+        if let StoreError::NoSuchType { .. } = error {
+            return Self::NoSuchType;
+        }
         eprintln!("caldr storage: {error}");
         Self::Storage {
             message: error.to_string(),

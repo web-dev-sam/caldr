@@ -1,11 +1,19 @@
 import { Effect, Match, Option, Schema } from 'effect'
 
 import { commands } from './generated/bindings'
-import { AppErrorSchema, CalendarSchema } from './generated/schemas'
+import { AppErrorSchema, ColorSchema, TypeSchema } from './generated/schemas'
 
-export const Calendar = CalendarSchema
-export type Calendar = typeof Calendar.Type
-export const Calendars = Schema.Array(Calendar)
+export const Type = TypeSchema
+export type Type = typeof Type.Type
+export const Types = Schema.Array(Type)
+
+export const Color = ColorSchema
+export type Color = typeof Color.Type
+
+/** The closed palette, in the order Rust declares it. */
+export const palette: ReadonlyArray<Color> = ColorSchema.members.map(
+  member => member.literal,
+)
 
 const describeFailure = (rejection: unknown): string =>
   Option.match(Schema.decodeUnknownOption(AppErrorSchema)(rejection), {
@@ -16,11 +24,12 @@ const describeFailure = (rejection: unknown): string =>
           invalidName: ({ reason }) =>
             Match.value(reason).pipe(
               Match.discriminatorsExhaustive('kind')({
-                empty: () => 'Give the calendar a name.',
+                empty: () => 'Give the type a name.',
                 tooLong: ({ max }) =>
-                  `A calendar name has at most ${max} characters.`,
+                  `A type name has at most ${max} characters.`,
               }),
             ),
+          noSuchType: () => 'That type no longer exists.',
           storage: ({ message }) => `Saving failed: ${message}`,
           workerStopped: () => 'caldr stopped working on that; try again.',
         }),
@@ -41,7 +50,13 @@ const call = <A>(
     ),
   )
 
-export const listCalendars = call(Calendars, () => commands.listCalendars())
+export const listTypes = call(Types, () => commands.listTypes())
 
-export const addCalendar = (name: string) =>
-  call(Calendar, () => commands.addCalendar(name))
+export const addType = (name: string) =>
+  call(Type, () => commands.addType(name))
+
+export const renameType = (id: string, name: string) =>
+  call(Type, () => commands.updateType(id, name, null))
+
+export const recolorType = (id: string, color: Color) =>
+  call(Type, () => commands.updateType(id, null, color))
