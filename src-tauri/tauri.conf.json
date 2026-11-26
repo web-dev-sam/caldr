@@ -2,12 +2,12 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "caldr",
   "version": "0.1.0",
-  "identifier": "dev.wds.caldr",
+  "identifier": "com.webry.caldr",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": { "script": "pnpm dev", "cwd": "../frontend" },
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
-    "frontendDist": "../dist"
+    "beforeBuildCommand": { "script": "pnpm build", "cwd": "../frontend" },
+    "frontendDist": "../frontend/dist"
   },
   "app": {
     "windows": [

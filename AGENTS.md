@@ -1,0 +1,65 @@
+# caldr
+
+Local-first calendar for desktop and Android: Tauri 2, Rust, Foldkit on Effect. Devices sync over the local
+network, with no server.
+
+## Layout
+
+| Path             | Holds                                                                  |
+| ---------------- | ---------------------------------------------------------------------- |
+| `crates/core`    | Values and rules. No I/O, clock, randomness or Tauri.                  |
+| `crates/store`   | The Automerge document on disk.                                        |
+| `src-tauri`      | Commands only, each `async` with its work on a blocking worker.        |
+| `frontend`       | The Foldkit app. Read `frontend/AGENTS.md` before touching it.         |
+| `docs/decisions` | Why things are the way they are.                                       |
+| `docs/product.md` | Who caldr is for and how it should feel. Read before deciding anything a user sees. |
+
+## Commands
+
+- `just check` is the gate. Run it once, after the last edit. Narrower: `just test`, `just web-test`,
+  `just android-check`.
+- `just bindings` after changing any Rust type that crosses IPC (`bindings-check` in the gate catches it).
+- `just dev`, `just android-dev`, `just apk`, `just logcat`; `just screenshot <png>` shows the real app on a
+  virtual display.
+- `just overnight <task file>` starts an unattended orchestrator (`.omp/orchestrator.md`).
+- Once per clone and after a Foldkit upgrade: `just foldkit-source` (Foldkit's source and skills, pinned).
+- A feature crossing Rust and the frontend: read the `ipc-command` skill (`.omp/skills/ipc-command`) first.
+
+## Rules
+
+The check in brackets fails `just check` when a rule is broken.
+
+1. Everything compiles for Android: no subprocesses, nothing desktop-only outside `#[cfg(desktop)]`
+   [clippy `disallowed-types`, `android-check`].
+2. `caldr-core` does no I/O and reads no clock, randomness or environment; its direct dependencies are an
+   allowlist [`crates/core/clippy.toml`, `arch-check`]. `caldr-store` never depends on Tauri [`arch-check`].
+3. A store operation reads and writes only its own path, never the whole document; a file that does not
+   load whole is refused and left untouched [store tests, review].
+4. No sync Tauri commands: they run on the main thread, the UI thread on Android. No
+   `#[specta(type = ...)]`: the generated schema must match what serde sends [`ipc-check`].
+5. A rule lives once, in Rust. The frontend shows Rust's refusal and never re-validates [review].
+6. `frontend/src/generated` is never edited by hand; change the Rust type and run `just bindings`
+   [`bindings-check`]. Only `frontend/src/backend.ts` imports it; pages import neither the root nor each
+   other [oxlint `no-restricted-imports`].
+7. A new crate only where dependencies differ, never one per feature [review].
+8. A rule worth keeping becomes a type, a lint or a check, not more prose here.
+
+## Why is this so?
+
+1. `just why <path>:<line>` (blame → commit → `Decision:` trailer → record), `just why <path>`,
+   `just why <id or part of it>` (the record, what superseded it, the commits carrying it), `just why` (all).
+2. The record should answer. For the full reasoning, open the session named in its `Trace:` with omp's
+   archive: `archive.transcript("<session id>", budget=20000)`; `archive.search("<topic>")` finds others.
+3. No trailer, no record: say so, and label anything rebuilt from `git log -p` as reconstruction.
+
+## Recording a decision
+
+When a change chooses between real alternatives that someone could later question:
+
+1. `just decision "Short title"` creates `docs/decisions/<date>-<slug>.md` with this session as `Trace`.
+   The file name without `.md` is the id.
+2. Fill it: one page at most, why rather than what.
+3. End every commit that implements it with the trailer line `Decision: <id>`.
+
+Never cite record ids in code or comments. To change a decision, write a new record with
+`- Supersedes: <id>` and set the old record's status to `superseded by <new id>`, nothing else.

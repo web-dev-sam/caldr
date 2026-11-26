@@ -1,0 +1,118 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+# JAVA_HOME, ANDROID_HOME, NDK_HOME for the Android recipes.
+set dotenv-load
+
+ndk_bin := env("NDK_HOME", "") / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+web := "pnpm --dir frontend"
+
+# The one gate before a commit.
+check: fmt-check clippy arch-check ipc-check test android-check bindings-check web-typecheck web-lint web-fmt-check web-test
+
+dev:
+    cargo tauri dev
+
+android-dev:
+    cargo tauri android dev
+
+apk:
+    cargo tauri android build --apk --debug
+
+logcat:
+    "$ANDROID_HOME/platform-tools/adb" logcat -v color RustStdoutStderr:D Tauri:D '*:S'
+
+fmt:
+    cargo fmt --all
+    {{ web }} format
+
+fmt-check:
+    cargo fmt --all --check
+
+clippy:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+test:
+    cargo test --workspace
+
+# Compiles the app for an arm64 phone: catches desktop-only code before an APK build does.
+android-check:
+    CC_aarch64_linux_android="{{ ndk_bin }}/aarch64-linux-android24-clang" \
+    AR_aarch64_linux_android="{{ ndk_bin }}/llvm-ar" \
+    cargo check -p caldr-app --target aarch64-linux-android
+
+# Layer boundaries. caldr-core's direct dependencies are an allowlist: adding one is a decision, not an accident.
+arch-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    allowed='^(serde|specta|thiserror|uuid)$'
+    direct=$(cargo tree -p caldr-core -e normal --depth 1 --prefix none | tail -n +2 | cut -d' ' -f1 | sort -u)
+    if extra=$(grep -Ev "$allowed" <<<"$direct"); then
+        echo "arch-check: caldr-core depends on" $extra "- only serde, specta, thiserror, uuid are allowed" >&2
+        exit 1
+    fi
+    store=$(cargo tree -p caldr-store -e normal --prefix none | cut -d' ' -f1 | sort -u)
+    if tauri=$(grep -E '^tauri' <<<"$store"); then
+        echo "arch-check: caldr-store must not depend on" $tauri >&2
+        exit 1
+    fi
+
+# IPC rules no compiler sees. A sync Tauri command runs on the main thread, the UI thread on Android.
+# `#[specta(type = ...)]` makes the generated schemas disagree with what serde sends.
+ipc-check:
+    #!/usr/bin/env bash
+    if rg -U --pcre2 -n '#\[tauri::command(?![^\]]*async)[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?fn\s' src-tauri/src; then
+        echo "ipc-check: the commands above are sync; write them as async fn" >&2
+        exit 1
+    fi
+    if rg -n '#\[specta\([^)]*\btype\s*=' crates src-tauri/src; then
+        echo "ipc-check: specta type overrides above; send a type whose own Type matches its serde form" >&2
+        exit 1
+    fi
+
+# Rewrites frontend/src/generated from the Rust types.
+bindings:
+    cargo run --quiet -p caldr-app --features bindings --bin export-bindings -- frontend/src/generated
+
+bindings-check:
+    out=$(mktemp -d) && trap 'rm -rf "$out"' EXIT && \
+    cargo run --quiet -p caldr-app --features bindings --bin export-bindings -- "$out" && \
+    diff -ru frontend/src/generated "$out"
+
+web-typecheck:
+    {{ web }} typecheck
+
+web-lint:
+    {{ web }} lint
+
+web-fmt-check:
+    {{ web }} format --check
+
+web-test:
+    {{ web }} test
+
+# Foldkit's source at the installed version, for agents: frontend/repos/foldkit (gitignored), and
+# Foldkit's own skills linked into .omp/skills. Run after installing or upgrading Foldkit.
+foldkit-source:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(node -p "require('./frontend/node_modules/foldkit/package.json').version")
+    rm -rf frontend/repos/foldkit
+    git clone --quiet --depth 1 --branch "foldkit@$version" https://github.com/foldkit/foldkit.git frontend/repos/foldkit
+    for skill in foldkit generate-program audit-program; do
+        ln -sfn "../../frontend/repos/foldkit/skills/$skill" ".omp/skills/foldkit-$skill"
+    done
+    echo "foldkit $version: frontend/repos/foldkit, skills linked in .omp/skills/foldkit-*"
+
+# Decision records: `just why` lists them; `just why layered-crates`; `just why src-tauri/src/commands.rs:20`.
+why target="":
+    scripts/decisions {{ if target == "" { "list" } else { "why " + target } }}
+
+decision +title:
+    scripts/decisions new {{ title }}
+
+# The debug app on a virtual display, from an empty data folder or the one given.
+screenshot out data="":
+    scripts/screenshot "{{ out }}" {{ data }}
+
+# An unattended orchestrator on one task file, following .omp/orchestrator.md; extra arguments go to omp.
+overnight task *omp_args:
+    scripts/overnight "{{ task }}" {{ omp_args }}

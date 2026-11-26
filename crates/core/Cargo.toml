@@ -1,0 +1,16 @@
+[package]
+name = "caldr-core"
+description = "Calendar domain: values and rules, no I/O"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+specta = { workspace = true, features = ["uuid"] }
+thiserror.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[lints]
+workspace = true

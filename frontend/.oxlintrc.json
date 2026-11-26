@@ -1,0 +1,91 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./node_modules/@foldkit/oxlint-plugin/recommended.json"],
+  "plugins": ["typescript"],
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_"
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "sort-imports": [
+      "error",
+      {
+        "ignoreDeclarationSort": true,
+        "ignoreCase": false
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["**/generated/*"],
+            "message": "Only src/backend.ts imports the generated IPC files; import from backend."
+          },
+          {
+            "regex": "/page/[^/]+",
+            "message": "Import pages through ./page only, never a page's files."
+          }
+        ]
+      }
+    ]
+  },
+  "ignorePatterns": [
+    "dist/",
+    "node_modules/",
+    "repos/",
+    "**/*.d.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "**/*.config.js",
+    "**/*.config.mjs",
+    "src/generated/"
+  ],
+  "overrides": [
+    {
+      "files": ["src/backend.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["src/page/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/generated/*"],
+                "message": "Only src/backend.ts imports the generated IPC files; import from backend."
+              },
+              {
+                "regex": "^\\.\\./\\.\\./(main|model|message|update|view|entry)$",
+                "message": "A page never imports the app root: the root composes pages, not the other way round."
+              },
+              {
+                "regex": "^\\.\\./[^.]",
+                "message": "A page never imports another page; share through ../../domain or an OutMessage."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -28,7 +28,8 @@ yes | "$CT/bin/sdkmanager" --licenses >/dev/null
 
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 
-[ -d src-tauri/gen/android ] || pnpm tauri android init
+command -v cargo-tauri >/dev/null || cargo install tauri-cli --version '^2' --locked
+[ -d src-tauri/gen/android ] || cargo tauri android init --ci
 
 cat <<EOF
 ok: android toolchain ready. Add to ~/.zshrc:

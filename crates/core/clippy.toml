@@ -1,0 +1,20 @@
+# Clippy reads the nearest clippy.toml only, so the workspace settings are repeated here.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# caldr-core is pure: no I/O, clock, randomness, environment or threads. Callers pass those values in.
+disallowed-types = [
+  { path = "std::process::Command", reason = "no subprocesses: Android has no programs to start" },
+  { path = "std::fs::File", reason = "caldr-core does no I/O; caldr-store owns files" },
+  { path = "std::fs::OpenOptions", reason = "caldr-core does no I/O; caldr-store owns files" },
+]
+disallowed-methods = [
+  { path = "std::fs::read", reason = "caldr-core does no I/O; caldr-store owns files" },
+  { path = "std::fs::read_to_string", reason = "caldr-core does no I/O; caldr-store owns files" },
+  { path = "std::fs::write", reason = "caldr-core does no I/O; caldr-store owns files" },
+  { path = "std::time::SystemTime::now", reason = "caldr-core reads no clock; take the time as an argument" },
+  { path = "std::time::Instant::now", reason = "caldr-core reads no clock; take the time as an argument" },
+  { path = "uuid::Uuid::new_v4", reason = "caldr-core makes no randomness; take the id as an argument" },
+  { path = "std::env::var", reason = "caldr-core reads no environment" },
+  { path = "std::thread::spawn", reason = "caldr-core starts no threads" },
+]

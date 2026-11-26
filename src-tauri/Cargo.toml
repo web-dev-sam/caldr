@@ -1,39 +1,48 @@
 [package]
-name = "caldr"
-version = "0.1.0"
-description = "Serverless synced calendar"
-authors = ["wds"]
-edition = "2024"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+name = "caldr-app"
+description = "Tauri shell: windows, commands, platform glue; the work happens in the crates"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+default-run = "caldr"
 
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# The `_lib` suffix keeps the lib name apart from the bin name (cargo#8519 on Windows).
 name = "caldr_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "caldr"
+path = "src/main.rs"
+
+# Writes the frontend's generated bindings; `just bindings`. Not bundled: needs the `bindings` feature.
+[[bin]]
+name = "export-bindings"
+path = "src/bin/export-bindings.rs"
+required-features = ["bindings"]
+
+[features]
+bindings = [
+  "dep:specta-effect",
+  "dep:specta-serde",
+  "dep:specta-typescript",
+  "tauri-specta/typescript",
+]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build.workspace = true
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-automerge = "0.12.0"
-autosurgeon = "0.14.0"
-mdns-sd = "0.21.4"
-snow = "0.10.0"
-qrcode = "0.14.1"
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros"] }
+caldr-core.workspace = true
+caldr-store.workspace = true
+serde.workspace = true
+specta.workspace = true
+tauri.workspace = true
+tauri-specta.workspace = true
+specta-effect = { workspace = true, optional = true }
+specta-serde = { workspace = true, optional = true }
+specta-typescript = { workspace = true, optional = true }
 
-
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
-strip = true
+[lints]
+workspace = true

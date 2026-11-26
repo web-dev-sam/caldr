@@ -1,0 +1,20 @@
+[package]
+name = "caldr-store"
+description = "The calendar document on disk: an Automerge file, loaded and saved whole"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+caldr-core.workspace = true
+automerge.workspace = true
+autosurgeon.workspace = true
+thiserror.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

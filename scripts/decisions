@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Decision records in docs/decisions, named <date>-<slug>.md; the name without .md is the record's id.
+# Commits that carry a decision end with a `Decision: <id>` trailer.
+#
+#   decisions list               every decision with its status
+#   decisions why ID             the record, what superseded it, and the commits that carry it
+#                                (ID may be any unique part of the id, e.g. `ipc-contract`)
+#   decisions why PATH[:LINE]    the decisions behind a file, or behind the commit that last changed a line
+#   decisions new TITLE          today's record for TITLE, Trace filled from the agent session when there is one
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+folder=docs/decisions
+
+die() {
+    echo "decisions: $*" >&2
+    exit 1
+}
+
+records() {
+    find "$folder" -maxdepth 1 -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.md' -printf '%f\n' | sort | sed 's/\.md$//'
+}
+
+# Sets `resolved` to the id that an exact id or a unique part of one names.
+resolve() {
+    if [[ -f $folder/$1.md ]]; then
+        resolved=$1
+        return
+    fi
+    local matches
+    matches=$(records | grep -F -- "$1" || true)
+    [[ -n $matches ]] || die "\"$1\" is neither a file nor a decision"
+    [[ $(wc -l <<<"$matches") -eq 1 ]] || die "\"$1\" matches several records:"$'\n'"$matches"
+    resolved=$matches
+}
+
+field() {
+    sed -n "s/^- $2: //p" "$folder/$1.md" | head -1
+}
+
+summary() {
+    printf '%s  [%s]  %s\n' "$1" "$(field "$1" Status)" "$(sed -n 's/^# //p' "$folder/$1.md" | head -1)"
+}
+
+trailers_of() {
+    git log -1 --format='%(trailers:key=Decision,valueonly,separator=%x0A)' "$1" | sed '/^$/d'
+}
+
+show_decision() {
+    local id=$1 next
+    cat "$folder/$id.md"
+    next=$(field "$id" Status | sed -n 's/^superseded by //p')
+    if [[ -n $next ]]; then
+        printf '\n── superseded by %s ──\n' "$next"
+        summary "$next"
+    fi
+    printf '\n── commits carrying %s ──\n' "$id"
+    git log --format='%h %ad %s' --date=short --grep="^Decision: $id\$" || true
+}
+
+why_line() {
+    local path=$1 line=$2 commit ids
+    commit=$(git blame -L "$line,$line" --porcelain -- "$path" | head -1 | cut -d' ' -f1)
+    [[ $commit =~ ^0+$ ]] && die "$path:$line is not committed yet"
+    git log -1 --format='%h %ad %s' --date=short "$commit"
+    ids=$(trailers_of "$commit")
+    if [[ -z $ids ]]; then
+        echo "  no Decision trailer on that commit; try: decisions why $path"
+        return
+    fi
+    while read -r id; do summary "$id"; done <<<"$ids"
+}
+
+why_file() {
+    local path=$1 commit ids=()
+    while read -r commit; do
+        while read -r id; do
+            [[ -n $id && ! " ${ids[*]} " =~ " $id " ]] && ids+=("$id")
+        done < <(trailers_of "$commit")
+    done < <(git log --format=%H -- "$path")
+    ((${#ids[@]})) || die "no commit touching $path carries a Decision trailer"
+    for id in "${ids[@]}"; do summary "$id"; done
+}
+
+new_decision() {
+    local title=$*
+    [[ -n $title ]] || die "usage: decisions new TITLE"
+    local slug id path trace escaped
+    slug=$(tr '[:upper:]' '[:lower:]' <<<"$title" | sed 's/[^a-z0-9]\+/-/g; s/^-//; s/-$//' | cut -c1-50 | sed 's/-$//')
+    id="$(date +%F)-$slug"
+    path="$folder/$id.md"
+    [[ ! -e $path ]] || die "$path exists already; choose another title"
+    # PI_SESSION_ID: the omp session writing the record, whose transcript holds the reasoning.
+    trace=${PI_SESSION_ID:+omp session $PI_SESSION_ID}
+    escaped=$(sed 's/[&/\]/\\&/g' <<<"$title")
+    sed -e "s/^# Title/# $escaped/" \
+        -e "s/^- Date: .*/- Date: $(date +%F)/" \
+        -e "s/^- Trace: .*/- Trace: ${trace:-none}/" \
+        "$folder/template.md" >"$path"
+    echo "$path  (trailer: Decision: $id)"
+}
+
+case ${1:-list} in
+list)
+    while read -r id; do summary "$id"; done < <(records)
+    ;;
+why)
+    target=${2:?usage: decisions why ID | PATH[:LINE]}
+    if [[ $target =~ ^(.+):([0-9]+)$ && -f ${BASH_REMATCH[1]} ]]; then
+        why_line "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    elif [[ -e $target ]]; then
+        why_file "$target"
+    else
+        resolve "$target"
+        show_decision "$resolved"
+    fi
+    ;;
+new)
+    shift
+    new_decision "$@"
+    ;;
+*) die "unknown command $1 (list, why, new)" ;;
+esac

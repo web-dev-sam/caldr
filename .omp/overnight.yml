@@ -1,0 +1,15 @@
+# Settings for an unattended run; `just overnight` passes this file to omp with --config.
+modelRoles:
+  # Pinned so the run does not follow whichever model another session last switched to.
+  default: anthropic/claude-opus-5-5:high
+compaction:
+  # Compact early: a long orchestration keeps a lighter context and leaves room for big reports.
+  thresholdPercent: 45
+retry:
+  # Wait out a provider usage limit until its announced reset instead of failing after 5 minutes.
+  waitForUsageReset: true
+  # About 13 minutes of network outage at the 8 s backoff ceiling.
+  maxRetries: 100
+ask:
+  # Nobody answers at night: a form submits its preselected values after a minute.
+  timeout: 60
