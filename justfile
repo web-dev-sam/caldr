@@ -113,6 +113,10 @@ decision +title:
 screenshot out data="":
     scripts/screenshot "{{ out }}" {{ data }}
 
+# Cold start of the release APK on the connected phone or emulator: TotalTime of `am start -W` per run, and the median.
+startup-time runs="5":
+    scripts/startup-time "{{ runs }}"
+
 # An unattended orchestrator on one task file, following .omp/orchestrator.md; extra arguments go to omp.
 overnight task *omp_args:
     scripts/overnight "{{ task }}" {{ omp_args }}

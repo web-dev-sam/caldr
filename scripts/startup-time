@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Cold-start time of the release APK on the connected phone or emulator: `scripts/startup-time [runs]`.
+# Builds the release APK for the device's ABI, signs it with the debug keystore if unsigned, installs it,
+# then starts the app `runs` times (default 5), force-stopping it before each, and prints `am start -W`'s
+# TotalTime (launch to first frame) per run and the median.
+# ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+# Run directly, .env fills in what is unset, as just's dotenv-load does: an exported JAVA_HOME wins.
+if [[ -f .env ]]; then
+    while IFS='=' read -r key value; do
+        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
+    done <.env
+fi
+
+runs=${1:-5}
+[[ $runs =~ ^[1-9][0-9]*$ ]] || { echo "usage: startup-time [runs]" >&2; exit 2; }
+: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
+adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
+[[ -x $adb ]] || { echo "No adb at $adb: set ADB, or ANDROID_HOME to the Android SDK." >&2; exit 1; }
+# apksigner and keytool run the `java` on PATH.
+[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
+android=src-tauri/gen/android
+
+# Fail before the build: it takes minutes and is useless without a device.
+devices=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
+if ! grep -qx device <<<"$devices"; then
+    if grep -qx unauthorized <<<"$devices"; then
+        echo "The phone has not allowed this computer yet: accept the USB debugging prompt on the phone." >&2
+    else
+        echo "No Android device or emulator is connected: plug in the phone with USB debugging on, or start an emulator." >&2
+    fi
+    exit 1
+fi
+
+package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
+activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
+[[ -n $package && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
+
+abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
+case $abi in
+    arm64-v8a) target=aarch64 ;;
+    x86_64) target=x86_64 ;;
+    *) echo "The device's ABI ($abi) is neither arm64-v8a nor x86_64." >&2; exit 1 ;;
+esac
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+echo "Building the release APK for $target..."
+cargo tauri android build --apk --target "$target" >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+apk=$(ls -t "$android"/app/build/outputs/apk/universal/release/*.apk | grep -v -- '-signed\.apk$' | head -1)
+
+tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+if ! "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+    keystore=$HOME/.android/debug.keystore
+    if [[ ! -f $keystore ]]; then
+        mkdir -p "$(dirname "$keystore")"
+        keytool -genkeypair -keystore "$keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+    fi
+    signed=${apk%.apk}
+    signed=${signed%-unsigned}-signed.apk
+    "$tools/zipalign" -f -p 4 "$apk" "$signed"
+    "$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
+        --ks-key-alias androiddebugkey "$signed"
+    apk=$signed
+fi
+echo "APK: $apk"
+
+# No uninstall-and-retry on a signature mismatch: uninstalling deletes the calendar on the phone.
+"$adb" install -r "$apk" >"$log" 2>&1 || {
+    cat "$log" >&2
+    echo "Couldn't install $apk; if the error says the signatures differ, uninstall $package first (this deletes its data)." >&2
+    exit 1
+}
+
+times=()
+for ((i = 1; i <= runs; i++)); do
+    "$adb" shell am force-stop "$package"
+    sleep 1
+    ms=$("$adb" shell am start -W -n "$package/$activity" | tr -d '\r' | sed -n 's/^TotalTime: *//p')
+    [[ -n $ms ]] || { echo "am start -W reported no TotalTime on run $i." >&2; exit 1; }
+    echo "run $i: ${ms} ms"
+    times+=("$ms")
+done
+"$adb" shell am force-stop "$package"
+
+sorted=($(printf '%s\n' "${times[@]}" | sort -n))
+n=${#sorted[@]}
+if ((n % 2)); then
+    median=${sorted[n / 2]}
+else
+    sum=$((sorted[n / 2 - 1] + sorted[n / 2]))
+    median=$((sum / 2))
+    ((sum % 2 == 0)) || median+=.5
+fi
+echo "median of $n cold starts: ${median} ms ($abi)"

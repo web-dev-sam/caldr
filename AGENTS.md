@@ -20,7 +20,7 @@ network, with no server.
   `just android-check`.
 - `just bindings` after changing any Rust type that crosses IPC (`bindings-check` in the gate catches it).
 - `just dev`, `just android-dev`, `just apk`, `just logcat`; `just screenshot <png>` shows the real app on a
-  virtual display.
+  virtual display; `just startup-time` prints the release APK's cold start on the connected phone or emulator.
 - `just overnight <task file>` starts an unattended orchestrator (`.omp/orchestrator.md`).
 - Once per clone and after a Foldkit upgrade: `just foldkit-source` (Foldkit's source and skills, pinned).
 - A feature crossing Rust and the frontend: read the `ipc-command` skill (`.omp/skills/ipc-command`) first.
