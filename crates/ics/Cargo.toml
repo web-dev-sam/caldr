@@ -1,0 +1,15 @@
+[package]
+name = "caldr-ics"
+description = "iCalendar text and Google Calendar export zips, read and written as plain structures"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

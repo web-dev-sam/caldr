@@ -8,6 +8,7 @@ network, with no server.
 | Path             | Holds                                                                  |
 | ---------------- | ---------------------------------------------------------------------- |
 | `crates/core`    | Values and rules. No I/O, clock, randomness or Tauri.                  |
+| `crates/ics`     | `.ics` parse and write, Google export zips.                            |
 | `crates/store`   | The Automerge document on disk.                                        |
 | `src-tauri`      | Commands only, each `async` with its work on a blocking worker.        |
 | `frontend`       | The Foldkit app. Read `frontend/AGENTS.md` before touching it.         |

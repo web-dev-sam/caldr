@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/store", "src-tauri"]
+members = ["crates/core", "crates/ics", "crates/store", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,8 @@ jiff = "0.2.46"
 
 automerge = "0.12.0"
 autosurgeon = "0.14.0"
+# Deflate through zlib-rs, pure Rust so it builds for Android: the default features pull in zstd, a C library.
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 tauri = "2.12.7"
 tauri-build = "2.7.6"
