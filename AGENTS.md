@@ -21,6 +21,9 @@ network, with no server.
 - `just check` is the gate. Run it once, after the last edit. Narrower: `just test`, `just web-test`,
   `just android-check`.
 - `just bindings` after changing any Rust type that crosses IPC (`bindings-check` in the gate catches it).
+- `just install [desktop | phone]` puts caldr for everyday use on this computer (`~/.local/bin/caldr`)
+  and on the phone adb reaches, as `com.webry.caldr`. `just dev` and the debug APKs run as
+  `com.webry.caldr.dev` beside it, with a calendar and pairing of their own.
 - `just dev`, `just android-dev`, `just apk`, `just logcat`; `just reminder-check` proves a reminder fires on
   Linux with the window closed (stand-in tray and notification server, about two minutes); `just
   startup-time` prints the release APK's cold start on the connected phone or emulator; `just

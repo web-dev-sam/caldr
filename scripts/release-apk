@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# The release APK for one ABI (`aarch64` or `x86_64`), signed: `scripts/release-apk <target>` prints its
+# path. The project has no release key, so an unsigned APK is signed with the debug keystore (made
+# when missing), the key the debug builds use: the release app installs over one built here, data kept.
+# Build output goes to stderr only when the build fails. Needs ANDROID_HOME, and JAVA_HOME or `java`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [[ -f .env ]]; then
+    while IFS='=' read -r key value; do
+        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
+    done <.env
+fi
+
+target=${1:?usage: release-apk <aarch64 | x86_64>}
+: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
+# apksigner and keytool run the `java` on PATH.
+[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
+android=src-tauri/gen/android
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+echo "Building the release APK for $target..." >&2
+cargo tauri android build --apk --target "$target" >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+apk=$(ls -t "$android"/app/build/outputs/apk/universal/release/*.apk | grep -v -- '-signed\.apk$' | head -1)
+
+tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+if ! "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+    keystore=$HOME/.android/debug.keystore
+    if [[ ! -f $keystore ]]; then
+        mkdir -p "$(dirname "$keystore")"
+        keytool -genkeypair -keystore "$keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+    fi
+    signed=${apk%.apk}
+    signed=${signed%-unsigned}-signed.apk
+    "$tools/zipalign" -f -p 4 "$apk" "$signed"
+    "$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
+        --ks-key-alias androiddebugkey "$signed"
+    apk=$signed
+fi
+echo "$apk"

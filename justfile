@@ -12,11 +12,21 @@ check: fmt-check clippy arch-check ipc-check max-lines record-ids test android-c
 check-head:
     scripts/check-head
 
+# The desktop app against the dev server, as `com.webry.caldr.dev`: its own calendar, pairing and
+# single instance, so it runs beside the installed caldr (`just install`).
 dev:
-    cargo tauri dev
+    cargo tauri dev --config "{{ justfile_directory() }}/src-tauri/tauri.dev.conf.json"
 
+# On the phone against the dev server, as `com.webry.caldr.dev` (the debug builds' `.dev` suffix in
+# tauri.conf.json), beside the installed caldr.
 android-dev:
     cargo tauri android dev
+
+# caldr for everyday use: the desktop release in ~/.local/bin and the release APK on the phone adb
+# reaches, as `com.webry.caldr` with the calendar and pairing it has; `desktop` or `phone` for one.
+[positional-arguments]
+install *what:
+    scripts/install "$@"
 
 apk:
     cargo tauri android build --apk --debug

@@ -125,12 +125,17 @@ pub fn run() {
     // A phone scans the other device's pairing QR code; the pairing page calls its JS API.
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
-    // macOS registers a Launch Agent, the plugin's default.
+    // macOS registers a Launch Agent, the plugin's default. A debug build's entry has a name of its
+    // own, so turning start at login on there never replaces the installed caldr's.
     #[cfg(desktop)]
     let builder = builder
         .plugin(
             tauri_plugin_autostart::Builder::new()
-                .app_name("caldr")
+                .app_name(if cfg!(debug_assertions) {
+                    "caldr dev"
+                } else {
+                    "caldr"
+                })
                 .arg(desktop::HIDDEN_ARG)
                 .build(),
         )

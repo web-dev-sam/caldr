@@ -27,7 +27,10 @@ if ! grep -qx device <<<"$devices"; then
     exit 1
 fi
 
-package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
+# The debug APK's package: the application id with the debug suffix (`.dev`, from tauri.conf.json's
+# `debugApplicationIdSuffix`), so it sits beside the installed caldr (`just install`) with data of its own.
+package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")$(
+    sed -n 's/^ *applicationIdSuffix *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
 activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
 [[ -n $package && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
 
@@ -39,7 +42,8 @@ case $abi in
 esac
 
 # The debug APK (debuggable, so `run-as` reaches caldr's data folder) built for the phone's ABI alone
-# (`just apk` for one target) and installed over the app already there, whose data stays. Build and
+# (`just apk` for one target) and installed over the dev app already there (`com.webry.caldr.dev`,
+# beside the installed caldr), whose data stays. Build and
 # install output go to the file `$1`.
 install_debug_apk() {
     local log=$1

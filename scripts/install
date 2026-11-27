@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# caldr for everyday use, apart from the dev builds: `scripts/install [desktop | phone]` (default both).
+#
+# - desktop: the release build, `~/.local/bin/caldr`, with a launcher entry and icon. A start-at-login
+#   entry still pointing at a dev build is pointed at it. A caldr installed before and running is
+#   restarted in the tray, so the new one runs.
+# - phone: the release APK, signed with the debug keystore, installed over the phone's caldr (its data
+#   stays) on the device adb reaches (USB, or wireless debugging; ANDROID_SERIAL picks one of several).
+#
+# Both use caldr's own app id (`com.webry.caldr`), its calendar and its pairing; `just dev` and
+# `just android-dev` run as `com.webry.caldr.dev` beside it, with data of their own.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [[ -f .env ]]; then
+    while IFS='=' read -r key value; do
+        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
+    done <.env
+fi
+
+what=${1:-both}
+case $what in
+    both | desktop | phone) ;;
+    *) echo "usage: install [desktop | phone]" >&2; exit 2 ;;
+esac
+
+install_desktop() {
+    local bin=$HOME/.local/bin/caldr
+    local data=${XDG_DATA_HOME:-$HOME/.local/share}
+    local log
+    log=$(mktemp)
+    echo "Building the desktop release..."
+    cargo tauri build --no-bundle >"$log" 2>&1 || { tail -30 "$log" >&2; rm -f "$log"; exit 1; }
+    rm -f "$log"
+
+    local running=0
+    pgrep -u "$(id -u)" -f "^$bin( |$)" >/dev/null && running=1
+    install -Dm755 target/release/caldr "$bin"
+    install -Dm644 src-tauri/icons/128x128.png "$data/icons/hicolor/128x128/apps/caldr.png"
+    mkdir -p "$data/applications"
+    cat >"$data/applications/caldr.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=caldr
+Comment=Local-first calendar
+Exec=$bin
+Icon=caldr
+Categories=Office;Calendar;
+Terminal=false
+EOF
+    echo "Installed $bin"
+
+    # The setting writes this entry with the path of the build that set it; one set from a dev build
+    # would start that instead.
+    local autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/caldr.desktop
+    if [[ -f $autostart ]] && ! grep -qx "Exec=$bin --hidden" "$autostart"; then
+        sed -i "s|^Exec=.*|Exec=$bin --hidden|" "$autostart"
+        echo "Start at login now starts $bin"
+    fi
+
+    if ((running)); then
+        pkill -u "$(id -u)" -f "^$bin( |$)" || true
+        sleep 1
+        setsid -f "$bin" --hidden >/dev/null 2>&1 </dev/null
+        echo "Restarted caldr in the tray"
+    fi
+}
+
+install_phone() {
+    : "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
+    local adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
+    local states
+    states=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
+    if ! grep -qx device <<<"$states"; then
+        echo "No phone reachable by adb: plug it in with USB debugging on (or pair wireless debugging), then run \`just install phone\`." >&2
+        return 1
+    fi
+    local abi target apk log
+    abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
+    case $abi in
+        arm64-v8a) target=aarch64 ;;
+        x86_64) target=x86_64 ;;
+        *) echo "The phone's ABI ($abi) is neither arm64-v8a nor x86_64." >&2; return 1 ;;
+    esac
+    apk=$(scripts/release-apk "$target")
+    log=$(mktemp)
+    # No uninstall-and-retry on a signature mismatch: uninstalling deletes the calendar on the phone.
+    if ! "$adb" install -r "$apk" >"$log" 2>&1; then
+        cat "$log" >&2
+        rm -f "$log"
+        echo "Couldn't install $apk. If the signatures differ, export the calendar from caldr's import and export page (or let a paired device keep it), then uninstall caldr on the phone; that deletes its data." >&2
+        return 1
+    fi
+    rm -f "$log"
+    echo "Installed caldr on the phone ($abi)"
+}
+
+status=0
+[[ $what == phone ]] || install_desktop
+[[ $what == desktop ]] || install_phone || status=1
+exit "$status"

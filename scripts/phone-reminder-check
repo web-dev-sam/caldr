@@ -74,7 +74,8 @@ fire_at=$(sed -n 's/^reminder: .*, reminder at \(.*\)$/\1/p' <<<"$seed_out")
 [[ -n $fire_at ]] || { echo "The seed printed no reminder time." >&2; exit 1; }
 fire_s=$(date -u -d "$fire_at" +%s)
 # Unlike `adb shell`, `adb exec-in` quotes each argument itself: one level of quotes here.
-"$adb" exec-in run-as "$package" sh -c "cat > $document" <"$work/data/$package/$document"
+# The seed writes the desktop app's folder (`com.webry.caldr`); the phone's debug app has its own id.
+"$adb" exec-in run-as "$package" sh -c "cat > $document" <"$(echo "$work"/data/*/"$document")"
 
 echo "Starting caldr so it schedules the reminder..."
 "$adb" shell input keyevent KEYCODE_WAKEUP

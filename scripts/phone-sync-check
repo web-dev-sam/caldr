@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # An event made on the phone shows up in this computer's caldr within 2 s, both apps open:
 # `scripts/phone-sync-check`. Needs caldr running on this computer and the phone on USB, on the same
-# network. Installs the debug APK over the phone's caldr (its data stays), then copies the phone's
+# network. Installs the debug APK (the dev app, beside the installed caldr; its data stays), then copies the phone's
 # calendar to ~/.local/state/caldr/phone-backups, checked by md5, and this computer's beside it, starts
 # caldr on the phone, and has the person pair the two if they are not yet. Once the phone's new-event
 # panel is open, this types a title there through `adb shell input` and presses Enter, which saves it,
