@@ -84,6 +84,7 @@ export const DeviceStatusSchema = Schema.Struct({
 	id: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	connected: Schema.Boolean,
+	inSync: Schema.Boolean,
 	lastSyncedAt: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
 
@@ -195,6 +196,15 @@ export const EventPatchSchema = Schema.Struct({
 	description: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
 	reminder: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => ReminderSettingInputSchema)))
 });
+
+export const FoundOccurrenceSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("shown"),
+	occurrence: Schema.suspend(() => OccurrenceSchema)
+}), Schema.Struct({
+	kind: Schema.Literal("deleted")
+}), Schema.Struct({
+	kind: Schema.Literal("gone")
+})]);
 
 export const FreqSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week"), Schema.Literal("month"), Schema.Literal("year")]);
 

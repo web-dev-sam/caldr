@@ -1,5 +1,7 @@
 //! Adding, changing, deleting and purging events, and changes from two devices merging.
 
+use caldr_core::FoundOccurrence;
+
 use super::*;
 
 #[test]
@@ -362,5 +364,48 @@ fn fields_and_events_this_build_does_not_know_survive_its_changes() {
     assert_eq!(
         stored(&reopened, unknown, &[WHEN, KIND]).as_deref(),
         Some("\"floating\"")
+    );
+}
+
+#[test]
+fn one_occurrence_is_found_where_it_moved_or_said_deleted_or_gone() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = open(folder.path().join("caldr.automerge"));
+    let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+    let thursday = date(2026, 11, 26).at(9, 0, 0, 0);
+    let added = store
+        .add_event(input(work.id, "Dentist", at(thursday, 20)))
+        .unwrap();
+    store
+        .update_event(
+            added.id,
+            patch(EventPatch {
+                when: Some(at(date(2026, 12, 8).at(10, 0, 0, 0), 20)),
+                ..EventPatch::default()
+            }),
+        )
+        .unwrap();
+
+    let found = store
+        .find_occurrence(added.id, OccurrenceKey::new(thursday), &home(), NOW)
+        .unwrap();
+    let FoundOccurrence::Shown { occurrence } = found else {
+        panic!("the moved event is found: {found:?}")
+    };
+    assert_eq!(occurrence.start, date(2026, 12, 8).at(10, 0, 0, 0));
+
+    store.delete_event(added.id, NOW).unwrap();
+    assert_eq!(
+        store
+            .find_occurrence(added.id, OccurrenceKey::new(thursday), &home(), NOW)
+            .unwrap(),
+        FoundOccurrence::Deleted
+    );
+    let missing = EventId::new(uuid::Uuid::nil());
+    assert_eq!(
+        store
+            .find_occurrence(missing, OccurrenceKey::new(thursday), &home(), NOW)
+            .unwrap(),
+        FoundOccurrence::Gone
     );
 }

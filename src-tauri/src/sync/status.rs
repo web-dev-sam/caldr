@@ -37,6 +37,9 @@ pub(crate) struct DeviceStatus {
     pub(crate) name: String,
     /// Whether a session with it runs now.
     pub(crate) connected: bool,
+    /// Whether that session has caught up: both held the same document since it started. A
+    /// connected device that has not is still syncing.
+    pub(crate) in_sync: bool,
     /// When both last held the same document; `null` before the first time.
     pub(crate) last_synced_at: Option<Timestamp>,
 }

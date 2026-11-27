@@ -1,3 +1,4 @@
+import { Option } from 'effect'
 import {
   Command,
   click,
@@ -34,6 +35,8 @@ import { view as pageView } from './view'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 const editForm = role('form', { name: 'Edit event' })

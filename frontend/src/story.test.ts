@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Settings, Transfer } from './page'
+import { Calendar, Devices, Settings, Transfer } from './page'
 import {
   AppRoute,
   homeRouter,
@@ -26,6 +26,7 @@ const at = (route: AppRoute): Model => ({
   calendar: Calendar.init(Option.none()).model,
   settings: Settings.init().model,
   transfer: Transfer.init().model,
+  devices: Devices.init().model,
 })
 
 const url = (path: string) =>
@@ -57,6 +58,51 @@ const week = (date: string) => ({ view: 'week' as const, date })
 const day = (date: string) => ({ view: 'day' as const, date })
 
 describe('update', () => {
+  test('leaving the devices page stops the code it shows', () => {
+    const offer = {
+      code: '1234 5678',
+      uri: 'caldr://pair?key=ab&secret=cd',
+      qr: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      closesAt: '2026-11-27T10:05:00Z',
+    }
+    story(
+      update,
+      given(at(AppRoute.Devices())),
+      message(
+        Message.GotDevicesMessage({
+          message: Devices.Message.ClickedPairNewDevice(),
+        }),
+      ),
+      Command.resolve(
+        Devices.StartPairing,
+        Devices.Message.SucceededStartPairing({ request: 1, offer }),
+      ),
+      Command.resolve(Devices.Focus, Devices.Message.CompletedFocus()),
+      message(Message.ChangedUrl({ url: url('/settings') })),
+      Command.expectHas(Devices.StopPairing()),
+      model(model => {
+        expect(model.devices.offer).toEqual({ _tag: 'Closed' })
+      }),
+      Command.resolveAll(
+        [
+          Devices.StopPairing,
+          Devices.Message.SucceededStopPairing({
+            status: {
+              name: 'Desk',
+              devices: [],
+              pairing: false,
+              canScan: false,
+            },
+          }),
+        ],
+        [
+          Settings.LoadSettings,
+          Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
+        ],
+      ),
+    )
+  })
+
   test('an address names its page', () => {
     story(
       update,
@@ -151,6 +197,7 @@ describe('update', () => {
         calendar: Calendar.init(Option.some(shown)).model,
         settings: Settings.init().model,
         transfer: Transfer.init().model,
+        devices: Devices.init().model,
       }),
       message(
         calendarMessage(
@@ -231,6 +278,7 @@ describe('update', () => {
         }),
         settings: Settings.init().model,
         transfer: Transfer.init().model,
+        devices: Devices.init().model,
       }),
       message(
         calendarMessage(
@@ -286,6 +334,7 @@ describe('update', () => {
         }),
         settings: Settings.init().model,
         transfer: Transfer.init().model,
+        devices: Devices.init().model,
       }),
       message(Message.ChangedUrl({ url: url('/week/2026-02-30') })),
       Command.expectNone(),

@@ -12,6 +12,7 @@ import {
   addType,
   completeOccurrence,
   editOccurrence,
+  findOccurrence,
   listTypes,
   logNavTiming,
   nowAndZone,
@@ -66,6 +67,19 @@ export const LoadGrid = Command.define('LoadGrid', {
       Effect.result,
       Effect.map(result =>
         Message.SettledLoadGrid({ place, generation, result }),
+      ),
+    ),
+})
+
+/** Asks Rust what became of `occurrence`, which another device took off the days it was shown on. */
+export const FindOccurrence = Command.define('FindOccurrence', {
+  args: { occurrence: Occurrence },
+  messages: [Message.SettledFindOccurrence],
+  execute: ({ occurrence }) =>
+    findOccurrence(occurrence.eventId, occurrence.key).pipe(
+      Effect.result,
+      Effect.map(result =>
+        Message.SettledFindOccurrence({ occurrence, result }),
       ),
     ),
 })

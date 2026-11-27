@@ -218,6 +218,7 @@ impl Node {
                     id: key.to_string(),
                     name: shown_name(&paired.name, key),
                     connected: links.is_running(key),
+                    in_sync: links.is_in_sync(key),
                     last_synced_at: synced.get(key, &device),
                 }
             })
@@ -392,6 +393,7 @@ impl Node {
                 Err(broadcast::error::RecvError::Closed) => return,
             };
             let at = Timestamp::now();
+            lock(&self.inner.links).caught_up(peer);
             let write = lock(&self.inner.synced).note(peer, at, Instant::now());
             if write {
                 self.write_last_synced(peer, at).await;

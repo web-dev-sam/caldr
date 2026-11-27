@@ -5,15 +5,15 @@ use std::collections::HashMap;
 
 use automerge::ReadDoc;
 use caldr_core::{
-    DayRange, EventId, Occurrence, PastPlace, Place, Reminder, ReminderOccurrence, Timing, TypeId,
-    occurrence_range, reminder_start,
+    DayRange, EventId, FoundOccurrence, Occurrence, OccurrenceKey, PastPlace, Place, Reminder,
+    ReminderOccurrence, Timing, TypeId, occurrence_range, reminder_start,
 };
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
-use super::events_map;
-use super::read::{read_event, read_location};
+use super::read::{deleted_at, read_event, read_location};
+use super::{events_map, map_at};
 use crate::{Store, StoreError};
 
 impl Store {
@@ -41,6 +41,35 @@ impl Store {
             found.extend(slots.iter().map(|slot| Occurrence::new(&event, slot, home)));
         }
         Ok(found)
+    }
+
+    /// What became of the occurrence `key` of event `id`, on any day: where it shows now, deleted
+    /// with its event, or gone. Reads that one event only.
+    pub fn find_occurrence(
+        &self,
+        id: EventId,
+        key: OccurrenceKey,
+        home: &TimeZone,
+        now: Timestamp,
+    ) -> Result<FoundOccurrence, StoreError> {
+        let Some(events) = events_map(&self.doc)? else {
+            return Ok(FoundOccurrence::Gone);
+        };
+        let Some(object) = map_at(&self.doc, &events, &id.to_string())? else {
+            return Ok(FoundOccurrence::Gone);
+        };
+        if deleted_at(&self.doc, &object).is_some() {
+            return Ok(FoundOccurrence::Deleted);
+        }
+        let event = read_event(&self.doc, &events, id)?;
+        let found = event
+            .schedule(self.zones.as_ref())
+            .and_then(|schedule| schedule.occurrence(key, now, self.zones.as_ref(), home));
+        Ok(
+            found.map_or(FoundOccurrence::Gone, |slot| FoundOccurrence::Shown {
+                occurrence: Occurrence::new(&event, &slot, home),
+            }),
+        )
     }
 
     /// Every occurrence whose reminder can fire in `[from, until)`: those starting in

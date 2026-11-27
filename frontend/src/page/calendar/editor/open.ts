@@ -38,7 +38,10 @@ export const closed: Model = {
  *  panel takes a new preview number, so an answer meant for one closed since is dropped. */
 const open = (
   model: Model,
-  panel: Omit<Open, '_tag' | 'preview' | 'places' | 'maybeOpenRefusal'>,
+  panel: Omit<
+    Open,
+    '_tag' | 'preview' | 'places' | 'maybeOpenRefusal' | 'elsewhere'
+  >,
 ): Update.Return<Model, Message> => {
   const request = LatestRequest.next(model.lastPreviewRequest)
   const maybeInput = previewInputOf(panel.fields, panel.target)
@@ -55,6 +58,7 @@ const open = (
           }),
           places: PlaceList.Hidden(),
           maybeOpenRefusal: Option.none(),
+          elsewhere: 'unchanged',
         }),
     }),
     commands: [
@@ -102,7 +106,8 @@ export const openNew = (
     opener: draft.opener,
   })
 
-const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
+/** The panel's fields for a saved occurrence, as it is set: on its own zone's clock. */
+export const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
   const common = {
     title: occurrence.title,
     maybeTypeId: Option.some(occurrence.typeId),

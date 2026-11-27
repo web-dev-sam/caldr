@@ -194,7 +194,7 @@ impl Store {
             removed_completions,
             completions,
             split_off,
-            deleted_at,
+            deleted_at: edit_deleted_at,
         } = edit;
         if let Some(type_id) = change.type_id {
             self.require_type(type_id)?;
@@ -217,10 +217,17 @@ impl Store {
         for (key, at) in completions {
             doc.put(&event, completion_field(key), at.to_string())?;
         }
+        // A series deleted on another device while it was open here splits into a part that is
+        // deleted too: "this and following" must not bring its occurrences back.
         if let Some((new_id, new)) = &split_off {
             write_new_event(doc, &events, *new_id, new)?;
+            if let Some(at) = deleted_at(doc, &event) {
+                let split = map_at(doc, &events, &new_id.to_string())?
+                    .ok_or(StoreError::NoSuchEvent { id: *new_id })?;
+                doc.put(&split, DELETED_AT, at.to_string())?;
+            }
         }
-        if let Some(at) = deleted_at {
+        if let Some(at) = &edit_deleted_at {
             doc.put(&event, DELETED_AT, at.to_string())?;
         }
         self.reindex(&events, id)?;

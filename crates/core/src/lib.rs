@@ -17,7 +17,8 @@ pub use event_type::{
     Color, DefaultReminderInput, NameError, Type, TypeId, TypeName, sort_for_display,
 };
 pub use grid::{
-    AllDayBar, DayRange, Draft, DraftBlock, GridView, Occurrence, TimeGrid, TimedBlock, Window,
+    AllDayBar, DayRange, Draft, DraftBlock, FoundOccurrence, GridView, Occurrence, TimeGrid,
+    TimedBlock, Window,
 };
 pub use place::{
     LatLon, MapsChoice, PastPlace, Place, PlaceSource, PlaceSuggestion, merge_places, wants_search,

@@ -19,6 +19,7 @@ import { type Cases, type UpdateReturn } from './cases'
 import { settleCheckOffs } from './checkOff'
 import { dismissDropNote, settleDrop } from './drop'
 import { newEvent } from './editor'
+import { dropElsewhereCheck, settleElsewhere } from './elsewhere'
 import {
   around,
   awaitingGrid,
@@ -256,14 +257,20 @@ export const navigationCases = (model: Model) =>
           Array.filter(pending, asked => !isSamePlace(asked, place)),
       })
       return Result.match(result, {
-        onFailure: error => ({
-          model: Option.exists(
-            model.maybePlace,
-            current => isSamePlace(current, place) && !isShown(model, current),
-          )
-            ? modifyFields(settled, { grid: () => GridData.Failure({ error }) })
-            : settled,
-        }),
+        onFailure: error => {
+          const dropped = dropElsewhereCheck(settled, place)
+          return {
+            model: Option.exists(
+              model.maybePlace,
+              current =>
+                isSamePlace(current, place) && !isShown(model, current),
+            )
+              ? modifyFields(dropped, {
+                  grid: () => GridData.Failure({ error }),
+                })
+              : dropped,
+          }
+        },
         onSuccess: grid =>
           Update.combine(
             modifyFields(settled, { cache: cache => remember(cache, grid) }),
@@ -272,6 +279,7 @@ export const navigationCases = (model: Model) =>
               logTimingIfShown,
               settleDrop(place, generation),
               settleCheckOffs(place, generation),
+              settleElsewhere(place, grid),
             ],
           ),
       })

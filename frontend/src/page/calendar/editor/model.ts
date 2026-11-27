@@ -91,6 +91,11 @@ export const OpenRefusal = Schema.Struct({
 })
 export type OpenRefusal = typeof OpenRefusal.Type
 
+/** What another device did to the saved event open in the panel while it was open: nothing seen,
+ *  changed it (the fields not edited here follow), or deleted it (the event, or this occurrence). */
+export const Elsewhere = Schema.Literals(['unchanged', 'changed', 'deleted'])
+export type Elsewhere = typeof Elsewhere.Type
+
 export const Panel = defineTaggedUnion({
   Closed: {},
   /** `opener` is the id of the control that opened the panel; focus goes back to it on close. */
@@ -101,6 +106,7 @@ export const Panel = defineTaggedUnion({
     preview: PreviewData.schema,
     places: PlaceList,
     maybeOpenRefusal: Schema.Option(OpenRefusal),
+    elsewhere: Elsewhere,
     opener: Schema.String,
   },
 })

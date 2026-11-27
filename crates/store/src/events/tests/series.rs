@@ -356,6 +356,42 @@ fn this_and_following_ends_the_series_and_adds_the_rest_as_a_new_event() {
 }
 
 #[test]
+fn this_and_following_on_a_deleted_series_keeps_both_parts_deleted() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("caldr.automerge");
+    let mut store = open(&path);
+    let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+    let added = store
+        .add_event(series(
+            work.id,
+            "Run",
+            date(2026, 11, 2).at(7, 0, 0, 0),
+            every(Freq::Week, 1),
+            End::Never,
+        ))
+        .unwrap();
+    store.delete_event(added.id, NOW).unwrap();
+    store
+        .edit_occurrence(
+            added.id,
+            key(date(2026, 11, 16).at(7, 0, 0, 0)),
+            Scope::Following,
+            patch(EventPatch {
+                when: Some(at(date(2026, 11, 16).at(6, 30, 0, 0), 30)),
+                ..EventPatch::default()
+            }),
+            &home(),
+        )
+        .unwrap();
+
+    let reopened = open(&path);
+    for monday in [date(2026, 11, 9), date(2026, 11, 16), date(2026, 11, 23)] {
+        assert_eq!(week(&reopened, monday), []);
+    }
+    assert_eq!(reopened.index.len(), 0);
+}
+
+#[test]
 fn all_at_a_new_time_moves_the_check_offs_and_deleting_ends_or_removes_the_series() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("caldr.automerge");

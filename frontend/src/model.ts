@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 
-import { Calendar, Settings, Transfer } from './page'
+import { Calendar, Devices, Settings, Transfer } from './page'
 import { AppRoute } from './route'
 
 // MODEL
@@ -13,5 +13,7 @@ export const Model = Schema.Struct({
   /** Kept between visits, so the last import's report stays; a file dropped on the window comes here
    *  from any page. */
   transfer: Transfer.Model,
+  /** Kept for as long as the app runs: the top bar shows sync on every page. */
+  devices: Devices.Model,
 })
 export type Model = typeof Model.Type

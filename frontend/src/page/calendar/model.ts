@@ -361,5 +361,10 @@ export const Model = Schema.Struct({
   checkOffs: Schema.Array(CheckOff),
   /** Numbers the saves of check-offs, so each answer finds its own. */
   lastCheckOffRequest: Schema.Number,
+  /** Another device changed the calendar while the panel showed `occurrence`, a saved event on the
+   *  grid of `place`: that place's next grid says what became of it. */
+  maybeElsewhereCheck: Schema.Option(
+    Schema.Struct({ place: Place, occurrence: Occurrence }),
+  ),
 })
 export type Model = typeof Model.Type

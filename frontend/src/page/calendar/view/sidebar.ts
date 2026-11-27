@@ -1,7 +1,7 @@
 import { Array, Option, String } from 'effect'
 import { AsyncData } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
-import { ArrowDownUp, Plus, Settings, X } from 'lucide'
+import { ArrowDownUp, MonitorSmartphone, Plus, Settings, X } from 'lucide'
 
 import { button } from '@/components/ui/button'
 import { input } from '@/components/ui/input'
@@ -44,11 +44,14 @@ export const isPanelBeside = (model: Model): boolean =>
 /** The types, beside the grid on a wide window. On a phone-narrow one, or beside the open panel below
  *  1100 px, it is a drawer over the grid, opened from the top bar and closed with its close button,
  *  Escape, or a tap beside it. Escape anywhere in it first puts away the rename field or the
- *  palette. The import and export and the settings links sit at its foot. */
+ *  palette. The import and export, devices and settings links sit at its foot. */
 export const sidebarView = (
   model: Model,
-  settingsHref: string,
-  transferHref: string,
+  links: Readonly<{
+    settingsHref: string
+    transferHref: string
+    devicesHref: string
+  }>,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.aside(
@@ -100,25 +103,37 @@ export const sidebarView = (
       ),
       typesView(model, h),
       newTypeFormView(model, h),
-      h.a(
-        [
-          h.Href(transferHref),
-          h.Class(
-            'mt-auto flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-          ),
-        ],
-        [icon(h, ArrowDownUp), 'Import and export'],
+      footLink(
+        links.transferHref,
+        'mt-auto',
+        icon(h, ArrowDownUp),
+        'Import and export',
+        h,
       ),
-      h.a(
-        [
-          h.Href(settingsHref),
-          h.Class(
-            'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-          ),
-        ],
-        [icon(h, Settings), 'Settings'],
+      footLink(links.devicesHref, '', icon(h, MonitorSmartphone), 'Devices', h),
+      footLink(links.settingsHref, '', icon(h, Settings), 'Settings', h),
+    ],
+  )
+
+/** A quiet link at the sidebar's foot, to a page of its own. */
+const footLink = (
+  href: string,
+  className: string,
+  glyph: Html,
+  label: string,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.a(
+    [
+      h.Href(href),
+      h.Class(
+        cn(
+          'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          className,
+        ),
       ),
     ],
+    [glyph, label],
   )
 
 export const typesDrawerId = 'types-drawer'

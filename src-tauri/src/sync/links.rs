@@ -45,6 +45,8 @@ struct Running {
     dialed_by_us: bool,
     started: Instant,
     task: AbortHandle,
+    /// Both sides held the same document at least once in this session.
+    in_sync: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -117,6 +119,7 @@ impl Links {
                 dialed_by_us,
                 started: now,
                 task,
+                in_sync: false,
             },
         );
     }
@@ -139,6 +142,21 @@ impl Links {
     #[must_use]
     pub(crate) fn is_running(&self, peer: PublicKey) -> bool {
         self.running.contains_key(&peer)
+    }
+
+    /// Notes that the session with `peer` reached the same document as this device.
+    pub(crate) fn caught_up(&mut self, peer: PublicKey) {
+        if let Some(running) = self.running.get_mut(&peer) {
+            running.in_sync = true;
+        }
+    }
+
+    /// Whether a session with `peer` runs and has caught up: until then it is still syncing.
+    #[must_use]
+    pub(crate) fn is_in_sync(&self, peer: PublicKey) -> bool {
+        self.running
+            .get(&peer)
+            .is_some_and(|running| running.in_sync)
     }
 
     /// Whether to dial `peer` now: no session, no dial under way, and its wait over. Marks it as

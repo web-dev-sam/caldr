@@ -2,9 +2,9 @@
 //! main thread, which on Android is the UI thread.
 
 use caldr_core::{
-    Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput, EventPatch, GridView,
-    OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName, WhenInput,
-    parse_start, preview_starts,
+    Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput, EventPatch,
+    FoundOccurrence, GridView, OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type,
+    TypeId, TypeName, WhenInput, parse_start, preview_starts,
 };
 use caldr_store::TypeChange;
 use jiff::Timestamp;
@@ -29,6 +29,7 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         update_type,
         now_and_zone,
         occurrences,
+        find_occurrence,
         add_event,
         update_event,
         delete_event,
@@ -209,6 +210,25 @@ async fn uncomplete_occurrence(
 ) -> Result<(), AppError> {
     let shared = shared.inner().clone();
     on_worker(move || shared.change(|store| Ok(store.uncomplete_occurrence(id, key)?))).await
+}
+
+/// What became of the occurrence `key` of event `id` on any day, when it went from the days shown:
+/// where it shows now, deleted, or gone.
+#[tauri::command]
+#[specta::specta]
+async fn find_occurrence(
+    shared: State<'_, Shared>,
+    id: EventId,
+    key: OccurrenceKey,
+) -> Result<FoundOccurrence, AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || {
+        let (_, home) = zones::home();
+        Ok(shared
+            .lock()
+            .find_occurrence(id, key, &home, Timestamp::now())?)
+    })
+    .await
 }
 
 /// Changes one occurrence of a series, it and the ones after it, or all of them; `patch` as for

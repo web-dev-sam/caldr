@@ -14,6 +14,7 @@ import {
   EventInputSchema,
   EventPatchSchema,
   EventSchema,
+  FoundOccurrenceSchema,
   GridViewSchema,
   ImportReportSchema,
   LatLonSchema,
@@ -63,6 +64,11 @@ export type WhenInput = typeof WhenInput.Type
 
 export const Occurrence = OccurrenceSchema
 export type Occurrence = typeof Occurrence.Type
+
+/** What became of one occurrence: `shown` where it is now, `deleted` with its event, or `gone`
+ *  (cancelled, past its series' end, or no such event). */
+export const FoundOccurrence = FoundOccurrenceSchema
+export type FoundOccurrence = typeof FoundOccurrence.Type
 
 /** How an event repeats: once, by a rule (every N days, weeks, months or years, on chosen weekdays),
  *  by a cycle (`[true, true, false]` is two days on, one off) or a number of days after the last
@@ -197,6 +203,10 @@ export const nowAndZone = call(Clock, () => commands.nowAndZone())
 /** The day, week or month around `date` (`YYYY-MM-DD`), laid out by Rust. */
 export const occurrences = (view: GridView, date: string) =>
   call(TimeGrid, () => commands.occurrences(view, date, null))
+
+/** What became of the occurrence `key` of event `id`, on any day. */
+export const findOccurrence = (id: string, key: string) =>
+  call(FoundOccurrence, () => commands.findOccurrence(id, key))
 
 /** As `occurrences`, with the panel's new event laid out among the events as if it were saved, in
  *  `draft`; Rust refuses a `draft` it cannot read. */

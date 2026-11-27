@@ -41,6 +41,8 @@ import { view as pageView } from './view'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 const dentistButton = role('button', { name: 'Dentist, 09:00–09:30' })

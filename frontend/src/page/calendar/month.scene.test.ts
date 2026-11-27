@@ -29,6 +29,8 @@ import { monthDraftId } from './view/monthGrid'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 const monthShown = modifyFields(weekShown, {

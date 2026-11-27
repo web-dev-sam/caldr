@@ -181,6 +181,20 @@ pub struct Occurrence {
     pub end: DateTime,
 }
 
+/// What became of one occurrence the editor holds, asked when it went from the days shown: where it
+/// shows now, deleted with its event, or gone (cancelled, past the series' end, or no such event).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one answer, moved once to the frontend; never kept or collected"
+)]
+pub enum FoundOccurrence {
+    Shown { occurrence: Occurrence },
+    Deleted,
+    Gone,
+}
+
 impl Occurrence {
     /// The occurrence of `event` at `slot`, with the override at its key applied.
     #[must_use]

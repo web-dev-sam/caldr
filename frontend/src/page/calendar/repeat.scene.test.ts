@@ -53,6 +53,8 @@ import { view as pageView } from './view'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 /** November 2026 on screen, the panel closed; New event drafts Thursday 26 at 10:10. */

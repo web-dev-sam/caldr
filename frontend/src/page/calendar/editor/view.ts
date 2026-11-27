@@ -96,6 +96,7 @@ const panelView = (
             [h.Class('text-xs font-medium text-muted-foreground')],
             [heading],
           ),
+          elsewhereView(open, h),
           input(
             {
               id: titleInputId,
@@ -155,6 +156,19 @@ const panelView = (
     ],
   )
 }
+
+/** Says, quietly, what another device did to the event while it was open here. */
+const elsewhereView = (open: Open, h: HtmlBuilder<Message>): Html =>
+  open.elsewhere === 'unchanged'
+    ? h.empty
+    : h.p(
+        [h.Role('status'), h.Class('-mt-2 text-xs text-muted-foreground')],
+        [
+          open.elsewhere === 'changed'
+            ? 'Changed on another device. Your edits here stay.'
+            : 'Deleted on another device. Saving keeps it deleted.',
+        ],
+      )
 
 const linkRefusalId = 'event-link-refusal'
 

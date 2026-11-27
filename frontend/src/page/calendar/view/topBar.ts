@@ -1,12 +1,22 @@
 import { Array, Option } from 'effect'
 import { AsyncData } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
-import { ChevronLeft, ChevronRight, Menu, Plus } from 'lucide'
+import {
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  Menu,
+  Plus,
+  RefreshCw,
+  RefreshCwOff,
+} from 'lucide'
 
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
+import { cn } from '@/lib/utils'
 
 import { type GridView } from '../../../backend'
+import { type SyncIndicator } from '../../../domain/syncIndicator'
 import { drawerButtonId, newEventButtonId } from '../command'
 import { Message } from '../message'
 import { Drawer, type Model } from '../model'
@@ -30,10 +40,55 @@ const shortcutAttributes = (
   keys: string,
 ) => [h.Title(title), h.AriaKeyshortcuts(keys)]
 
+/** Sync, quietly: an icon linking to the devices page, a shape per state (two ticks synced, turning
+ *  arrows syncing, struck arrows not connected), each device's state in the tooltip. Nothing while no
+ *  device is paired. */
+const syncView = (
+  devicesHref: string,
+  indicator: SyncIndicator,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.a(
+    [
+      h.Href(devicesHref),
+      h.AriaLabel(`Sync: ${indicator.label}`),
+      h.Title(`${indicator.label}\n${indicator.detail}`),
+      h.Class(
+        cn(
+          'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          indicator.state === 'syncing'
+            ? 'text-primary'
+            : 'text-muted-foreground hover:text-foreground',
+        ),
+      ),
+    ],
+    [
+      icon(
+        h,
+        indicator.state === 'synced'
+          ? CheckCheck
+          : indicator.state === 'syncing'
+            ? RefreshCw
+            : RefreshCwOff,
+        'size-3.5',
+      ),
+    ],
+  )
+
 /** The types drawer (when the sidebar is not beside the grid), Today and the arrows on the left, the
- *  shown days as the title (compact when the room is short), the view switch and a new event on the
- *  right. Beside the open panel below 1100 px, the room is as short as on a phone-narrow window. */
-export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
+ *  shown days as the title (compact when the room is short), sync, the view switch and a new event on
+ *  the right. Beside the open panel below 1100 px, the room is as short as on a phone-narrow window. */
+export const topBarView = (
+  model: Model,
+  {
+    devicesHref,
+    maybeSync,
+  }: Readonly<{
+    devicesHref: string
+    maybeSync: Option.Option<SyncIndicator>
+  }>,
+  h: HtmlBuilder<Message>,
+): Html => {
   const maybeView = Option.map(model.maybePlace, place => place.view)
   const unit = Option.getOrElse(maybeView, (): GridView => 'week')
   const title = Option.map(AsyncData.getData(model.grid), gridTitle)
@@ -126,6 +181,10 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
       h.div(
         [h.Class('ml-auto flex shrink-0 items-center gap-1')],
         [
+          Option.match(maybeSync, {
+            onNone: () => h.empty,
+            onSome: indicator => syncView(devicesHref, indicator, h),
+          }),
           // NOTE: a phone-narrow window has no room for three buttons beside the title: one native
           // select names the view shown instead.
           h.select(

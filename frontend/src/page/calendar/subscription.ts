@@ -9,6 +9,7 @@ import {
 } from 'effect'
 import { AsyncData, Dom, Subscription } from 'foldkit'
 
+import { calendarChanges } from '../../backend'
 import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
 import { draggingPointer, isFingerDown, trackedPointer } from './gesture'
@@ -357,3 +358,14 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
     },
   ),
 }))
+
+/** What another device changed, heard on every page, so the calendar is current when it shows. */
+export const documentSubscriptions = Subscription.make<Model, Message>()(
+  () => ({
+    calendarChanges: Subscription.persistentEntry(
+      calendarChanges.pipe(
+        Stream.map(() => Message.ChangedCalendarElsewhere()),
+      ),
+    ),
+  }),
+)

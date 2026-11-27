@@ -20,6 +20,11 @@ export const commands = {
 	 *  in the panel is laid out among the events as if it were saved (`TimeGrid::draft`).
 	 */
 	occurrences: (view: GridView, date: string, draft: WhenInput | null, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date, draft }, options),
+	/**
+	 *  What became of the occurrence `key` of event `id` on any day, when it went from the days shown:
+	 *  where it shows now, deleted, or gone.
+	 */
+	findOccurrence: (id: EventId, key: OccurrenceKey, options?: InvokeOptions) => __TAURI_INVOKE<FoundOccurrence_Serialize>("find_occurrence", { id, key }, options),
 	addEvent: (event: EventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("add_event", { event }, options),
 	/**  Changes the fields `patch` carries; one sent as `null` stays as it is. */
 	updateEvent: (id: EventId, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("update_event", { id, patch }, options),
@@ -261,6 +266,11 @@ export type DeviceStatus_Deserialize = {
 	name: string,
 	/**  Whether a session with it runs now. */
 	connected: boolean,
+	/**
+	 *  Whether that session has caught up: both held the same document since it started. A
+	 *  connected device that has not is still syncing.
+	 */
+	inSync: boolean,
 	/**  When both last held the same document; `null` before the first time. */
 	lastSyncedAt?: string | null,
 };
@@ -272,6 +282,11 @@ export type DeviceStatus_Serialize = {
 	name: string,
 	/**  Whether a session with it runs now. */
 	connected: boolean,
+	/**
+	 *  Whether that session has caught up: both held the same document since it started. A
+	 *  connected device that has not is still syncing.
+	 */
+	inSync: boolean,
 	/**  When both last held the same document; `null` before the first time. */
 	lastSyncedAt: string | null,
 };
@@ -433,6 +448,24 @@ export type Event_Serialize = {
 	 */
 	deletedAt: string | null,
 };
+
+/**
+ *  What became of one occurrence the editor holds, asked when it went from the days shown: where it
+ *  shows now, deleted with its event, or gone (cancelled, past the series' end, or no such event).
+ */
+export type FoundOccurrence = FoundOccurrence_Serialize | FoundOccurrence_Deserialize;
+
+/**
+ *  What became of one occurrence the editor holds, asked when it went from the days shown: where it
+ *  shows now, deleted with its event, or gone (cancelled, past the series' end, or no such event).
+ */
+export type FoundOccurrence_Deserialize = { kind: "shown"; occurrence: Occurrence_Deserialize } | { kind: "deleted" } | { kind: "gone" };
+
+/**
+ *  What became of one occurrence the editor holds, asked when it went from the days shown: where it
+ *  shows now, deleted with its event, or gone (cancelled, past the series' end, or no such event).
+ */
+export type FoundOccurrence_Serialize = { kind: "shown"; occurrence: Occurrence_Serialize } | { kind: "deleted" } | { kind: "gone" };
 
 /**  The unit a [`Rule`] repeats in. */
 export type Freq = "day" | "week" | "month" | "year";

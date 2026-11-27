@@ -30,6 +30,7 @@ import { checkOffCases } from './checkOff'
 import { askDraftLayout, draftLayoutCases } from './draftLayout'
 import { dropCases } from './drop'
 import { editorCases } from './editor'
+import { elsewhereCases } from './elsewhere'
 import { gestureCases } from './gestures'
 import { around, fetch, refetch } from './grid'
 import { navigationCases, changedPlace as showPlace } from './navigation'
@@ -73,6 +74,7 @@ export const init = (
     lastToastRequest: LatestRequest.none,
     checkOffs: [],
     lastCheckOffRequest: LatestRequest.none,
+    maybeElsewhereCheck: Option.none(),
   }
   return Update.combine(model, [
     opened => ({
@@ -102,6 +104,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       ...checkOffCases(model),
       ...scopeCases(model),
       ...toastCases(model),
+      ...elsewhereCases(model),
     }),
   )
 
@@ -136,6 +139,7 @@ type _HandledOnce = ExpectNone<
       ReturnType<typeof checkOffCases>,
       ReturnType<typeof scopeCases>,
       ReturnType<typeof toastCases>,
+      ReturnType<typeof elsewhereCases>,
     ]
   >
 >

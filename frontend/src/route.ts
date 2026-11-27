@@ -42,6 +42,8 @@ export const AppRoute = defineRouteUnion({
   Settings: {},
   /** `/import`: import and export. */
   Import: {},
+  /** `/devices`: this device's name, its paired devices, pairing. */
+  Devices: {},
   NotFound: { path: Schema.String },
 })
 export type AppRoute = typeof AppRoute.Type
@@ -70,6 +72,11 @@ export const transferRouter = pipe(
   Route.mapTo(AppRoute.Import),
 )
 
+export const devicesRouter = pipe(
+  literal('devices'),
+  Route.mapTo(AppRoute.Devices),
+)
+
 /** A view with a date that is no day or month (`/week/2026-02-30`, `/month/2026-11-26`) opens like
  *  `/`, on today. */
 const unreadableDateRouter = pipe(
@@ -85,6 +92,7 @@ export const urlToAppRoute = Route.parseUrlWithFallback(
   Route.oneOf(
     settingsRouter,
     transferRouter,
+    devicesRouter,
     monthRouter,
     calendarRouter,
     unreadableDateRouter,
@@ -107,5 +115,6 @@ export const placeOf = (route: AppRoute): Option.Option<Calendar.Place> =>
     Home: () => Option.none(),
     Settings: () => Option.none(),
     Import: () => Option.none(),
+    Devices: () => Option.none(),
     NotFound: () => Option.none(),
   })

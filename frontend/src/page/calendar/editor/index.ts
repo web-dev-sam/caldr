@@ -1,5 +1,6 @@
 export { Kind, Model, Panel, Target } from './model'
 export { Message, OutMessage } from './message'
+export { deletedElsewhere, followElsewhere } from './elsewhere'
 export * from './open'
 export { whenOf } from './patch'
 export * from './update'

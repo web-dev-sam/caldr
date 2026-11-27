@@ -1,4 +1,4 @@
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 import {
   Command,
   change,
@@ -51,6 +51,8 @@ import { view as pageView } from './view'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 const withTypes = (types: typeof TypesData.schema.Type): Model => ({

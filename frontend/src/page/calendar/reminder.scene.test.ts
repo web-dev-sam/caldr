@@ -53,6 +53,8 @@ import { view as pageView } from './view'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 const newEventPanel = role('form', { name: 'New event' })

@@ -11,6 +11,7 @@ import {
   type TimeGrid,
   type Type,
 } from '../../../backend'
+import { type SyncIndicator } from '../../../domain/syncIndicator'
 import { scopeChoiceId, undoButtonId } from '../command'
 import { type Draft, draftOf } from '../draft'
 import * as Editor from '../editor'
@@ -49,24 +50,28 @@ export type ViewInputs = Readonly<{
   settingsHref: string
   /** The import and export page's address, for the link above it. */
   transferHref: string
+  /** The devices page's address, for the link between those two and for the sync indicator. */
+  devicesHref: string
+  /** The top bar's sync indicator; none while no device is paired. */
+  maybeSync: Option.Option<SyncIndicator>
 }>
 
 /** The types on the left (a drawer on a narrow window), the top bar and the grid in the middle, the
  *  editor panel on the right (a bottom sheet on a narrow window). */
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
-  (model, { settingsHref, transferHref }, h) => {
+  (model, { settingsHref, transferHref, devicesHref, maybeSync }, h) => {
     const types = AsyncData.getOrElse(model.types, () => [])
     const maybeClock = AsyncData.getData(model.clock)
     return h.div(
       [h.Class('flex h-dvh overflow-hidden')],
       [
         h.h1([h.Class('sr-only')], ['caldr']),
-        sidebarView(model, settingsHref, transferHref, h),
+        sidebarView(model, { settingsHref, transferHref, devicesHref }, h),
         drawerBackdropView(model, h),
         h.main(
           [h.Class('relative flex min-w-0 flex-1 flex-col')],
           [
-            topBarView(model, h),
+            topBarView(model, { devicesHref, maybeSync }, h),
             gridAreaView(model, h),
             dropStatusView(model, h),
             noticesView(model, h),

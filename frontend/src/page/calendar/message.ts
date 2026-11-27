@@ -5,6 +5,7 @@ import { defineMessageUnion } from 'foldkit/message'
 import {
   Clock,
   Color,
+  FoundOccurrence,
   GridView,
   Occurrence,
   Scope,
@@ -168,6 +169,13 @@ export const Message = defineMessageUnion({
   FailedUndoDelete: { reason: Schema.String },
   CompletedFocusGridControl: {},
   GotEditorMessage: { message: Editor.Message },
+  /** Another device's changes reached the calendar (or this device joined another's). */
+  ChangedCalendarElsewhere: {},
+  /** What became of `occurrence`, the panel's, once it was no longer on the days it was shown on. */
+  SettledFindOccurrence: {
+    occurrence: Occurrence,
+    result: Schema.Result(FoundOccurrence, Schema.String),
+  },
 })
 export type Message = typeof Message.Type
 

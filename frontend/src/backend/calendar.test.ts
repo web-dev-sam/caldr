@@ -13,6 +13,7 @@ import {
   editOccurrence,
   ensureNotificationPermission,
   exportTo,
+  findOccurrence,
   importFile,
   listTypes,
   loadSettings,
@@ -475,6 +476,26 @@ describe('calendar backend', () => {
       ['edit_occurrence', { id: 'e1', key, scope: 'following', patch }],
       ['delete_occurrence', { id: 'e1', key, scope: 'this' }],
       ['restore_occurrence', { id: 'e1', key }],
+    ])
+  })
+
+  test('one occurrence is asked for by its key, and comes back deleted, gone or where it is', async () => {
+    const sent: Array<unknown> = []
+    const answers: Array<unknown> = [{ kind: 'deleted' }, { kind: 'gone' }]
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return answers.shift()
+    })
+    const key = '2026-11-26T09:00:00'
+    await expect(Effect.runPromise(findOccurrence('e1', key))).resolves.toEqual(
+      { kind: 'deleted' },
+    )
+    await expect(Effect.runPromise(findOccurrence('e1', key))).resolves.toEqual(
+      { kind: 'gone' },
+    )
+    expect(sent).toEqual([
+      ['find_occurrence', { id: 'e1', key }],
+      ['find_occurrence', { id: 'e1', key }],
     ])
   })
 

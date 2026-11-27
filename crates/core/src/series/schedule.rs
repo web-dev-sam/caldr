@@ -170,6 +170,33 @@ impl Schedule {
         }
     }
 
+    /// Where the occurrence `key` shows now, on any day: moved where it moved to. An event that does
+    /// not repeat has one occurrence whatever `key` says, so one moved since is still found. `None`
+    /// once it is cancelled or no longer an occurrence of the series.
+    #[must_use]
+    pub fn occurrence(
+        &self,
+        key: OccurrenceKey,
+        now: Timestamp,
+        zones: &(impl Zones + ?Sized),
+        home: &TimeZone,
+    ) -> Option<Slot> {
+        let key = match self.repeat {
+            Repeat::None => key_of(&self.when),
+            _ => key,
+        };
+        if !self.has_occurrence(key, zones, home) {
+            return None;
+        }
+        let everywhere = Window {
+            from: Timestamp::MIN,
+            to: Timestamp::MAX,
+            first: Date::MIN,
+            end: Date::MAX,
+        };
+        self.slot(key, &everywhere, now, zones, home)
+    }
+
     /// Whether `key` names an occurrence of the series: one of its starts, or for a series repeating
     /// after completion a completed one or the one pending.
     #[must_use]

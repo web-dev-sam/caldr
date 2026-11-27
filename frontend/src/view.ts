@@ -2,8 +2,14 @@ import { type Document, Html, HtmlBuilder } from 'foldkit/html'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Settings, Transfer } from './page'
-import { AppRoute, homeRouter, settingsRouter, transferRouter } from './route'
+import { Calendar, Devices, Settings, Transfer } from './page'
+import {
+  AppRoute,
+  devicesRouter,
+  homeRouter,
+  settingsRouter,
+  transferRouter,
+} from './route'
 
 // VIEW
 
@@ -17,6 +23,8 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
       viewInputs: {
         settingsHref: settingsRouter(),
         transferHref: transferRouter(),
+        devicesHref: devicesRouter(),
+        maybeSync: Devices.indicatorOf(model.devices),
       },
       toParentMessage: message => Message.GotCalendarMessage({ message }),
     }),
@@ -43,6 +51,16 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         view: Transfer.view,
         viewInputs: { calendarHref: homeRouter() },
         toParentMessage: message => Message.GotTransferMessage({ message }),
+      }),
+    }),
+    Devices: () => ({
+      title: 'Devices · caldr',
+      body: h.submodel({
+        slotId: 'devices',
+        model: model.devices,
+        view: Devices.view,
+        viewInputs: { calendarHref: homeRouter() },
+        toParentMessage: message => Message.GotDevicesMessage({ message }),
       }),
     }),
     NotFound: ({ path }) => ({

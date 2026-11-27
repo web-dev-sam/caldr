@@ -79,6 +79,7 @@ const lunchDraft = {
   preview: AsyncData.Idle(),
   places: PlaceList.Hidden(),
   maybeOpenRefusal: Option.none(),
+  elsewhere: 'unchanged' as const,
   opener: newEventButtonId,
 }
 

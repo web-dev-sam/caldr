@@ -6,7 +6,7 @@ import { toString as urlToString } from 'foldkit/url'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Settings, Transfer } from './page'
+import { Calendar, Devices, Settings, Transfer } from './page'
 import {
   AppRoute,
   placeOf,
@@ -134,6 +134,21 @@ const openSettings = (model: Model): UpdateReturn =>
     toParentMessage: message => Message.GotSettingsMessage({ message }),
   })
 
+const foldDevices = Update.foldChild({
+  update: Devices.update,
+  read: (model: Model) => Option.some(model.devices),
+  write: (model, nextDevices) =>
+    modifyFields(model, { devices: () => nextDevices }),
+  toParentMessage: message => Message.GotDevicesMessage({ message }),
+})
+
+/** Leaving the devices page stops a code shown there and closes the camera. */
+const leaveDevices = (model: Model): UpdateReturn =>
+  Update.foldChildInit(Devices.left(model.devices), {
+    toParentModel: devices => modifyFields(model, { devices: () => devices }),
+    toParentMessage: message => Message.GotDevicesMessage({ message }),
+  })
+
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     ClickedLink: ({ request }) =>
@@ -150,15 +165,22 @@ export const update = (model: Model, message: Message) =>
 
     ChangedUrl: ({ url }) => {
       const nextRoute = urlToAppRoute(url)
-      const routed = modifyFields(model, { route: () => nextRoute })
-      return AppRoute.match<UpdateReturn>(nextRoute, {
-        NotFound: () => ({ model: routed }),
-        Settings: () => openSettings(routed),
-        Import: () => openTransfer(routed),
-        Home: () => foldCalendarPlace(routed, placeOf(nextRoute)),
-        Calendar: () => foldCalendarPlace(routed, placeOf(nextRoute)),
-        Month: () => foldCalendarPlace(routed, placeOf(nextRoute)),
-      })
+      const isLeavingDevices =
+        AppRoute.guards.Devices(model.route) &&
+        !AppRoute.guards.Devices(nextRoute)
+      return Update.combine(modifyFields(model, { route: () => nextRoute }), [
+        routed => (isLeavingDevices ? leaveDevices(routed) : { model: routed }),
+        routed =>
+          AppRoute.match<UpdateReturn>(nextRoute, {
+            NotFound: () => ({ model: routed }),
+            Settings: () => openSettings(routed),
+            Import: () => openTransfer(routed),
+            Devices: () => ({ model: routed }),
+            Home: () => foldCalendarPlace(routed, placeOf(nextRoute)),
+            Calendar: () => foldCalendarPlace(routed, placeOf(nextRoute)),
+            Month: () => foldCalendarPlace(routed, placeOf(nextRoute)),
+          }),
+      ])
     },
 
     GotCalendarMessage: ({ message }) => foldCalendar(model, message),
@@ -166,6 +188,8 @@ export const update = (model: Model, message: Message) =>
     GotSettingsMessage: ({ message }) => foldSettings(model, message),
 
     GotTransferMessage: ({ message }) => foldTransfer(model, message),
+
+    GotDevicesMessage: ({ message }) => foldDevices(model, message),
 
     CompletedNavigateInternal: () => ({ model }),
     CompletedLoadExternal: () => ({ model }),

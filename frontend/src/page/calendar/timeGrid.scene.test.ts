@@ -37,6 +37,8 @@ import { timeGridDraftId } from './view/timeGrid'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 /** The dentist on Thursday 26 November from 09:00, `minutes` long. */

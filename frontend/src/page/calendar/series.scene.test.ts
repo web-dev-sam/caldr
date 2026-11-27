@@ -57,6 +57,8 @@ import { checkStateLooks } from './view/checkOff'
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
   transferHref: '/import',
+  devicesHref: '/devices',
+  maybeSync: Option.none(),
 })()
 
 const refetchCommands = refetchedWeek.map(([command]) => command)
