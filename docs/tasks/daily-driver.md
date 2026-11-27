@@ -29,8 +29,7 @@ under **Needs you**, so the owner's part is running them:
 
 ## Status
 
-Paused on 2026-11-27 at the owner's request after M1. The next `just overnight docs/tasks/daily-driver.md`
-starts from here; `git log` holds the detail.
+M0 to M4 are done (2026-11-27). The next run is M5 (sync); `git log` holds the detail.
 
 Done:
 
@@ -40,27 +39,23 @@ Done:
 - M2: repeat engine `2b3e34b`; series rules `895ff6f`; check-offs and the series prompt `cea2b7c`;
   repeat editor `5acbe21`.
 - M3: reminder rules `699d6b0`; tray, start at login, settings `cd686c3`; delivery on desktop and
-  Android `e3400d5` (Rust side and both runtimes).
+  Android `e3400d5`; the reminder field in the panel and the type's default `5efb24d`.
 - M4: `caldr-ics` `cea9545`; mapping `cd564b5`; import and export `229cb3e`.
 - Tooling: `just mac-check` `686d023`; files split, `just max-lines` `cb08e59`..`df35730`;
   `just check-head`, retries `d096964`; `just seed` and `just shot` `2d9b098`; review findings as
-  checks (`record-ids`, `release-clean`, core clippy bans, two oxlint rules) `7330c2e`.
+  checks (`record-ids`, `release-clean`, core clippy bans, two oxlint rules) `7330c2e`;
+  `just phone-reminder-check` `d54a7c7`.
+- Fixes: Rust lays out the open draft beside the events; no grip over short blocks `ef2aeee`.
+- Gates, all on Linux: M1 by `just nav-timing` (a prefetched week: at most 7 ms of caldr's own work
+  over 60 switches with 50 events); M2, M3 and M4 by `just shot` and `just reminder-check`, done-when
+  by done-when.
 
-Remaining, each with its done-condition:
+Owner checks (not part of done; one command each): `just startup-time` and `just phone-reminder-check`
+(a phone on USB, Android 11+), `just mac-check` (on the Mac), `just import-check <zip>` (the owner's
+Google export).
 
-1. M3 step 3, the UI: the reminder field in the event panel and the type's default reminder in the types
-   sidebar (the IPC is there: the event's `reminder`, the type's `defaultReminder`). Done when set, saved
-   and shown in both, with story and scene tests, and `just reminder-check` delivers one on Linux with
-   the window closed.
-2. Milestone gates M2 to M4: for each, `just check` green and the done-when looked at with `just shot`;
-   its records written (all are). M1's gate passed on 2026-11-27: with `just nav-timing` (`busy`, 50
-   events), a prefetched week took at most 7 ms from frame start to DOM patched (60 switches).
-3. Owner-check recipes: `just startup-time`, `just mac-check` and `just import-check <zip>` exist; a
-   recipe for the phone reminder check does not.
-4. Seen in screenshots, not fixed: a draft on top of an existing event prints both titles over each
-   other; a focused 15-minute block shows a line through its time (the resize grip, probably).
-5. Left as they are, for the owner: the panel's "All day" and "Can be checked off" are native checkboxes
-   with a `NOTE` (Foldkit's `Checkbox` would change disabled focus behaviour).
+Left for the owner: the panel's "All day" and "Can be checked off" are native checkboxes with a `NOTE`
+(Foldkit's `Checkbox` would change disabled focus behaviour).
 
 ## Aim
 
