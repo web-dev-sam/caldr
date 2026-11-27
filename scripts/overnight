@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
-# Starts an unattended orchestrator on one task file: `scripts/overnight <task file> [omp arguments]`.
+# Starts an unattended orchestrator on one or more task files, done in the order given:
+# `scripts/overnight <task file>... [omp arguments]`; omp's arguments start at the first one beginning
+# with `-`.
 # Goal mode keeps it working across turns until it marks the goal complete; .omp/overnight.yml makes it
 # compact early and wait out usage limits; systemd-inhibit keeps the machine awake while omp runs.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-task=${1:?usage: overnight <task file> [omp arguments]}
-shift
-[[ -f $task ]] || { echo "overnight: $task is not a file" >&2; exit 1; }
+tasks=()
+while (($#)) && [[ $1 != -* ]]; do
+    [[ -f $1 ]] || { echo "overnight: $1 is not a file" >&2; exit 1; }
+    tasks+=("$1")
+    shift
+done
+((${#tasks[@]})) || { echo "usage: overnight <task file>... [omp arguments]" >&2; exit 2; }
 
-# The run commits one slice at a time; a dirty tree would end up in its first commit. The task file
-# itself may be new.
+# The run commits one slice at a time; a dirty tree would end up in its first commit. The task files
+# themselves may be new.
 excludes=()
-relative=$(realpath --relative-to=. "$task")
-[[ $relative == ../* ]] || excludes=(":(exclude)$relative")
+for task in "${tasks[@]}"; do
+    relative=$(realpath --relative-to=. "$task")
+    [[ $relative == ../* ]] || excludes+=(":(exclude)$relative")
+done
 dirty=$(git status --porcelain -- . "${excludes[@]}")
 if [[ -n $dirty ]]; then
     echo "overnight: commit or stash your changes first; the run commits on top of a clean tree" >&2
@@ -21,7 +29,12 @@ if [[ -n $dirty ]]; then
 fi
 
 mkdir -p /tmp/caldr-overnight
-objective="Carry out the task in $task as caldr's orchestrator. Read .omp/orchestrator.md first, and again whenever it is no longer in your context."
+if ((${#tasks[@]} == 1)); then
+    what="the task in ${tasks[0]}"
+else
+    what="the tasks in ${tasks[*]}, one after another in this order"
+fi
+objective="Carry out $what as caldr's orchestrator. Read .omp/orchestrator.md first, and again whenever it is no longer in your context."
 
-exec systemd-inhibit --what=sleep:idle --who=caldr --why="overnight run: $task" \
+exec systemd-inhibit --what=sleep:idle --who=caldr --why="overnight run: ${tasks[*]}" \
     omp --config .omp/overnight.yml "$@" --goal "$objective"

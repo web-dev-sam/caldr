@@ -1,8 +1,18 @@
 # Orchestrating a long caldr run
 
-`just overnight <task file>` started you in goal mode. The owner is away until the run ends. Read this
+`just overnight <task file>...` started you in goal mode. The owner is away until the run ends. Read this
 page, `AGENTS.md`, `docs/product.md` and the task file before anything else, and read this page again
 whenever it is no longer in your context, which happens after a compaction.
+
+## Several task files
+
+- Do them one at a time, in the order given. Read each task file only when its turn comes.
+- A task is finished when every part is done, or when the rest is parked or left for the owner. Write
+  its **Status** section (see Finishing) and commit it before you start the next task.
+- A task whose start conditions fail is skipped: no changes, its reason goes under **Needs you**, and the
+  run moves on. Later tasks still check their own conditions; one that depends on a skipped task skips.
+- The todo list holds one phase per task file, so the order and the current task survive a compaction.
+- Complete the goal only after the last task. The final message has one section per task.
 
 ## Your job
 
@@ -75,4 +85,4 @@ The owner reads your last message first. It holds:
 
 Before finishing, and whenever the owner asks you to pause, make the rest continuable: the task file's
 **Status** section lists what is done (by commit) and what remains, with done-conditions, so the next
-`just overnight <task file>` picks up from there without this session.
+`just overnight <task file>...` picks up from there without this session.

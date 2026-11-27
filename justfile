@@ -182,6 +182,7 @@ mac-check:
     cargo tauri build --bundles app
     open target/release/bundle/macos/caldr.app
 
-# An unattended orchestrator on one task file, following .omp/orchestrator.md; extra arguments go to omp.
-overnight task *omp_args:
-    scripts/overnight "{{ task }}" {{ omp_args }}
+# An unattended orchestrator on one or more task files, done in the order given, following
+# .omp/orchestrator.md; arguments from the first one starting with `-` go to omp.
+overnight +args:
+    scripts/overnight {{ args }}

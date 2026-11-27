@@ -31,7 +31,8 @@ network, with no server.
   folder] [route] [steps]` (seeded data, start route, `scripts/drive` input steps; no rebuild when nothing
   changed); `just seed <scenario> <folder>` writes a scenario alone (`empty`, `week`, `series`, `busy`,
   `import`, `reminder`). How to reach each state: `.omp/slice-brief.md`, *Looking at the real app*.
-- `just overnight <task file>` starts an unattended orchestrator (`.omp/orchestrator.md`).
+- `just overnight <task file>...` starts an unattended orchestrator on the task files in order
+  (`.omp/orchestrator.md`).
 - Once per clone and after a Foldkit upgrade: `just foldkit-source` (Foldkit's source and skills, pinned).
 - A feature crossing Rust and the frontend: read the `ipc-command` skill (`.omp/skills/ipc-command`) first.
 
