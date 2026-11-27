@@ -13,6 +13,17 @@ export const shortestBlockMinutes = 20
 /** `YYYY-MM-DD` of a civil date-time. */
 export const dateOf = (dateTime: string): string => dateTime.slice(0, 10)
 
+/** `HH:MM` of a civil date-time. */
+export const timeOf = (dateTime: string): string => dateTime.slice(11, 16)
+
+/** The seconds of a civil date-time. */
+export const secondOf = (dateTime: string): number =>
+  Number(dateTime.slice(17, 19))
+
+/** The time a new event starts at when none was picked: a draft on a day, or an all-day event made
+ *  timed. */
+export const defaultStartTime = '09:00'
+
 /** Minutes since midnight of a civil date-time. */
 export const minuteOf = (dateTime: string): number =>
   Number(dateTime.slice(11, 13)) * 60 + Number(dateTime.slice(14, 16))
@@ -111,12 +122,6 @@ export const weekdayName = (date: string): string =>
   weekdayFormat.format(asUtcNoon(date))
 
 export const dayOfMonth = (date: string): number => Number(date.slice(8, 10))
-
-/** Whether `text` is a real civil date written `YYYY-MM-DD`. */
-export const isCivilDate = (text: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(text) &&
-  !Number.isNaN(asUtcNoon(text).getTime()) &&
-  asUtcNoon(text).toISOString().slice(0, 10) === text
 
 /** The weekday of a date, counted from Monday (0) to Sunday (6). */
 export const weekdayIndex = (date: string): number =>

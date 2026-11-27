@@ -140,7 +140,7 @@ export const placeCases = (model: Model) =>
   ({
     UpdatedLocation: ({ value }) => typeLocation(model, value),
     PressedPlaceArrow: ({ direction }) => moveHighlight(model, direction),
-    ChosePlace: ({ index }) => choosePlace(model, index),
+    SelectedPlace: ({ index }) => choosePlace(model, index),
     LeftLocation: () => hidePlaces(model),
     CompletedWaitForPlacePause: ({ request }) =>
       whenOpen(model, open =>

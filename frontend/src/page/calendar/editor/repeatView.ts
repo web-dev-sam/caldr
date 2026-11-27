@@ -10,7 +10,7 @@ import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { Checkbox } from '@foldkit/ui'
 
-import { dateOf, shortDate } from '../time'
+import { dateOf, shortDate, timeOf } from '../time'
 import { nativeSelectView } from '../view/nativeSelect'
 import { numberView, rowClass, unitSelectClass } from './controls'
 import { Message } from './message'
@@ -455,4 +455,4 @@ const previewFrameView = (
 const startLabel = (start: string, isAllDay: boolean): string =>
   isAllDay
     ? shortDate(dateOf(start))
-    : `${shortDate(dateOf(start))}, ${start.slice(11, 16)}`
+    : `${shortDate(dateOf(start))}, ${timeOf(start)}`

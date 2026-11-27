@@ -3,32 +3,19 @@ import { Route } from 'foldkit'
 import { defineRouteUnion, literal, schemaSegment, slash } from 'foldkit/route'
 
 import { GridView } from './backend'
+import { isCivilDate } from './domain/civilDate'
 import { Calendar } from './page'
 
 // ROUTE
 
-/** Whether `text` is a day on the calendar, `YYYY-MM-DD`: it reads back unchanged from the date it
- *  names, so `2026-02-30` (which would read back as 2 March) is not one. */
-const isCalendarDate = (text: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    return false
-  }
-  const [year = 0, month = 0, day = 0] = text.split('-').map(Number)
-  return (
-    new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === text
-  )
-}
-
 /** A day in the address, `YYYY-MM-DD`. */
 const DateSegment = Schema.String.pipe(
-  Schema.check(Schema.makeFilter(isCalendarDate)),
+  Schema.check(Schema.makeFilter(isCivilDate)),
 )
 
 /** A month in the address, `YYYY-MM`. */
 const MonthSegment = Schema.String.pipe(
-  Schema.check(
-    Schema.makeFilter((text: string) => isCalendarDate(`${text}-01`)),
-  ),
+  Schema.check(Schema.makeFilter((text: string) => isCivilDate(`${text}-01`))),
 )
 
 /** The views whose address names a day. */

@@ -21,7 +21,7 @@ export const Message = defineMessageUnion({
   SelectedReminderUnit: { unit: LeadUnit },
   UpdatedLocation: { value: Schema.String },
   PressedPlaceArrow: { direction: Schema.Literals(['down', 'up']) },
-  ChosePlace: { index: Schema.Number },
+  SelectedPlace: { index: Schema.Number },
   LeftLocation: {},
   CompletedWaitForPlacePause: { request: Schema.Number },
   SucceededSearchPlaces: {
@@ -58,7 +58,7 @@ export const Message = defineMessageUnion({
   FailedPreviewRepeat: { request: Schema.Number, reason: Schema.String },
   SubmittedEvent: {},
   ClickedDelete: {},
-  ChoseScope: { scope: Scope },
+  SelectedScope: { scope: Scope },
   ClickedCancelScope: {},
   PressedEscape: {},
   ClickedDiscard: {},

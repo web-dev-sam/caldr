@@ -160,7 +160,7 @@ const panelView = (
                           ? 'This event repeats. Save the changes for:'
                           : 'This event repeats. Delete:',
                       scopes: open.saving.scopes,
-                      onChoose: scope => Message.ChoseScope({ scope }),
+                      onChoose: scope => Message.SelectedScope({ scope }),
                       onCancel: Message.ClickedCancelScope(),
                     },
                     h,

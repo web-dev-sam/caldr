@@ -238,7 +238,9 @@ describe('update', () => {
       Command.resolveAll(...unreachable([week('2026-12-10')])),
       message(Message.ChangedUrl({ url: url('/week/2026-12-03') })),
       Command.expectNone(),
-      message(calendarMessage(Calendar.Message.ClickedView({ view: 'month' }))),
+      message(
+        calendarMessage(Calendar.Message.SelectedView({ view: 'month' })),
+      ),
       Command.expectExact(
         NavigateInternal({ url: '/month/2026-12' }),
         Calendar.LoadGrid({

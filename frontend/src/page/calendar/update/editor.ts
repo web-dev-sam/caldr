@@ -8,12 +8,17 @@ import * as Editor from '../editor'
 import { Message } from '../message'
 import { Gesture, type Model, Screen } from '../model'
 import { isSameOccurrence } from '../series'
-import { clockTime, minuteOf, minutesPerDay, monthOf, today } from '../time'
+import {
+  clockTime,
+  defaultStartTime,
+  minuteOf,
+  minutesPerDay,
+  monthOf,
+  today,
+} from '../time'
 import { type Cases, type UpdateReturn } from './cases'
 import { refetch } from './grid'
 import { showDeleted } from './toast'
-
-const morningTime = '09:00'
 
 const openEvent = (
   model: Model,
@@ -119,7 +124,7 @@ export const newEvent = (model: Model): UpdateReturn =>
                 minutesPerDay - Editor.newEventMinutes,
               ),
             )
-          : morningTime
+          : defaultStartTime
       return openDraft(model, clock, {
         kind: 'timed',
         date,
@@ -149,14 +154,14 @@ export const editorCases = (model: Model) =>
 
     // NOTE: a day in the month names no time, so the draft is all-day, as noting something for a day
     // is; the panel's all-day switch makes it timed, at 09:00.
-    PressedDay: ({ date }) =>
+    ClickedEmptyDay: ({ date }) =>
       Option.match(AsyncData.getData(model.clock), {
         onNone: () => ({ model }),
         onSome: clock =>
           openDraft(model, clock, {
             kind: 'allDay',
             date,
-            time: morningTime,
+            time: defaultStartTime,
             minutes: Editor.newEventMinutes,
             opener: monthGridId,
           }),

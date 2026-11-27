@@ -38,6 +38,12 @@ const bottomEdgeLook =
 const gripLook =
   'after:absolute after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-6 after:rounded-full pointer-fine:hover:after:bg-foreground/40'
 
+// NOTE: the grip shows only where the text stays clear of it: a one-line block's line ends above it
+// from 30 minutes, a block's two lines (title, times under it) from 50. A shorter block keeps its
+// resize edge and cursor.
+const oneLineGripMinutes = 30
+const twoLineGripMinutes = 50
+
 /** Below this a block has room for one line: its title and start time side by side. */
 export const oneLineBlockMinutes = 40
 
@@ -176,10 +182,9 @@ export const timedBlockView = (
         cn(
           blockLayout(isOneLine),
           holdsEnd && bottomEdgeLook,
-          // NOTE: the grip shows only where the text stays clear of it: a one-line block's line ends
-          // above it from 30 minutes, a block's two lines (title, times under it) from 50. A shorter
-          // block keeps its resize edge and cursor.
-          holdsEnd && minutes >= (isOneLine ? 30 : 50) && gripLook,
+          holdsEnd &&
+            minutes >= (isOneLine ? oneLineGripMinutes : twoLineGripMinutes) &&
+            gripLook,
         ),
         blockContentView(
           occurrence.title,

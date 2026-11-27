@@ -165,7 +165,7 @@ describe('deleting from the grid', () => {
           )
         }),
         resolveFocusGrid,
-        message(Message.ChoseScope({ scope })),
+        message(Message.SelectedScope({ scope })),
         Command.expectExact(
           DeleteOnGrid({ occurrence: standup, maybeScope: Option.some(scope) }),
         ),

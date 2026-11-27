@@ -14,7 +14,7 @@ import {
   ScopePrompt,
   Screen,
 } from '../model'
-import { today } from '../time'
+import { secondOf, today } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
 import { settleCheckOffs } from './checkOff'
 import { dismissDropNote, settleDrop } from './drop'
@@ -193,7 +193,7 @@ const chooseHome = (model: Model): UpdateReturn => {
 }
 
 /** The address changed to `place`, or to `/`. */
-export const changedPlace = (
+export const showPlace = (
   model: Model,
   maybePlace: Option.Option<Place>,
 ): UpdateReturn =>
@@ -237,7 +237,7 @@ export const navigationCases = (model: Model) =>
             {
               model: settled.model,
               commands: [
-                WaitForNextMinute({ seconds: Number(clock.now.slice(17, 19)) }),
+                WaitForNextMinute({ seconds: secondOf(clock.now) }),
                 ...(settled.commands ?? []),
               ],
             },
@@ -308,9 +308,9 @@ export const navigationCases = (model: Model) =>
 
     ClickedToday: () => goToToday(model),
 
-    ClickedView: ({ view }) => switchView(model, view),
+    SelectedView: ({ view }) => switchView(model, view),
 
-    ClickedDay: ({ date }) => request(model, { view: 'day', date }),
+    ClickedDayNumber: ({ date }) => request(model, { view: 'day', date }),
 
     PressedShortcut: ({ shortcut, pressedAt }) =>
       timeNavigation(model, pressedAt, shortcutSteps[shortcut](model)),

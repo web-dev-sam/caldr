@@ -223,7 +223,7 @@ export const topBarView = (
                 'h-7 rounded-md bg-muted px-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden phone:hidden',
               ),
               h.OnChange(value =>
-                Message.ClickedView({
+                Message.SelectedView({
                   view: Option.match(
                     Array.findFirst(views, choice => choice.view === value),
                     { onNone: () => unit, onSome: choice => choice.view },
@@ -248,7 +248,7 @@ export const topBarView = (
               const isShown = Option.contains(maybeView, view)
               return button(
                 {
-                  onClick: Message.ClickedView({ view }),
+                  onClick: Message.SelectedView({ view }),
                   variant: 'ghost',
                   size: 'xs',
                   className: isShown

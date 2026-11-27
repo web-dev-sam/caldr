@@ -43,7 +43,7 @@ import {
   weekShown,
 } from './fixture'
 import { GridData } from './model'
-import { addMinutes, longDate } from './time'
+import { addMinutes, dateOf, longDate } from './time'
 import { update } from './update'
 import { view as pageView } from './view'
 
@@ -70,7 +70,7 @@ function monthOf(occurrences: ReadonlyArray<Occurrence>): TimeGrid {
     next: '2026-12-01',
     timed: Array.map(occurrences, occurrence => ({
       occurrence,
-      day: grid.days.indexOf(occurrence.start.slice(0, 10)),
+      day: grid.days.indexOf(dateOf(occurrence.start)),
       startMinute: 610,
       endMinute: 630,
       column: 0,

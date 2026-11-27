@@ -5,6 +5,7 @@ import { modifyFields } from 'foldkit/struct'
 import { type Occurrence, type WhenInput } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { type Undo, isDeletedBy, isSameOccurrence } from '../series'
+import { dateOf, defaultStartTime, timeOf } from '../time'
 import { FocusPanelControl, FocusTitle, eventPanelId } from './command'
 import { modifyDraft } from './fields'
 import { type Message } from './message'
@@ -24,8 +25,6 @@ import { noRepeat, repeatFieldsOf } from './repeat'
 
 /** New events last 20 minutes. */
 export const newEventMinutes = 20
-
-const defaultTime = '09:00'
 
 export const closed: Model = {
   panel: Panel.Closed(),
@@ -121,10 +120,10 @@ export const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
     repeat: repeatFieldsOf(
       occurrence.repeat,
       occurrence.repeatEnd,
-      occurrence.seriesStart.slice(0, 10),
+      dateOf(occurrence.seriesStart),
     ),
     maybeSeriesStart: Option.liftPredicate(
-      occurrence.seriesStart.slice(0, 10),
+      dateOf(occurrence.seriesStart),
       () => occurrence.series,
     ),
   }
@@ -133,8 +132,8 @@ export const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
     ? {
         ...common,
         kind: 'timed',
-        date: when.start.slice(0, 10),
-        time: when.start.slice(11, 16),
+        date: dateOf(when.start),
+        time: timeOf(when.start),
         duration: String(when.duration),
         days: '1',
         zone: when.zone,
@@ -143,7 +142,7 @@ export const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
         ...common,
         kind: 'allDay',
         date: when.start,
-        time: defaultTime,
+        time: defaultStartTime,
         duration: String(newEventMinutes),
         days: String(when.days),
         zone: homeZone,

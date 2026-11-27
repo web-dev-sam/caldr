@@ -98,7 +98,7 @@ export const locationView = (open: Open, h: HtmlBuilder<Message>): Html => {
                   ? Option.some(Message.PressedPlaceArrow({ direction: 'up' }))
                   : key === 'Enter' && isExpanded
                     ? Option.map(maybeHighlighted, index =>
-                        Message.ChosePlace({ index }),
+                        Message.SelectedPlace({ index }),
                       )
                     : Option.none(),
             ),
@@ -174,7 +174,7 @@ const placeOptionView = (
           isHighlighted && 'bg-accent text-accent-foreground',
         ),
       ),
-      h.OnClick(Message.ChosePlace({ index })),
+      h.OnClick(Message.SelectedPlace({ index })),
     ],
     [
       icon(

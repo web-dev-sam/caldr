@@ -149,7 +149,7 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
             },
             h,
           )
-        : timeGridOf(
+        : pageTimeGridView(
             grid,
             AsyncData.getOrElse(model.types, () => noTypes),
             model.checkOffs,
@@ -205,7 +205,7 @@ const gridInputsOf = (
   }),
 })
 
-const timeGridOf = (
+const pageTimeGridView = (
   grid: TimeGrid,
   types: ReadonlyArray<Type>,
   checkOffs: Model['checkOffs'],
@@ -477,7 +477,7 @@ const scopePromptView = (
           idPrefix: scopeChoiceId,
           question,
           scopes,
-          onChoose: scope => Message.ChoseScope({ scope }),
+          onChoose: scope => Message.SelectedScope({ scope }),
           onCancel: Message.ClickedCancelScope(),
         },
         h,

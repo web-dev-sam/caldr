@@ -68,7 +68,7 @@ const mostBarLanes = linesPerDay - 1
 /** The month view: a row per week, Monday first, each day listing its events as one-line chips (dots
  *  on a phone-narrow window) under the bars of the all-day and multi-day events. Days outside the
  *  month are dimmed. Clicking or tapping an empty part of a day creates an all-day draft there
- *  (`PressedDay`); a day's number or its "+N more" opens it in the day view. A finger pressing it may
+ *  (`ClickedEmptyDay`); a day's number or its "+N more" opens it in the day view. A finger pressing it may
  *  be starting a swipe (`PressedMonth`); vertical scrolling stays the browser's. */
 export const monthGridView = (
   inputs: MonthGridInputs,
@@ -204,7 +204,7 @@ const dayBackgroundView = (
     h.Style({ gridColumn: String(column + 1), gridRow: '1 / -1' }),
     // NOTE: a click or a tap: the month does not scroll sideways, so a tap is not the start of a scroll.
     // A pointer shortcut, like the time grid's slots; the keyboard's way is New event (N).
-    h.OnClick(Message.PressedDay({ date })),
+    h.OnClick(Message.ClickedEmptyDay({ date })),
   ])
 
 const dayNumberView = (
@@ -236,7 +236,7 @@ const dayNumberView = (
                   : 'text-muted-foreground opacity-60',
             ),
           ),
-          h.OnClick(Message.ClickedDay({ date })),
+          h.OnClick(Message.ClickedDayNumber({ date })),
         ],
         [String(dayOfMonth(date))],
       ),
@@ -489,7 +489,7 @@ const moreView = (date: string, count: number, h: HtmlBuilder<Message>): Html =>
       h.Class(
         'pointer-events-auto rounded-sm px-0.5 text-left text-[0.625rem] leading-3 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:px-1 sm:leading-4',
       ),
-      h.OnClick(Message.ClickedDay({ date })),
+      h.OnClick(Message.ClickedDayNumber({ date })),
     ],
     [`+${count}`, h.span([h.Class('hidden sm:inline')], [' more'])],
   )

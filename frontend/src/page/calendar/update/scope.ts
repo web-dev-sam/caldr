@@ -110,7 +110,7 @@ export const scopeCases = (model: Model) =>
     PressedEventDelete: ({ occurrence, elementId }) =>
       deleteOnGrid(model, occurrence, elementId),
 
-    ChoseScope: ({ scope }) => chooseScope(model, scope),
+    SelectedScope: ({ scope }) => chooseScope(model, scope),
 
     ClickedCancelScope: () => cancelScope(model),
 

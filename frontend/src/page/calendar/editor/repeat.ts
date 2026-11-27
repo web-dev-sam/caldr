@@ -1,13 +1,8 @@
 import { Array, Match, Option, Schema } from 'effect'
 
 import { End, Repeat, Rule } from '../../../backend'
-import {
-  addMonths,
-  dayOfMonth,
-  daysInMonth,
-  isCivilDate,
-  weekdayIndex,
-} from '../time'
+import { isCivilDate } from '../../../domain/civilDate'
+import { addMonths, dayOfMonth, daysInMonth, weekdayIndex } from '../time'
 
 /** The repeat editor's fields, as the panel shows them, and how they become the `Repeat` and `End`
  *  Rust takes. Rust checks what they make; the numbers go as typed. */

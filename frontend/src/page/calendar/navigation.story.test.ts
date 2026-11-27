@@ -238,7 +238,7 @@ describe('loading the grid', () => {
     story(
       update,
       given(weekShown),
-      message(Message.ClickedView({ view: 'week' })),
+      message(Message.SelectedView({ view: 'week' })),
       expectNoOutMessage(),
       Command.expectNone(),
     )
@@ -335,7 +335,7 @@ describe('the month view', () => {
     story(
       update,
       given(weekShown),
-      message(Message.ClickedView({ view: 'month' })),
+      message(Message.SelectedView({ view: 'month' })),
       expectOutMessage(OutMessage.RequestedPlace({ place: november })),
       Command.expectExact(
         LoadGrid({ place: november, generation: 0 }),
@@ -393,7 +393,7 @@ describe('the month view', () => {
     story(
       update,
       given(monthShown),
-      message(Message.ClickedView({ view: 'week' })),
+      message(Message.SelectedView({ view: 'week' })),
       expectOutMessage(OutMessage.RequestedPlace({ place: thursday })),
       Command.resolveAll(
         answer({ view: 'week', date: '2026-11-26' }, week),
@@ -409,7 +409,7 @@ describe('the month view', () => {
     story(
       update,
       given(monthShown),
-      message(Message.PressedDay({ date: '2026-11-10' })),
+      message(Message.ClickedEmptyDay({ date: '2026-11-10' })),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
       model(model => {
         const open = openFields(model)
@@ -425,7 +425,7 @@ describe('the month view', () => {
     story(
       update,
       given(monthShown),
-      message(Message.ClickedDay({ date: '2026-11-10' })),
+      message(Message.ClickedDayNumber({ date: '2026-11-10' })),
       expectOutMessage(
         OutMessage.RequestedPlace({
           place: { view: 'day', date: '2026-11-10' },

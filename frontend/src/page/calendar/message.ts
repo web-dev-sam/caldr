@@ -119,9 +119,9 @@ export const Message = defineMessageUnion({
   ClickedPrevious: {},
   ClickedNext: {},
   ClickedToday: {},
-  ClickedView: { view: GridView },
+  SelectedView: { view: GridView },
   /** A day's number or its "+N more" in the month view: opens that day. */
-  ClickedDay: { date: Schema.String },
+  ClickedDayNumber: { date: Schema.String },
   /** A key from the keyboard's shortcuts, pressed at `pressedAt` (`performance.now`). */
   PressedShortcut: { shortcut: Shortcut, pressedAt: Schema.Number },
   CompletedLogNavTiming: {},
@@ -131,7 +131,7 @@ export const Message = defineMessageUnion({
    *  panel (0 when it is down, or the panel closed). */
   ChangedKeyboardInset: { keyboardInset: Schema.Number },
   /** An empty part of a day in the month view. */
-  PressedDay: { date: Schema.String },
+  ClickedEmptyDay: { date: Schema.String },
   /** An empty part of day column `day` in the day or week view. */
   PressedSlot: { press: Press, day: Schema.Number },
   /** An event's block in the day or week view, or its bottom edge. */
@@ -172,7 +172,7 @@ export const Message = defineMessageUnion({
   FailedSaveCheckOff: { request: Schema.Number, reason: Schema.String },
   /** Backspace or Delete on an event's block, bar or chip (`elementId`). */
   PressedEventDelete: { occurrence: Occurrence, elementId: Schema.String },
-  ChoseScope: { scope: Scope },
+  SelectedScope: { scope: Scope },
   ClickedCancelScope: {},
   PressedScopeEscape: {},
   SucceededDeleteOnGrid: { deleted: Deleted },

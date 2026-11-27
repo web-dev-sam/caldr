@@ -204,12 +204,15 @@ export const LocatePress = Command.define('LocatePress', {
     ),
 })
 
+/** How long the haptic tick buzzes, in milliseconds: felt, not heard. */
+const tickMilliseconds = 5
+
 /** A short buzz, on a phone that can: a long press taking hold, or a dragged event snapping a step. */
 export const TickHaptic = Command.define('TickHaptic', {
   messages: [Message.CompletedTickHaptic],
   execute: Effect.sync(() => {
     if ('vibrate' in navigator) {
-      navigator.vibrate(5)
+      navigator.vibrate(tickMilliseconds)
     }
     return Message.CompletedTickHaptic()
   }),

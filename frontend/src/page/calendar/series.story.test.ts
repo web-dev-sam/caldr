@@ -234,7 +234,7 @@ describe('which occurrences a drag is for', () => {
         expect(model.drops).toEqual([])
       }),
       resolveFocusGrid,
-      message(Message.ChoseScope({ scope: 'following' })),
+      message(Message.SelectedScope({ scope: 'following' })),
       Command.expectExact(
         SaveDrop({
           id: standup.eventId,
@@ -277,7 +277,7 @@ describe('which occurrences a drag is for', () => {
         given(seriesShown),
         ...dragStandupToFriday,
         resolveFocusGrid,
-        message(Message.ChoseScope({ scope })),
+        message(Message.SelectedScope({ scope })),
         Command.expectExact(
           SaveDrop({
             id: standup.eventId,
@@ -390,7 +390,7 @@ describe('which occurrences a panel save or delete is for', () => {
         )
       }),
       resolveFocusPanel,
-      message(editorMessage(Editor.Message.ChoseScope({ scope: 'all' }))),
+      message(editorMessage(Editor.Message.SelectedScope({ scope: 'all' }))),
       Command.expectExact(
         EditOccurrence({
           id: standup.eventId,
@@ -457,7 +457,7 @@ describe('which occurrences a panel save or delete is for', () => {
       message(editorMessage(Editor.Message.UpdatedTitle({ value: 'Sync' }))),
       message(editorMessage(Editor.Message.SubmittedEvent())),
       resolveFocusPanel,
-      message(editorMessage(Editor.Message.ChoseScope({ scope: 'all' }))),
+      message(editorMessage(Editor.Message.SelectedScope({ scope: 'all' }))),
       Command.expectExact(
         EditOccurrence({
           id: imported.eventId,
@@ -504,7 +504,7 @@ describe('which occurrences a panel save or delete is for', () => {
         FocusPanelControl({ elementId: 'event-scope-following' }),
       ),
       resolveFocusPanel,
-      message(editorMessage(Editor.Message.ChoseScope({ scope: 'all' }))),
+      message(editorMessage(Editor.Message.SelectedScope({ scope: 'all' }))),
       Command.expectExact(
         EditOccurrence({
           id: standup.eventId,
@@ -545,7 +545,9 @@ describe('which occurrences a panel save or delete is for', () => {
         )
       }),
       resolveFocusPanel,
-      message(editorMessage(Editor.Message.ChoseScope({ scope: 'following' }))),
+      message(
+        editorMessage(Editor.Message.SelectedScope({ scope: 'following' })),
+      ),
       Command.expectExact(
         EditOccurrence({
           id: standup.eventId,
@@ -654,7 +656,9 @@ describe('which occurrences a panel save or delete is for', () => {
       resolveFocusPanel,
       message(editorMessage(Editor.Message.ClickedDelete())),
       resolveFocusPanel,
-      message(editorMessage(Editor.Message.ChoseScope({ scope: 'following' }))),
+      message(
+        editorMessage(Editor.Message.SelectedScope({ scope: 'following' })),
+      ),
       Command.expectExact(
         DeleteEvent({
           occurrence: standup,

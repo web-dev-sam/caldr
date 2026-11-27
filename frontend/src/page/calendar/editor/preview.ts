@@ -4,6 +4,7 @@ import { modifyFields } from 'foldkit/struct'
 
 import { EndInput, type Occurrence, Repeat } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
+import { dateOf, timeOf } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
 import { PreviewRepeat } from './command'
 import {
@@ -62,8 +63,8 @@ export const previewInputOf = (
         target.occurrence.series &&
         fields.repeat.mode !== 'afterCompleted'
           ? {
-              firstDate: target.occurrence.seriesStart.slice(0, 10),
-              firstTime: target.occurrence.seriesStart.slice(11, 16),
+              firstDate: dateOf(target.occurrence.seriesStart),
+              firstTime: timeOf(target.occurrence.seriesStart),
               from: target.occurrence.key,
             }
           : {

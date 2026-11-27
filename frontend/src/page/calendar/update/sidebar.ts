@@ -32,7 +32,9 @@ import {
 } from '../model'
 import { type Cases, type UpdateReturn } from './cases'
 
-const clearRefusal = (renaming: typeof Renaming.Type): typeof Renaming.Type =>
+const clearRenameRefusal = (
+  renaming: typeof Renaming.Type,
+): typeof Renaming.Type =>
   Renaming.guards.Failed(renaming) ? Renaming.Idle() : renaming
 
 const clearReminderRefusal = (
@@ -53,7 +55,7 @@ const cancelRename = (model: Model): UpdateReturn =>
     ? {
         model: modifyFields(model, {
           editing: () => Editing.Nothing(),
-          renaming: clearRefusal,
+          renaming: clearRenameRefusal,
         }),
         commands: [
           FocusTypeControl({ elementId: nameButtonId(model.editing.id) }),
@@ -234,7 +236,7 @@ export const sidebarCases = (model: Model) =>
     ClickedTypeName: ({ id, name }) => ({
       model: modifyFields(model, {
         editing: () => Editing.Name({ id, original: name, value: name }),
-        renaming: clearRefusal,
+        renaming: clearRenameRefusal,
       }),
       commands: [FocusRenameInput({ id })],
     }),
@@ -247,7 +249,7 @@ export const sidebarCases = (model: Model) =>
           Editing.guards.Name(editing)
             ? modifyFields(editing, { value: () => value })
             : editing,
-        renaming: clearRefusal,
+        renaming: clearRenameRefusal,
       }),
     }),
 

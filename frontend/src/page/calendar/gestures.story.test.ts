@@ -21,6 +21,7 @@ import {
 } from './fixture'
 import { Message, type Press } from './message'
 import { DropNote, Dropped, Gesture } from './model'
+import { dateOf, timeOf } from './time'
 import { update } from './update'
 
 const mouseId = 1
@@ -445,8 +446,8 @@ describe('moving and resizing with a mouse', () => {
         end,
         when: {
           kind: 'timed',
-          date: start.slice(0, 10),
-          time: start.slice(11, 16),
+          date: dateOf(start),
+          time: timeOf(start),
           zone: 'Europe/Amsterdam',
           duration: 30,
         },

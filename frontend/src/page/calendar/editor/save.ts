@@ -57,7 +57,7 @@ const send = (
 }
 
 /** Asks which occurrences of the series `action` is for, with focus on the first choice. */
-const choose = (
+const askScope = (
   model: Model,
   open: Open,
   action: Action,
@@ -132,7 +132,12 @@ const save = (model: Model, open: Open): UpdateReturn => {
               request,
             }),
           ])
-        : choose(model, open, 'save', scopesOf(occurrence, Option.some(patch)))
+        : askScope(
+            model,
+            open,
+            'save',
+            scopesOf(occurrence, Option.some(patch)),
+          )
     },
   })
 }
@@ -145,7 +150,12 @@ const remove = (model: Model, open: Open): UpdateReturn =>
         New: () => ({ model }),
         Existing: ({ occurrence }) =>
           occurrence.series
-            ? choose(model, open, 'delete', scopesOf(occurrence, Option.none()))
+            ? askScope(
+                model,
+                open,
+                'delete',
+                scopesOf(occurrence, Option.none()),
+              )
             : send(model, open, request => [
                 DeleteEvent({
                   occurrence,
@@ -201,7 +211,7 @@ export const saveCases = (model: Model) =>
 
     ClickedDelete: () => whenOpen(model, open => remove(model, open)),
 
-    ChoseScope: ({ scope }) =>
+    SelectedScope: ({ scope }) =>
       whenOpen(model, open =>
         Saving.guards.Choosing(open.saving)
           ? sendWithScope(model, open, open.saving.action, scope)
