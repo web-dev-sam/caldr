@@ -29,7 +29,8 @@ under **Needs you**, so the owner's part is running them:
 
 ## Status
 
-M0 to M4 are done (2026-11-27). The next run is M5 (sync); `git log` holds the detail.
+M0 to M5 are done on Linux (2026-11-27). Sync has not run on a phone or a Mac yet; `git log` holds the
+detail.
 
 Done:
 
@@ -44,15 +45,20 @@ Done:
 - Tooling: `just mac-check` `686d023`; files split, `just max-lines` `cb08e59`..`df35730`;
   `just check-head`, retries `d096964`; `just seed` and `just shot` `2d9b098`; review findings as
   checks (`record-ids`, `release-clean`, core clippy bans, two oxlint rules) `7330c2e`;
-  `just phone-reminder-check` `d54a7c7`.
-- Fixes: Rust lays out the open draft beside the events; no grip over short blocks `ef2aeee`.
+  `just phone-reminder-check` `d54a7c7`; `just sync-check` and `just phone-sync-check` `d1d15a2`.
+- M5: engine, pairing and adoption `57c450b` (+ `2a0b8c9`); long descriptions save fast `03938fa`;
+  sync over the network `db161a5`; Devices page, sync indicator, changes reaching the open panel
+  `8a59c91`.
+- Fixes: Rust lays out the open draft beside the events; no grip over short blocks `ef2aeee`; links and
+  maps open from dev builds `35be7b6`. Owner request: open places in Google Maps `085bf93`.
 - Gates, all on Linux: M1 by `just nav-timing` (a prefetched week: at most 7 ms of caldr's own work
   over 60 switches with 50 events); M2, M3 and M4 by `just shot` and `just reminder-check`, done-when
-  by done-when.
+  by done-when. M5 by `just sync-check` (two apps here, twice: pairing 1.5 s, an event on the other
+  screen in 106-158 ms, edits made with one side offline merged 270 ms after reconnecting).
 
-Owner checks (not part of done; one command each): `just startup-time` and `just phone-reminder-check`
-(a phone on USB, Android 11+), `just mac-check` (on the Mac), `just import-check <zip>` (the owner's
-Google export).
+Owner checks (not part of done; one command each): `just startup-time`, `just phone-reminder-check`
+and `just phone-sync-check` (a phone on USB, Android 11+), `just mac-check` (on the Mac, also for the
+local-network prompt sync needs), `just import-check <zip>` (the owner's Google export).
 
 Left for the owner: the panel's "All day" and "Can be checked off" are native checkboxes with a `NOTE`
 (Foldkit's `Checkbox` would change disabled focus behaviour).
