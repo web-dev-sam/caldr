@@ -1,11 +1,14 @@
-import { Array, Option } from 'effect'
-import { Update } from 'foldkit'
+import { Array, Option, Schema } from 'effect'
+import { AsyncData, Update } from 'foldkit'
 import { makeModifyFieldsFor, modifyFields } from 'foldkit/struct'
 
 import {
+  End,
+  EndInput,
   type EventInput,
   type EventPatch,
   type Occurrence,
+  Repeat,
   type Scope,
   type WhenInput,
 } from '../../../backend'
@@ -18,7 +21,9 @@ import {
   FocusOpener,
   FocusPanelControl,
   FocusTitle,
+  PreviewRepeat,
   UpdateEvent,
+  WaitForPreviewPause,
   deleteButtonId,
   saveButtonId,
   scopeChoiceId,
@@ -31,9 +36,21 @@ import {
   type Model,
   type Open,
   Panel,
+  PreviewData,
   Saving,
   Target,
 } from './model'
+import {
+  RepeatFields,
+  countOf,
+  endOf,
+  noRepeat,
+  repeatDateOf,
+  repeatFieldsOf,
+  repeatOf,
+  toggleWeekday,
+  untilFor,
+} from './repeat'
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage>
 
@@ -44,7 +61,11 @@ const defaultTime = '09:00'
 
 // INIT
 
-export const closed: Model = { panel: Panel.Closed(), lastSaveRequest: 0 }
+export const closed: Model = {
+  panel: Panel.Closed(),
+  lastSaveRequest: 0,
+  lastPreviewRequest: 0,
+}
 
 /** A draft on `date` in the home zone, of the first type, with the title field focused: timed from
  *  `time` for `minutes`, or all-day (`time` and `minutes` are where the all-day switch then puts it).
@@ -75,6 +96,8 @@ export const openNew = (
       location: '',
       description: '',
       completable: false,
+      repeat: noRepeat,
+      maybeSeriesStart: Option.none(),
     },
     saving: Saving.Idle(),
     opener: draft.opener,
@@ -96,13 +119,32 @@ export const openExisting = (
   })
 }
 
+/** Opens the panel with focus on the title and, for a series, its preview asked for at once. A new
+ *  panel takes a new preview number, so an answer meant for one closed since is dropped. */
 const open = (
   model: Model,
-  panel: Omit<Open, '_tag'>,
-): Update.Return<Model, Message> => ({
-  model: modifyFields(model, { panel: () => Panel.Open(panel) }),
-  commands: [FocusTitle()],
-})
+  panel: Omit<Open, '_tag' | 'preview'>,
+): Update.Return<Model, Message> => {
+  const request = model.lastPreviewRequest + 1
+  const maybeInput = previewInputOf(panel.fields, panel.target)
+  return {
+    model: modifyFields(model, {
+      lastPreviewRequest: () => request,
+      panel: () =>
+        Panel.Open({
+          ...panel,
+          preview: Option.match(maybeInput, {
+            onNone: () => AsyncData.Idle(),
+            onSome: () => AsyncData.Loading(),
+          }),
+        }),
+    }),
+    commands: [
+      FocusTitle(),
+      ...askPreview(panel.fields, panel.target, request),
+    ],
+  }
+}
 
 const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
   const common = {
@@ -114,6 +156,15 @@ const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
     }),
     description: occurrence.description,
     completable: occurrence.completable,
+    repeat: repeatFieldsOf(
+      occurrence.repeat,
+      occurrence.repeatEnd,
+      occurrence.seriesStart.slice(0, 10),
+    ),
+    maybeSeriesStart: Option.liftPredicate(
+      occurrence.seriesStart.slice(0, 10),
+      () => occurrence.series,
+    ),
   }
   const { when } = occurrence
   return when.kind === 'timed'
@@ -216,6 +267,62 @@ export const update = (model: Model, message: Message) =>
     ToggledCompletable: () =>
       edit(model, { completable: completable => !completable }),
 
+    SelectedRepeatMode: ({ mode }) => editRepeat(model, { mode: () => mode }),
+    UpdatedRepeatInterval: ({ value }) =>
+      editRepeat(model, { interval: () => value }),
+    SelectedRepeatFreq: ({ freq }) => editRepeat(model, { freq: () => freq }),
+    ToggledRepeatWeekday: ({ weekday }) =>
+      whenOpen(model, ({ fields }) =>
+        editRepeat(model, {
+          maybeWeekdays: () =>
+            toggleWeekday(fields.repeat, repeatDateOf(fields), weekday),
+        }),
+      ),
+    SelectedRepeatMonthlyOn: ({ monthlyOn }) =>
+      editRepeat(model, { monthlyOn: () => monthlyOn }),
+    ToggledRepeatPatternDay: ({ index }) =>
+      editRepeat(model, {
+        pattern: Array.map((isOn, day) => (day === index ? !isOn : isOn)),
+      }),
+    ClickedLongerRepeatPattern: () =>
+      editRepeat(model, { pattern: Array.append(false) }),
+    // NOTE: the last day goes down to one; Rust says how short a pattern may be.
+    ClickedShorterRepeatPattern: () =>
+      editRepeat(model, {
+        pattern: pattern =>
+          Array.match(Array.dropRight(pattern, 1), {
+            onEmpty: () => pattern,
+            onNonEmpty: shorter => shorter,
+          }),
+      }),
+    UpdatedRepeatAfterDays: ({ value }) =>
+      editRepeat(model, { afterDays: () => value }),
+    SelectedRepeatEnd: ({ endMode }) =>
+      whenOpen(model, ({ fields }) =>
+        editRepeat(model, {
+          endMode: () => endMode,
+          until: until => untilFor(until, repeatDateOf(fields), endMode),
+        }),
+      ),
+    UpdatedRepeatUntil: ({ value }) =>
+      editRepeat(model, { until: () => value }),
+    UpdatedRepeatCount: ({ value }) =>
+      editRepeat(model, { count: () => value }),
+
+    CompletedWaitForPreviewPause: ({ request }) =>
+      whenOpen(model, open =>
+        request === model.lastPreviewRequest
+          ? {
+              model,
+              commands: askPreview(open.fields, open.target, request),
+            }
+          : { model },
+      ),
+    SucceededPreviewRepeat: ({ request, starts }) =>
+      settlePreview(model, request, AsyncData.Success({ data: starts })),
+    FailedPreviewRepeat: ({ request, reason }) =>
+      settlePreview(model, request, AsyncData.Failure({ error: reason })),
+
     SubmittedEvent: () => whenOpen(model, open => save(model, open)),
 
     ClickedDelete: () => whenOpen(model, open => remove(model, open)),
@@ -303,24 +410,138 @@ const close = (model: Model): Update.Return<Model, Message> =>
 const modifyDraft = makeModifyFieldsFor<Fields>()
 
 /** Changes fields; a refusal shown for the old values goes, since Rust has not seen the new ones, and
- *  so does a "which occurrences?" asked about them. */
+ *  so does a "which occurrences?" asked about them. A change to what the preview shows asks for it
+ *  again once the fields rest. */
 const edit = (
   model: Model,
   changes: Parameters<typeof modifyDraft>[1],
-): UpdateReturn => ({
-  model: modifyFields(model, {
-    panel: panel =>
-      Panel.guards.Open(panel)
-        ? modifyFields(panel, {
-            fields: fields => modifyDraft(fields, changes),
+): UpdateReturn =>
+  whenOpen(model, open => {
+    const fields = modifyDraft(open.fields, changes)
+    const maybeInput = previewInputOf(fields, open.target)
+    const isSameInput = isSamePreviewInput(
+      previewInputOf(open.fields, open.target),
+      maybeInput,
+    )
+    const request = isSameInput
+      ? model.lastPreviewRequest
+      : model.lastPreviewRequest + 1
+    // NOTE: a change keeps the dates shown so far while it is asked about (`Refreshing`).
+    const preview: PreviewData = Option.match(maybeInput, {
+      onNone: () => AsyncData.Idle(),
+      onSome: () =>
+        isSameInput
+          ? open.preview
+          : Option.getOrElse(
+              AsyncData.revalidateOrLoad(open.preview),
+              () => open.preview,
+            ),
+    })
+    return {
+      model: modifyFields(model, {
+        lastPreviewRequest: () => request,
+        panel: () =>
+          modifyFields(open, {
+            fields: () => fields,
+            preview: () => preview,
             saving: saving =>
               Saving.guards.Failed(saving) || Saving.guards.Choosing(saving)
                 ? Saving.Idle()
                 : saving,
-          })
-        : panel,
-  }),
+          }),
+      }),
+      commands:
+        isSameInput || Option.isNone(maybeInput)
+          ? []
+          : [WaitForPreviewPause({ request })],
+    }
+  })
+
+const modifyRepeat = makeModifyFieldsFor<RepeatFields>()
+
+/** Changes the repeat fields. */
+const editRepeat = (
+  model: Model,
+  changes: Parameters<typeof modifyRepeat>[1],
+): UpdateReturn =>
+  edit(model, { repeat: repeat => modifyRepeat(repeat, changes) })
+
+/** Asks Rust for the preview of `fields` as request `request`, if they make one. */
+const askPreview = (fields: Fields, target: Open['target'], request: number) =>
+  Array.fromOption(
+    Option.map(previewInputOf(fields, target), input =>
+      PreviewRepeat({ ...input, request }),
+    ),
+  )
+
+/** What the preview asks Rust: the repeat and end with the start as typed. An occurrence of a saved
+ *  series counts from the series' own start, from that occurrence on, so its end and its cycle line
+ *  up; a repeat after checking off has its one pending start where the panel shows it. */
+const PreviewInput = Schema.Struct({
+  repeat: Repeat,
+  end: EndInput,
+  firstDate: Schema.String,
+  firstTime: Schema.String,
+  from: Schema.NullOr(Schema.String),
 })
+type PreviewInput = typeof PreviewInput.Type
+
+const isSamePreviewInput = Schema.toEquivalence(Schema.Option(PreviewInput))
+
+/** An untouched repeat previews as saved; a changed one as the fields make it. */
+const previewInputOf = (
+  fields: Fields,
+  target: Open['target'],
+): Option.Option<PreviewInput> =>
+  fields.repeat.mode === 'none'
+    ? Option.none()
+    : Option.some({
+        ...Option.match(untouchedRepeatOf(fields, target), {
+          onNone: () => ({
+            repeat: repeatOf(fields.repeat, repeatDateOf(fields)),
+            end: endOf(fields.repeat),
+          }),
+          onSome: ({ repeat, repeatEnd }) => ({ repeat, end: repeatEnd }),
+        }),
+        ...(Target.guards.Existing(target) &&
+        target.occurrence.series &&
+        fields.repeat.mode !== 'afterCompleted'
+          ? {
+              firstDate: target.occurrence.seriesStart.slice(0, 10),
+              firstTime: target.occurrence.seriesStart.slice(11, 16),
+              from: target.occurrence.key,
+            }
+          : {
+              firstDate: fields.date,
+              firstTime: fields.kind === 'timed' ? fields.time : '00:00',
+              from: null,
+            }),
+      })
+
+/** The saved occurrence whose repeat fields are as it opened with: its own repeat and end stand, even
+ *  ones the fields cannot show. */
+const untouchedRepeatOf = (
+  fields: Fields,
+  target: Open['target'],
+): Option.Option<Occurrence> =>
+  Target.guards.Existing(target) &&
+  isSameRepeatFields(target.original.repeat, fields.repeat)
+    ? Option.some(target.occurrence)
+    : Option.none()
+
+/** Shows the preview's answer, if it answers the latest request. */
+const settlePreview = (
+  model: Model,
+  request: number,
+  preview: PreviewData,
+): UpdateReturn =>
+  request === model.lastPreviewRequest
+    ? whenOpen(model, open => ({
+        model: modifyFields(model, {
+          panel: () => modifyFields(open, { preview: () => preview }),
+        }),
+      }))
+    : { model }
 
 /** Whether a save or a delete is on its way or asking which occurrences it is for. */
 const isBusy = (open: Open): boolean =>
@@ -461,12 +682,6 @@ const sendWithScope = (
       ]),
   })
 
-/** A count typed into a field; what is not a whole number goes as 0, which Rust refuses. */
-const countOf = (text: string): number => {
-  const count = Number.parseInt(text, 10)
-  return Number.isNaN(count) || count < 0 ? 0 : count
-}
-
 /** The date and time go as typed: Rust reads them, and refuses what it cannot. */
 const whenOf = (fields: Fields): WhenInput =>
   fields.kind === 'timed'
@@ -489,6 +704,7 @@ const isSameWhen = (left: WhenInput, right: WhenInput): boolean =>
       ? left.date === right.date && left.days === right.days
       : false
 
+/** A draft that repeats sends its repeat and end; one that does not leaves them out. */
 const inputOf = (fields: Fields): EventInput => ({
   typeId: Option.getOrNull(fields.maybeTypeId),
   title: fields.title,
@@ -496,13 +712,31 @@ const inputOf = (fields: Fields): EventInput => ({
   completable: fields.completable,
   location: fields.location,
   description: fields.description,
+  ...(fields.repeat.mode === 'none'
+    ? {}
+    : {
+        repeat: repeatOf(fields.repeat, repeatDateOf(fields)),
+        end: endOf(fields.repeat),
+      }),
 })
 
 const changedOrNull = <A>(original: A, value: A): A | null =>
   original === value ? null : value
 
+const isSameRepeat = Schema.toEquivalence(Repeat)
+const isSameRepeatFields = Schema.toEquivalence(RepeatFields)
+const isSameEnd = Schema.toEquivalence(End)
+
+/** The repeat and its end go only when they changed, each on its own. Untouched repeat fields keep
+ *  the repeat as saved even when the start moved, so moving one occurrence of "the 2nd Tuesday" does
+ *  not rewrite its rule. */
 const patchOf = (original: Fields, fields: Fields): EventPatch => {
   const when = whenOf(fields)
+  const repeat = repeatOf(fields.repeat, repeatDateOf(fields))
+  const end = endOf(fields.repeat)
+  const isRepeatKept =
+    isSameRepeatFields(original.repeat, fields.repeat) ||
+    isSameRepeat(repeatOf(original.repeat, repeatDateOf(original)), repeat)
   return {
     typeId: Option.isSome(fields.maybeTypeId)
       ? changedOrNull(
@@ -515,6 +749,8 @@ const patchOf = (original: Fields, fields: Fields): EventPatch => {
     completable: changedOrNull(original.completable, fields.completable),
     location: changedOrNull(original.location, fields.location),
     description: changedOrNull(original.description, fields.description),
+    ...(isRepeatKept ? {} : { repeat }),
+    ...(isSameEnd(endOf(original.repeat), end) ? {} : { end }),
   }
 }
 
@@ -524,4 +760,6 @@ const isEmptyPatch = (patch: EventPatch): boolean =>
   patch.when === null &&
   patch.completable === null &&
   patch.location === null &&
-  patch.description === null
+  patch.description === null &&
+  patch.repeat === undefined &&
+  patch.end === undefined

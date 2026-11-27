@@ -1,7 +1,9 @@
 import { Schema } from 'effect'
+import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
 import { Occurrence, Scope } from '../../../backend'
+import { RepeatFields } from './repeat'
 
 // MODEL
 
@@ -27,6 +29,11 @@ export const Fields = Schema.Struct({
   description: Schema.String,
   /** "Can be checked off". */
   completable: Schema.Boolean,
+  repeat: RepeatFields,
+  /** The date a saved series starts on, `YYYY-MM-DD`: its repeat counts from there (the 2nd Tuesday,
+   *  day 1 of a pattern), not from the occurrence open in the panel. `None` for a draft or a one-off,
+   *  whose repeat counts from the date as typed. */
+  maybeSeriesStart: Schema.Option(Schema.String),
 })
 export type Fields = typeof Fields.Type
 
@@ -51,6 +58,15 @@ export const Saving = defineTaggedUnion({
   Failed: { reason: Schema.String },
 })
 
+/** The repeat editor's preview: the next starts Rust gives, or its refusal (of a start or end date it
+ *  cannot read, too). `Idle` without a repeat; while a changed repeat is asked about, the dates shown
+ *  so far stay (`Refreshing`). */
+export const PreviewData = AsyncData.Schema(
+  Schema.Array(Schema.String),
+  Schema.String,
+)
+export type PreviewData = typeof PreviewData.schema.Type
+
 export const Panel = defineTaggedUnion({
   Closed: {},
   /** `opener` is the id of the control that opened the panel; focus goes back to it on close. */
@@ -58,6 +74,7 @@ export const Panel = defineTaggedUnion({
     target: Target,
     fields: Fields,
     saving: Saving,
+    preview: PreviewData.schema,
     opener: Schema.String,
   },
 })
@@ -69,5 +86,7 @@ export const Model = Schema.Struct({
   /** Numbers the saves, across panels: an answer that arrives after its panel closed still reloads
    *  the grid but leaves any panel opened since alone. */
   lastSaveRequest: Schema.Number,
+  /** Numbers the preview requests, so an answer for fields changed since is dropped. */
+  lastPreviewRequest: Schema.Number,
 })
 export type Model = typeof Model.Type

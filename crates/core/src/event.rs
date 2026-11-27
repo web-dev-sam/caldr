@@ -328,6 +328,46 @@ fn parse_date(text: &str) -> Result<Date, EventError> {
     text.parse().map_err(|_| EventError::BadDate)
 }
 
+/// When a series stops, as the frontend sends it: the last date as typed, read by
+/// [`EndInput::check`] like the start's.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum EndInput {
+    Never,
+    Until { date: String },
+    Count { count: u32 },
+}
+
+impl EndInput {
+    pub fn check(self) -> Result<End, EventError> {
+        Ok(match self {
+            Self::Never => End::Never,
+            Self::Until { date } => End::Until {
+                date: parse_date(&date)?,
+            },
+            Self::Count { count } => End::Count { count },
+        })
+    }
+}
+
+impl From<End> for EndInput {
+    fn from(end: End) -> Self {
+        match end {
+            End::Never => Self::Never,
+            End::Until { date } => Self::Until {
+                date: date.to_string(),
+            },
+            End::Count { count } => Self::Count { count },
+        }
+    }
+}
+
+/// A start as typed, `YYYY-MM-DD` and `HH:MM`, read as a time-zone-less date-time; for the repeat
+/// preview, which refuses what saving would.
+pub fn parse_start(date: &str, time: &str) -> Result<DateTime, EventError> {
+    Ok(parse_date(date)?.to_datetime(parse_time(time)?))
+}
+
 /// A time of day as `HH:MM` or `H:MM`, 00:00 to 23:59: the 24-hour clock whatever the locale.
 fn parse_time(text: &str) -> Result<jiff::civil::Time, EventError> {
     let (hour, minute) = text.trim().split_once(':').ok_or(EventError::BadTime)?;
@@ -357,7 +397,7 @@ pub struct EventInput {
     pub repeat: Option<Repeat>,
     /// Left out for a series that never ends.
     #[serde(default)]
-    pub end: Option<End>,
+    pub end: Option<EndInput>,
     /// Left out for an event that is not checked off; a repeat after completion is completable anyway.
     #[serde(default)]
     pub completable: Option<bool>,
@@ -415,7 +455,10 @@ impl EventInput {
     pub fn check(self, zones: &(impl Zones + ?Sized)) -> Result<NewEvent, EventError> {
         let (repeat, end, completable) = check_series(
             self.repeat.unwrap_or_default(),
-            self.end.unwrap_or_default(),
+            self.end
+                .map(EndInput::check)
+                .transpose()?
+                .unwrap_or_default(),
             self.completable.unwrap_or(false),
         )?;
         Ok(NewEvent {
@@ -448,7 +491,7 @@ pub struct EventPatch {
     #[serde(default)]
     pub repeat: Option<Repeat>,
     #[serde(default)]
-    pub end: Option<End>,
+    pub end: Option<EndInput>,
     #[serde(default)]
     pub completable: Option<bool>,
     /// Blank removes the place.
@@ -486,7 +529,7 @@ impl EventPatch {
             title: self.title.as_deref().map(Title::parse).transpose()?,
             when: self.when.map(|when| when.check(zones)).transpose()?,
             repeat: self.repeat,
-            end: self.end,
+            end: self.end.map(EndInput::check).transpose()?,
             completable: self.completable,
             location: self
                 .location
@@ -713,7 +756,7 @@ pub(crate) mod tests {
         let with = |repeat: Repeat, end: End| {
             EventInput {
                 repeat: Some(repeat),
-                end: Some(end),
+                end: Some(end.into()),
                 ..input(when())
             }
             .check(&zones)

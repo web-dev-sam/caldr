@@ -3,6 +3,7 @@ import { defineMessageUnion } from 'foldkit/message'
 
 import { Scope } from '../../../backend'
 import { Deleted } from '../series'
+import { EndMode, Freq, MonthlyOn, RepeatMode, Weekday } from './repeat'
 
 // MESSAGE
 
@@ -17,6 +18,24 @@ export const Message = defineMessageUnion({
   UpdatedLocation: { value: Schema.String },
   UpdatedDescription: { value: Schema.String },
   ToggledCompletable: {},
+  SelectedRepeatMode: { mode: RepeatMode },
+  UpdatedRepeatInterval: { value: Schema.String },
+  SelectedRepeatFreq: { freq: Freq },
+  ToggledRepeatWeekday: { weekday: Weekday },
+  SelectedRepeatMonthlyOn: { monthlyOn: MonthlyOn },
+  ToggledRepeatPatternDay: { index: Schema.Number },
+  ClickedLongerRepeatPattern: {},
+  ClickedShorterRepeatPattern: {},
+  UpdatedRepeatAfterDays: { value: Schema.String },
+  SelectedRepeatEnd: { endMode: EndMode },
+  UpdatedRepeatUntil: { value: Schema.String },
+  UpdatedRepeatCount: { value: Schema.String },
+  CompletedWaitForPreviewPause: { request: Schema.Number },
+  SucceededPreviewRepeat: {
+    request: Schema.Number,
+    starts: Schema.Array(Schema.String),
+  },
+  FailedPreviewRepeat: { request: Schema.Number, reason: Schema.String },
   SubmittedEvent: {},
   ClickedDelete: {},
   ChoseScope: { scope: Scope },

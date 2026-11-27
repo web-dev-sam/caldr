@@ -20,6 +20,8 @@ import {
   EditOccurrence,
   FocusPanelControl,
   FocusTitle,
+  PreviewRepeat,
+  WaitForPreviewPause,
 } from './editor/command'
 import { Panel, Saving } from './editor/model'
 import {
@@ -648,12 +650,19 @@ describe('deleting from the grid', () => {
   })
 })
 
-/** Opens Thursday's standup in the panel. */
+/** Opens Thursday's standup in the panel, its repeat previewed. */
 const openStandup = [
   message(
     Message.ClickedEvent({ occurrence: standup, elementId: standupBlockId }),
   ),
   Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+  Command.resolve(
+    PreviewRepeat,
+    Editor.Message.SucceededPreviewRepeat({
+      request: 1,
+      starts: ['2026-11-26T11:00:00', '2026-11-27T11:00:00'],
+    }),
+  ),
 ] as const
 
 const resolveFocusPanel = Command.resolve(
@@ -700,6 +709,121 @@ describe('which occurrences a panel save or delete is for', () => {
             completable: null,
             location: null,
             description: null,
+          },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        EditOccurrence,
+        Editor.Message.FailedSaveEvent({ request: 1, reason: 'Busy.' }),
+      ),
+    )
+  })
+
+  test('an imported rule with more than the fields show is previewed and kept as saved when left alone', () => {
+    const imported = {
+      ...standup,
+      repeat: {
+        kind: 'rule',
+        freq: 'year',
+        interval: 1,
+        byWeekday: [],
+        byMonthDay: [],
+        byMonth: [3, 11],
+        bySetPos: [],
+        weekStart: 'sunday',
+      },
+      repeatEnd: { kind: 'never' },
+    } as const
+    story(
+      update,
+      given(seriesShown),
+      message(
+        Message.ClickedEvent({
+          occurrence: imported,
+          elementId: standupBlockId,
+        }),
+      ),
+      Command.expectExact(
+        FocusTitle(),
+        PreviewRepeat({
+          repeat: imported.repeat,
+          end: imported.repeatEnd,
+          firstDate: '2026-11-01',
+          firstTime: '11:00',
+          from: imported.key,
+          request: 1,
+        }),
+      ),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(
+        PreviewRepeat,
+        Editor.Message.SucceededPreviewRepeat({ request: 1, starts: [] }),
+      ),
+      message(editorMessage(Editor.Message.UpdatedTitle({ value: 'Sync' }))),
+      message(editorMessage(Editor.Message.SubmittedEvent())),
+      resolveFocusPanel,
+      message(editorMessage(Editor.Message.ChoseScope({ scope: 'all' }))),
+      Command.expectExact(
+        EditOccurrence({
+          id: imported.eventId,
+          key: imported.key,
+          scope: 'all',
+          patch: {
+            typeId: null,
+            title: 'Sync',
+            when: null,
+            completable: null,
+            location: null,
+            description: null,
+          },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        EditOccurrence,
+        Editor.Message.FailedSaveEvent({ request: 1, reason: 'Busy.' }),
+      ),
+    )
+  })
+
+  test('a change to the end alone sends the end alone, never for one occurrence', () => {
+    story(
+      update,
+      given(seriesShown),
+      ...openStandup,
+      message(
+        editorMessage(
+          Editor.Message.UpdatedRepeatUntil({ value: '2027-04-01' }),
+        ),
+      ),
+      Command.resolve(
+        WaitForPreviewPause,
+        Editor.Message.CompletedWaitForPreviewPause({ request: 2 }),
+      ),
+      Command.resolve(
+        PreviewRepeat,
+        Editor.Message.SucceededPreviewRepeat({ request: 2, starts: [] }),
+      ),
+      message(editorMessage(Editor.Message.SubmittedEvent())),
+      Command.expectExact(
+        FocusPanelControl({ elementId: 'event-scope-following' }),
+      ),
+      resolveFocusPanel,
+      message(editorMessage(Editor.Message.ChoseScope({ scope: 'all' }))),
+      Command.expectExact(
+        EditOccurrence({
+          id: standup.eventId,
+          key: standup.key,
+          scope: 'all',
+          patch: {
+            typeId: null,
+            title: null,
+            when: null,
+            completable: null,
+            location: null,
+            description: null,
+            end: { kind: 'until', date: '2027-04-01' },
           },
           request: 1,
         }),

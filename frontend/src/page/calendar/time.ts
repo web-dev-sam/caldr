@@ -108,6 +108,24 @@ export const weekdayName = (date: string): string =>
 
 export const dayOfMonth = (date: string): number => Number(date.slice(8, 10))
 
+/** Whether `text` is a real civil date written `YYYY-MM-DD`. */
+export const isCivilDate = (text: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(text) &&
+  !Number.isNaN(asUtcNoon(text).getTime()) &&
+  asUtcNoon(text).toISOString().slice(0, 10) === text
+
+/** The weekday of a date, counted from Monday (0) to Sunday (6). */
+export const weekdayIndex = (date: string): number =>
+  (asUtcNoon(date).getUTCDay() + 6) % 7
+
+/** How many days the month of `date` has. */
+export const daysInMonth = (date: string): number =>
+  dayOfMonth(addDays(addMonths(date, 1), -1))
+
+/** `Thu 26 Nov`. */
+export const shortDate = (date: string): string =>
+  shortDayFormat.format(asUtcNoon(date))
+
 /** `Thursday 26 November 2026`. */
 export const longDate = (date: string): string =>
   longDayFormat.format(asUtcNoon(date))
@@ -126,7 +144,7 @@ export const gridTitle = (grid: TimeGrid): Title => {
   const titles: Record<GridView, () => Title> = {
     day: () => ({
       full: longDate(first),
-      compact: shortDayFormat.format(asUtcNoon(first)),
+      compact: shortDate(first),
     }),
     week: () => ({
       full: rangeFormat.formatRange(asUtcNoon(first), asUtcNoon(last)),

@@ -558,13 +558,14 @@ pub fn edit_series(event: &Event, change: EventChange) -> Result<SeriesEdit, Eve
 /// How many dates the repeat editor's preview shows.
 pub const PREVIEW_COUNT: usize = 5;
 
-/// The first [`PREVIEW_COUNT`] starts of a series beginning at `first`, for the repeat editor; a
-/// repeat after completion has its one pending start, after `last_completion`. Refuses a repeat
-/// that does not go with its end, as saving it would.
+/// The first [`PREVIEW_COUNT`] starts from `from` on of a series beginning at `first`, for the
+/// repeat editor; a repeat after completion has its one pending start, after `last_completion`.
+/// Refuses a repeat that does not go with its end, as saving it would.
 pub fn preview_starts(
     repeat: &Repeat,
     end: End,
     first: DateTime,
+    from: DateTime,
     last_completion: Option<Date>,
 ) -> Result<Vec<DateTime>, EventError> {
     let (repeat, end, _) = check_series(repeat.clone(), end, false)?;
@@ -572,7 +573,7 @@ pub fn preview_starts(
         &repeat,
         end,
         first,
-        first,
+        from.max(first),
         PREVIEW_COUNT,
         last_completion,
     ))

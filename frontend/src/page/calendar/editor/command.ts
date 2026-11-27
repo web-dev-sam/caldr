@@ -1,14 +1,17 @@
-import { Effect, Schema } from 'effect'
+import { Duration, Effect, Schema } from 'effect'
 import { Command } from 'foldkit'
 import * as Dom from 'foldkit/dom'
 
 import {
+  EndInput,
   EventInput,
   EventPatch,
   Occurrence,
+  Repeat,
   Scope,
   addEvent,
   editOccurrence,
+  previewRepeat,
   updateEvent,
 } from '../../../backend'
 import { deleteFor } from '../series'
@@ -110,6 +113,47 @@ export const DeleteEvent = Command.define('DeleteEvent', {
       Effect.map(deleted => Message.SucceededDeleteEvent({ request, deleted })),
       Effect.catch(reason =>
         Effect.succeed(Message.FailedSaveEvent({ request, reason })),
+      ),
+    ),
+})
+
+/** How long the repeat fields rest before the preview asks Rust for its dates. */
+const previewPause = Duration.millis(150)
+
+/** Waits for the repeat fields to rest; the update asks for the preview only if `request` is still
+ *  the latest change. */
+export const WaitForPreviewPause = Command.define('WaitForPreviewPause', {
+  args: { request: Schema.Number },
+  messages: [Message.CompletedWaitForPreviewPause],
+  execute: ({ request }) =>
+    Effect.sleep(previewPause).pipe(
+      Effect.as(Message.CompletedWaitForPreviewPause({ request })),
+    ),
+})
+
+/** The next dates, from `from` (a saved series' occurrence) or else the first on, of a series that
+ *  starts on `firstDate` at `firstTime` as typed, or Rust's refusal of them, the repeat or its end. */
+export const PreviewRepeat = Command.define('PreviewRepeat', {
+  args: {
+    repeat: Repeat,
+    end: EndInput,
+    firstDate: Schema.String,
+    firstTime: Schema.String,
+    from: Schema.NullOr(Schema.String),
+    request: Schema.Number,
+  },
+  messages: [Message.SucceededPreviewRepeat, Message.FailedPreviewRepeat],
+  execute: ({ repeat, end, firstDate, firstTime, from, request }) =>
+    previewRepeat(
+      repeat,
+      end,
+      { date: firstDate, time: firstTime },
+      from,
+      null,
+    ).pipe(
+      Effect.map(starts => Message.SucceededPreviewRepeat({ request, starts })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedPreviewRepeat({ request, reason })),
       ),
     ),
 })

@@ -159,6 +159,9 @@ pub struct Occurrence {
     /// The event's repeat and when it ends, for the editor.
     pub repeat: Repeat,
     pub repeat_end: End,
+    /// Where the series starts, on its own zone's clock (midnight for all-day): the editor's preview
+    /// counts from it.
+    pub series_start: DateTime,
     /// It can be checked off.
     pub completable: bool,
     pub completed: bool,
@@ -197,6 +200,10 @@ impl Occurrence {
             series: event.repeat != Repeat::None,
             repeat: event.repeat.clone(),
             repeat_end: event.end,
+            series_start: match &event.when {
+                When::Timed { start, .. } => *start,
+                When::AllDay { start, .. } => start.to_datetime(Time::midnight()),
+            },
             completable: event.completable,
             completed: slot.completed,
             missed: slot.missed,

@@ -414,7 +414,7 @@ fn made(n: u8, name: &str, when: serde_json::Value, repeat: Repeat, end: End) ->
     fields["when"] = when;
     let mut input: EventInput = serde_json::from_value(fields).unwrap();
     input.repeat = Some(repeat);
-    input.end = Some(end);
+    input.end = Some(end.into());
     input.check(&Db).unwrap().into_event(id(n))
 }
 

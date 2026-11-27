@@ -379,7 +379,10 @@ const chipView = (
           h.span(
             [h.Class('hidden truncate sm:block')],
             [
-              h.span([h.Class('tabular-nums text-foreground/70')], [start]),
+              h.span(
+                [h.Class('tracking-wide tabular-nums text-foreground/70')],
+                [start],
+              ),
               ' ',
               h.span([h.Class(looks.title)], [occurrence.title]),
             ],

@@ -10,8 +10,8 @@ mod repeat;
 mod series;
 
 pub use event::{
-    Days, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS, Minutes,
-    NewEvent, TimeZoneName, Timing, Title, When, WhenInput, Zones,
+    Days, EndInput, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS,
+    Minutes, NewEvent, TimeZoneName, Timing, Title, When, WhenInput, Zones, parse_start,
 };
 pub use event_type::{
     Color, DefaultReminderInput, NameError, Type, TypeId, TypeName, sort_for_display,

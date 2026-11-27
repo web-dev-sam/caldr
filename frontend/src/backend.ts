@@ -8,6 +8,7 @@ import {
   ClockSchema,
   ColorSchema,
   DefaultReminderInputSchema,
+  EndInputSchema,
   EndSchema,
   EventInputSchema,
   EventPatchSchema,
@@ -69,6 +70,9 @@ export type Rule = typeof Rule.Type
 /** When a rule or cycle stops: never, after a date (inclusive), or after a number of times. */
 export const End = EndSchema
 export type End = typeof End.Type
+/** An end as sent: the last date as typed, which Rust reads and refuses as it does a start's. */
+export const EndInput = EndInputSchema
+export type EndInput = typeof EndInput.Type
 
 /** Which occurrences of a series a change or a delete is for. */
 export const Scope = ScopeSchema
@@ -322,20 +326,24 @@ export const deleteOccurrence = (id: string, key: string, scope: Scope) =>
 export const restoreOccurrence = (id: string, key: string) =>
   call(Schema.Null, () => commands.restoreOccurrence(id, key))
 
-/** The repeat editor's preview: the first five starts (`YYYY-MM-DDTHH:MM:SS`) of a series beginning
- *  at `firstStart`, or Rust's refusal of the repeat as a sentence. `lastCompletion`
- *  (`YYYY-MM-DD`) places the one pending start of a repeat after checking off. */
+/** The repeat editor's preview: the next five starts (`YYYY-MM-DDTHH:MM:SS`), from `from` (a series'
+ *  occurrence) or else the first on, of a series beginning on `firstDate` at `firstTime` as typed, or
+ *  Rust's refusal as a sentence. `lastCompletion` (`YYYY-MM-DD`) places the one pending start of a
+ *  repeat after checking off. */
 export const previewRepeat = (
   repeat: Repeat,
-  end: End,
-  firstStart: string,
+  end: EndInput,
+  first: Readonly<{ date: string; time: string }>,
+  from: string | null,
   lastCompletion: string | null,
 ) =>
   call(Schema.Array(Schema.String), () =>
     commands.previewRepeat(
       sendableRepeat(repeat),
       end,
-      firstStart,
+      first.date,
+      first.time,
+      from,
       lastCompletion,
     ),
   )

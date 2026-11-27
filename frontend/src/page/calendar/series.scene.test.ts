@@ -31,7 +31,12 @@ import {
   gridScrollerId,
 } from './command'
 import * as Editor from './editor'
-import { DeleteEvent, FocusPanelControl, FocusTitle } from './editor/command'
+import {
+  DeleteEvent,
+  FocusPanelControl,
+  FocusTitle,
+  PreviewRepeat,
+} from './editor/command'
 import {
   dentist,
   emptyGrid,
@@ -49,7 +54,10 @@ import { update } from './update'
 import { view as pageView } from './view'
 import { checkStateLooks } from './view/checkOff'
 
-const view = withViewInputs(pageView, { settingsHref: '/settings' })()
+const view = withViewInputs(pageView, {
+  settingsHref: '/settings',
+  transferHref: '/import',
+})()
 
 const refetchCommands = refetchedWeek.map(([command]) => command)
 
@@ -361,6 +369,17 @@ describe('deleting with Backspace and undoing it', () => {
       given(wateringShown),
       click(wateringButton),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(
+        PreviewRepeat,
+        Editor.Message.SucceededPreviewRepeat({
+          request: 1,
+          starts: ['2026-11-27T18:00:00'],
+        }),
+      ),
+      expect(role('radio', { name: 'After completed' })).toBeChecked(),
+      expect(label('Days after checking off')).toHaveValue('3'),
+      expect(text('Fri 27 Nov, 18:00')).toExist(),
+      expect(text('Then 3 days after each check-off.')).toExist(),
       expect(role('checkbox', { name: 'Can be checked off' })).toBeChecked(),
       expect(role('checkbox', { name: 'Can be checked off' })).toBeDisabled(),
       click(role('button', { name: 'Delete' })),
@@ -472,6 +491,15 @@ describe('the panel', () => {
       given(seriesShown),
       click(standupButton),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(
+        PreviewRepeat,
+        Editor.Message.SucceededPreviewRepeat({
+          request: 1,
+          starts: ['2026-11-26T11:00:00', '2026-11-27T11:00:00'],
+        }),
+      ),
+      expect(role('radio', { name: 'Every' })).toBeChecked(),
+      expect(label('Last date')).toHaveValue('2027-03-01'),
       expect(
         role('checkbox', { name: 'Can be checked off' }),
       ).not.toBeChecked(),

@@ -50,7 +50,10 @@ import { GridData } from './model'
 import { update } from './update'
 import { view as pageView } from './view'
 
-const view = withViewInputs(pageView, { settingsHref: '/settings' })()
+const view = withViewInputs(pageView, {
+  settingsHref: '/settings',
+  transferHref: '/import',
+})()
 
 const shown = weekShown
 

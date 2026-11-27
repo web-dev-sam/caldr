@@ -111,6 +111,7 @@ export const dentist: Occurrence = {
   location: { label: 'Main street 1' },
   description: 'Bring the card',
   start: '2026-11-26T09:00:00',
+  seriesStart: '2026-11-26T09:00:00',
   end: '2026-11-26T09:30:00',
   ...unrepeated,
 }
@@ -124,6 +125,7 @@ export const holiday: Occurrence = {
   location: null,
   description: '',
   start: '2026-11-27T00:00:00',
+  seriesStart: '2026-11-27T00:00:00',
   end: '2026-11-29T00:00:00',
   ...unrepeated,
 }
@@ -189,6 +191,7 @@ const meeting = (n: number): Occurrence => {
     location: null,
     description: '',
     start,
+    seriesStart: start,
     end: start.replace(':00:00', ':30:00'),
     ...unrepeated,
   }
@@ -295,6 +298,7 @@ const dailyAt = (
   location: null,
   description: '',
   start,
+  seriesStart: `2026-11-01T${start.slice(11)}`,
   end: addMinutes(start, minutes),
   series: true,
   repeat: daily,

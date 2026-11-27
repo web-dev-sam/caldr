@@ -2,9 +2,9 @@
 //! main thread, which on Android is the UI thread.
 
 use caldr_core::{
-    Color, DefaultReminderInput, End, Event, EventId, EventInput, EventPatch, GridView,
+    Color, DefaultReminderInput, EndInput, Event, EventId, EventInput, EventPatch, GridView,
     OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName,
-    preview_starts,
+    parse_start, preview_starts,
 };
 use caldr_store::TypeChange;
 use jiff::Timestamp;
@@ -247,17 +247,25 @@ async fn restore_occurrence(
     on_worker(move || shared.change(|store| Ok(store.restore_occurrence(id, key)?))).await
 }
 
-/// The repeat editor's preview: the first starts of a series beginning at `first_start`, or Rust's
-/// refusal of the repeat and its end.
+/// The repeat editor's preview: the next starts, from `from` (or the first) on, of a series beginning
+/// on `first_date` at `first_time` as typed, or Rust's refusal of them, the repeat or its end.
 #[tauri::command]
 #[specta::specta]
 async fn preview_repeat(
     repeat: Repeat,
-    end: End,
-    first_start: DateTime,
+    end: EndInput,
+    first_date: String,
+    first_time: String,
+    from: Option<DateTime>,
     last_completion: Option<Date>,
 ) -> Result<Vec<DateTime>, AppError> {
-    on_worker(move || Ok(preview_starts(&repeat, end, first_start, last_completion)?)).await
+    on_worker(move || {
+        let first = parse_start(&first_date, &first_time)?;
+        let end = end.check()?;
+        let from = from.unwrap_or(first);
+        Ok(preview_starts(&repeat, end, first, from, last_completion)?)
+    })
+    .await
 }
 
 /// The location field's suggestions for `query`: past places, and from 3 characters on Photon's results

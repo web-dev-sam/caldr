@@ -211,6 +211,7 @@ describe('backend', () => {
         weekStart: 'monday',
       },
       repeatEnd: { kind: 'until', date: '2027-03-01' },
+      seriesStart: '2026-11-01T08:00:00',
       completable: true,
       completed: false,
       missed: true,
@@ -428,7 +429,13 @@ describe('backend', () => {
     const cycle = { kind: 'cycle' as const, pattern: [true, true, false] }
     await expect(
       Effect.runPromise(
-        previewRepeat(cycle, { kind: 'never' }, '2026-11-26T18:30', null),
+        previewRepeat(
+          cycle,
+          { kind: 'never' },
+          { date: '2026-11-26', time: '18:30' },
+          '2026-11-27T18:30:00',
+          null,
+        ),
       ),
     ).resolves.toEqual(dates)
     expect(sent).toEqual([
@@ -437,7 +444,9 @@ describe('backend', () => {
         {
           repeat: cycle,
           end: { kind: 'never' },
-          firstStart: '2026-11-26T18:30',
+          firstDate: '2026-11-26',
+          firstTime: '18:30',
+          from: '2026-11-27T18:30:00',
           lastCompletion: null,
         },
       ],
@@ -457,7 +466,8 @@ describe('backend', () => {
           previewRepeat(
             { kind: 'cycle', pattern: [true] },
             { kind: 'never' },
-            '2026-11-26T18:30',
+            { date: '2026-11-26', time: '18:30' },
+            null,
             null,
           ),
         ),

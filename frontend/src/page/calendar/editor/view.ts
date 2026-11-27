@@ -28,6 +28,7 @@ import {
   Saving,
   Target,
 } from './model'
+import { repeatView } from './repeatView'
 
 // VIEW
 
@@ -106,6 +107,7 @@ const panelView = (
           ),
           typesView(fields, inputs.types, h),
           timingView(fields, inputs.homeZone, h),
+          repeatView(fields, open.preview, h),
           completableView(open, h),
           input(
             {
@@ -205,11 +207,9 @@ const actionsView = (open: Open, h: HtmlBuilder<Message>): Html => {
 }
 
 /** The "Can be checked off" toggle. A series repeating after each check-off is always checked off,
- *  so for one of those it shows checked and cannot be changed. */
+ *  so with that repeat chosen it shows checked and cannot be changed. */
 const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
-  const isAfterCompleted =
-    Target.guards.Existing(open.target) &&
-    open.target.occurrence.repeat.kind === 'afterCompleted'
+  const isAfterCompleted = open.fields.repeat.mode === 'afterCompleted'
   return h.div(
     [h.Class('flex flex-col gap-1')],
     [

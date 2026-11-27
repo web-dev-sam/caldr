@@ -13,6 +13,7 @@ import {
   UpdateEvent,
 } from './editor/command'
 import { Panel, Saving, Target } from './editor/model'
+import { noRepeat } from './editor/repeat'
 import { dentist, home, refetchedWeek, week, weekShown, work } from './fixture'
 import { Message } from './message'
 import { GridData, type Model } from './model'
@@ -53,12 +54,17 @@ const lunchDraft = {
     location: '',
     completable: false,
     description: '',
+    repeat: noRepeat,
+    maybeSeriesStart: Option.none(),
   },
+  preview: AsyncData.Idle(),
   opener: newEventButtonId,
 }
 
 const withEditor = (panel: Panel, lastSaveRequest: number): Model =>
-  modifyFields(shown, { editor: () => ({ panel, lastSaveRequest }) })
+  modifyFields(shown, {
+    editor: () => ({ panel, lastSaveRequest, lastPreviewRequest: 0 }),
+  })
 
 describe('creating an event', () => {
   test('a click on an empty slot opens a draft there, of the first type, with the title focused', () => {
