@@ -94,6 +94,34 @@ export const commands = {
 	 *  the name of the file written, or `None` when the dialog was cancelled.
 	 */
 	exportTo: (target: TypeId | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_to", { target }, options),
+	/**
+	 *  The paired devices, whether each is connected and when it last synced, this device's name, and
+	 *  whether it is pairing.
+	 */
+	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("sync_status", undefined, options),
+	/**
+	 *  Opens a pairing window for five minutes, closing one already open: the code to type on another
+	 *  computer and the QR code for a phone. The first device to pair closes it.
+	 */
+	startPairing: (options?: InvokeOptions) => __TAURI_INVOKE<PairingOffer>("start_pairing", undefined, options),
+	stopPairing: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("stop_pairing", undefined, options),
+	/**
+	 *  Pairs with the device on this network showing `code` (eight digits, spaces and dashes ignored)
+	 *  and takes its calendar, this device's own types and events copied in; the frontend then hears
+	 *  `calendar-changed`.
+	 */
+	joinByCode: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("join_by_code", { code }, options),
+	/**  As `join_by_code`, with what a phone scanned from the other device's QR code. */
+	joinByInvitation: (uri: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("join_by_invitation", { uri }, options),
+	/**  Unpairs the device with this `id` (from the status); a session with it ends. */
+	unpair: (device: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("unpair", { device }, options),
+	/**  Names this device for its paired devices. */
+	renameDevice: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("rename_device", { name }, options),
+	/**
+	 *  Asks for permission to reach devices on the local network if nobody decided yet (Android 17 and
+	 *  later; call it before pairing) and answers whether caldr may. The desktop needs no permission.
+	 */
+	ensureLocalNetworkPermission: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ensure_local_network_permission", undefined, options),
 };
 
 /* Types */
@@ -153,7 +181,9 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  The file is a calendar file caldr cannot read; `reason` says where and why, as a phrase. */
 { kind: "unreadableCalendarFile"; reason: string } | 
 /**  The exported file could not be written where the save dialog said. */
-{ kind: "couldNotWriteFile" };
+{ kind: "couldNotWriteFile" } | 
+/**  Sync, pairing or a change to the paired devices was refused or failed. */
+{ kind: "sync"; reason: SyncFailure };
 
 /**
  *  A weekday a rule picks (RFC 5545 `BYDAY`), optionally the nth one: `2` is the second, `-1` the
@@ -220,6 +250,31 @@ export type Days = number;
 export type DefaultReminderInput = 
 /**  Its events have no reminder unless they set one. */
 { kind: "none" } | { kind: "at"; minutesBefore: number };
+
+/**  One paired device. */
+export type DeviceStatus = DeviceStatus_Serialize | DeviceStatus_Deserialize;
+
+/**  One paired device. */
+export type DeviceStatus_Deserialize = {
+	/**  Its public key in hex: what `unpair` takes. */
+	id: string,
+	name: string,
+	/**  Whether a session with it runs now. */
+	connected: boolean,
+	/**  When both last held the same document; `null` before the first time. */
+	lastSyncedAt?: string | null,
+};
+
+/**  One paired device. */
+export type DeviceStatus_Serialize = {
+	/**  Its public key in hex: what `unpair` takes. */
+	id: string,
+	name: string,
+	/**  Whether a session with it runs now. */
+	connected: boolean,
+	/**  When both last held the same document; `null` before the first time. */
+	lastSyncedAt: string | null,
+};
 
 /**  One day's part of the draft, laid out as a [`TimedBlock`] is. */
 export type DraftBlock = {
@@ -560,6 +615,18 @@ export type Occurrence_Serialize = {
 	end: string,
 };
 
+/**  What a pairing window shows: the code to type, and the QR code for a phone to scan. */
+export type PairingOffer = {
+	/**  Eight digits as `1234 5678`. */
+	code: string,
+	/**  `caldr://pair?…`, what the QR code holds. */
+	uri: string,
+	/**  The QR code as an SVG document, dark modules on white. */
+	qr: string,
+	/**  When the window closes unless a device paired before. */
+	closesAt: string,
+};
+
 /**  A place: the text it was typed or picked as, and where it is when location search found it. */
 export type Place = Place_Serialize | Place_Deserialize;
 
@@ -756,6 +823,73 @@ export type Settings = {
 	maps: MapsChoice,
 	systemMaps: Maps,
 	desktop: boolean,
+};
+
+/**  Why sync, pairing or a change to the paired devices did not happen, for the person to act on. */
+export type SyncFailure = 
+/**  `device.json` does not read, so which devices are paired is not known; `message` says why. */
+{ kind: "off"; message: string } | 
+/**  Sync could not open its network port; the log says why. */
+{ kind: "notListening" } | 
+/**  A typed code is not eight digits. */
+{ kind: "badCode" } | 
+/**  A scanned code is not a caldr pairing link. */
+{ kind: "badInvitation" } | 
+/**  No device on the network shows the code typed. */
+{ kind: "notFound" } | 
+/**
+ *  More than one device on the network shows the first two digits of the code typed, so it
+ *  goes to none of them: each would test a guess of the code.
+ */
+{ kind: "severalShowing" } | 
+/**  None of the addresses of the device to pair with answered. */
+{ kind: "unreachable" } | 
+/**  The other device refused the code: wrong, or its attempts were used up. */
+{ kind: "codeRefused" } | 
+/**  The other device no longer shows that code or QR code. */
+{ kind: "pairingClosed" } | 
+/**  The device answering a QR code is not the one that showed it. */
+{ kind: "wrongDevice" } | 
+/**  The two devices hold different calendars. */
+{ kind: "differentCalendar" } | 
+/**  This device syncs with others, so it cannot join another group. */
+{ kind: "alreadyPaired" } | 
+/**  The other device is answering too many connections at once. */
+{ kind: "busy" } | { kind: "timedOut" } | 
+/**  The other device speaks another version of caldr's sync. */
+{ kind: "incompatible" } | 
+/**  The other device does not know this one. */
+{ kind: "notPaired" } | 
+/**  No paired device has that id. */
+{ kind: "noSuchDevice" } | { kind: "nameEmpty" } | { kind: "nameTooLong"; max: number } | 
+/**  The connection failed or broke off; the log says how. */
+{ kind: "connectionFailed" };
+
+/**  Sync as the pages show it. */
+export type SyncStatus = SyncStatus_Serialize | SyncStatus_Deserialize;
+
+/**  Sync as the pages show it. */
+export type SyncStatus_Deserialize = {
+	/**  What paired devices list this one as. */
+	name: string,
+	/**  The paired devices, in the order they were paired. */
+	devices: DeviceStatus_Deserialize[],
+	/**  Whether this device shows a pairing code now. */
+	pairing: boolean,
+	/**  Whether this device can scan a QR code: phones have a camera, the desktop never offers one. */
+	canScan: boolean,
+};
+
+/**  Sync as the pages show it. */
+export type SyncStatus_Serialize = {
+	/**  What paired devices list this one as. */
+	name: string,
+	/**  The paired devices, in the order they were paired. */
+	devices: DeviceStatus_Serialize[],
+	/**  Whether this device shows a pairing code now. */
+	pairing: boolean,
+	/**  Whether this device can scan a QR code: phones have a camera, the desktop never offers one. */
+	canScan: boolean,
 };
 
 /**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */

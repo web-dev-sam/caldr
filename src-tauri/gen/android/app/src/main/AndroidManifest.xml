@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Sync on the LAN: mDNS discovery hears multicast only under a MulticastLock (SyncPlugin.kt);
+         Android 17 asks the person before an app reaches the local network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Reminders fire on time with the screen off: exact alarms. Android 13+ grants USE_EXACT_ALARM to a
          calendar; 12 and 12L need SCHEDULE_EXACT_ALARM. POST_NOTIFICATIONS comes from the notification

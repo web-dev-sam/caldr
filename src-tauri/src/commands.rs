@@ -49,7 +49,15 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::reminders::ensure_notification_permission,
         crate::transfer::choose_import_file,
         crate::transfer::import_file,
-        crate::transfer::export_to
+        crate::transfer::export_to,
+        crate::sync::sync_status,
+        crate::sync::start_pairing,
+        crate::sync::stop_pairing,
+        crate::sync::join_by_code,
+        crate::sync::join_by_invitation,
+        crate::sync::unpair,
+        crate::sync::rename_device,
+        crate::sync::ensure_local_network_permission
     ])
 }
 

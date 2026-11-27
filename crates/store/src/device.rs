@@ -75,6 +75,9 @@ struct DeviceFile {
     /// This device's sync key pair, made the first time sync needs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keys: Option<StoredKeys>,
+    /// What paired devices list this one as, once the person named it; the system's name otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     /// The devices this one syncs with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     paired: Vec<StoredPeer>,
@@ -96,6 +99,7 @@ impl Default for DeviceFile {
             maps: None,
             shown_up_to: None,
             keys: None,
+            name: None,
             paired: Vec::new(),
             rest: Map::new(),
         }

@@ -24,6 +24,11 @@ impl DeviceState {
     pub(crate) fn lock(&self) -> MutexGuard<'_, Device> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// The lock itself, for sync's engine, which keeps the paired devices in the same file.
+    pub(crate) fn shared(&self) -> Arc<Mutex<Device>> {
+        Arc::clone(&self.0)
+    }
 }
 
 /// What the settings page shows. `desktop` is false on a phone, which has no tray and no login.

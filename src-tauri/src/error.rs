@@ -1,5 +1,6 @@
 use caldr_core::{EventError, NameError, ReminderError};
 use caldr_store::{DeviceError, StoreError};
+use caldr_sync::SyncError;
 use serde::Serialize;
 use specta::Type;
 
@@ -47,6 +48,95 @@ pub(crate) enum AppError {
     },
     /// The exported file could not be written where the save dialog said.
     CouldNotWriteFile,
+    /// Sync, pairing or a change to the paired devices was refused or failed.
+    Sync {
+        reason: SyncFailure,
+    },
+}
+
+/// Why sync, pairing or a change to the paired devices did not happen, for the person to act on.
+#[derive(Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum SyncFailure {
+    /// `device.json` does not read, so which devices are paired is not known; `message` says why.
+    Off {
+        message: String,
+    },
+    /// Sync could not open its network port; the log says why.
+    NotListening,
+    /// A typed code is not eight digits.
+    BadCode,
+    /// A scanned code is not a caldr pairing link.
+    BadInvitation,
+    /// No device on the network shows the code typed.
+    NotFound,
+    /// More than one device on the network shows the first two digits of the code typed, so it
+    /// goes to none of them: each would test a guess of the code.
+    SeveralShowing,
+    /// None of the addresses of the device to pair with answered.
+    Unreachable,
+    /// The other device refused the code: wrong, or its attempts were used up.
+    CodeRefused,
+    /// The other device no longer shows that code or QR code.
+    PairingClosed,
+    /// The device answering a QR code is not the one that showed it.
+    WrongDevice,
+    /// The two devices hold different calendars.
+    DifferentCalendar,
+    /// This device syncs with others, so it cannot join another group.
+    AlreadyPaired,
+    /// The other device is answering too many connections at once.
+    Busy,
+    TimedOut,
+    /// The other device speaks another version of caldr's sync.
+    Incompatible,
+    /// The other device does not know this one.
+    NotPaired,
+    /// No paired device has that id.
+    NoSuchDevice,
+    NameEmpty,
+    NameTooLong {
+        max: u32,
+    },
+    /// The connection failed or broke off; the log says how.
+    ConnectionFailed,
+}
+
+impl From<SyncFailure> for AppError {
+    fn from(reason: SyncFailure) -> Self {
+        Self::Sync { reason }
+    }
+}
+
+impl From<SyncError> for AppError {
+    fn from(error: SyncError) -> Self {
+        let reason = match error {
+            SyncError::Store(error) => return Self::from(*error),
+            SyncError::Device(error) => return Self::from(error),
+            SyncError::Worker => return Self::WorkerStopped,
+            SyncError::BadCode => SyncFailure::BadCode,
+            SyncError::BadInvitation(_) => SyncFailure::BadInvitation,
+            SyncError::WrongCode | SyncError::PairingRefused => SyncFailure::CodeRefused,
+            SyncError::PairingClosed => SyncFailure::PairingClosed,
+            SyncError::WrongDevice { .. } => SyncFailure::WrongDevice,
+            SyncError::DifferentCalendar => SyncFailure::DifferentCalendar,
+            SyncError::AlreadyPaired => SyncFailure::AlreadyPaired,
+            SyncError::Busy => SyncFailure::Busy,
+            SyncError::TimedOut => SyncFailure::TimedOut,
+            SyncError::Incompatible(_) => SyncFailure::Incompatible,
+            SyncError::UnknownDevice(_) => SyncFailure::NotPaired,
+            error @ (SyncError::Io(_)
+            | SyncError::Closed
+            | SyncError::Noise(_)
+            | SyncError::Protocol(_)
+            | SyncError::TooLarge
+            | SyncError::Random(_)) => {
+                eprintln!("caldr sync: {error}");
+                SyncFailure::ConnectionFailed
+            }
+        };
+        Self::Sync { reason }
+    }
 }
 
 impl From<NameError> for AppError {

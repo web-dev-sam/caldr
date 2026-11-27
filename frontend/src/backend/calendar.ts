@@ -1,10 +1,11 @@
-import { Effect, Match, Option, Queue, Schema, Stream } from 'effect'
+/** The calendar itself: types, events and their occurrences, places, this device's settings, and
+ *  importing and exporting. */
+import { Effect, Match, Schema, Stream } from 'effect'
 
-import { emit, listen } from '@tauri-apps/api/event'
+import { emit } from '@tauri-apps/api/event'
 
-import { commands } from './generated/bindings'
+import { commands } from '../generated/bindings'
 import {
-  AppErrorSchema,
   ClockSchema,
   ColorSchema,
   DefaultReminderInputSchema,
@@ -22,7 +23,6 @@ import {
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
-  ReminderErrorSchema,
   ReminderSchema,
   ReminderSettingInputSchema,
   ReminderSettingSchema,
@@ -34,7 +34,8 @@ import {
   TypeSchema,
   WhenInputSchema,
   WhenSchema,
-} from './generated/schemas'
+} from '../generated/schemas'
+import { call, heard } from './call'
 
 export const Type = TypeSchema
 export type Type = typeof Type.Type
@@ -147,118 +148,6 @@ export type LeadUnit = typeof LeadUnit.Type
 /** A type's default reminder as sent: `none`, or `at` some minutes before. */
 export const DefaultReminderInput = DefaultReminderInputSchema
 export type DefaultReminderInput = typeof DefaultReminderInput.Type
-
-/** One sentence for a refused reminder, whether on a type or an event. */
-const describeReminderError = (reason: typeof ReminderErrorSchema.Type) =>
-  Match.value(reason).pipe(
-    Match.discriminatorsExhaustive('kind')({
-      tooEarly: ({ days }) =>
-        `A reminder comes at most ${days} days before the event.`,
-      notWhole: () =>
-        'Type how long before the reminder comes as a whole number.',
-    }),
-  )
-
-const describeFailure = (rejection: unknown): string =>
-  Option.match(Schema.decodeUnknownOption(AppErrorSchema)(rejection), {
-    onNone: () => `caldr could not be reached: ${String(rejection)}`,
-    onSome: error =>
-      Match.value(error).pipe(
-        Match.discriminatorsExhaustive('kind')({
-          invalidName: ({ reason }) =>
-            Match.value(reason).pipe(
-              Match.discriminatorsExhaustive('kind')({
-                empty: () => 'Give the type a name.',
-                tooLong: ({ max }) =>
-                  `A type name has at most ${max} characters.`,
-              }),
-            ),
-          invalidReminder: ({ reason }) => describeReminderError(reason),
-          noSuchType: () => 'That type no longer exists.',
-          invalidEvent: ({ reason }) =>
-            Match.value(reason).pipe(
-              Match.discriminatorsExhaustive('kind')({
-                emptyTitle: () => 'Give the event a title.',
-                noType: () => 'Add a type first: every event belongs to one.',
-                titleTooLong: ({ max }) =>
-                  `A title has at most ${max} characters.`,
-                noDuration: () => 'An event lasts at least a minute.',
-                noDays: () => 'An all-day event lasts at least one day.',
-                tooLong: ({ days }) => `An event lasts at most ${days} days.`,
-                unknownZone: ({ zone }) =>
-                  `This device doesn't know the time zone ${zone}.`,
-                outOfRange: () => "That date is outside caldr's calendar.",
-                badDate: () => 'Write the date as YYYY-MM-DD.',
-                badTime: () => 'Write the time as HH:MM, 00:00 to 23:59.',
-                invalidRepeat: ({ reason }) =>
-                  Match.value(reason).pipe(
-                    Match.discriminatorsExhaustive('kind')({
-                      noInterval: () =>
-                        'Repeat every 1 or more days, weeks, months or years.',
-                      noCount: () => 'End after at least 1 time.',
-                      cycleLength: ({ min, max }) =>
-                        `A pattern is ${min} to ${max} days long.`,
-                      cycleAllOff: () => 'A pattern needs at least one day on.',
-                      noDays: () =>
-                        'Repeat at least 1 day after it was checked off.',
-                      endAfterCompleted: () =>
-                        "A repeat after checking off doesn't end.",
-                      ordinalNotAllowed: () =>
-                        'Only a monthly or yearly repeat can pick the first, second or last weekday.',
-                      ordinalOutOfRange: ({ max }) =>
-                        `A weekday counts from 1 to ${max}, or back from the end.`,
-                      monthDayWithWeekly: () =>
-                        "A weekly repeat can't pick days of the month.",
-                      monthDayOutOfRange: () =>
-                        'A day of the month is 1 to 31, or counts back from the end.',
-                      monthOutOfRange: () => 'A month is 1 to 12.',
-                      setPosOutOfRange: () =>
-                        'A position is 1 to 366, or counts back from the end.',
-                    }),
-                  ),
-                invalidReminder: ({ reason }) => describeReminderError(reason),
-                noSuchOccurrence: () =>
-                  'That occurrence is no longer part of the series.',
-                notCompletable: () =>
-                  "This event can't be checked off: make it completable first.",
-                repeatForOne: () =>
-                  'A change to the repeat, its end or checking off applies to this and following, or to all.',
-                moveNeedsNewDays: () =>
-                  'Moving the whole series to another day needs new repeat days.',
-              }),
-            ),
-          noSuchEvent: () => 'That event no longer exists.',
-          storage: ({ message }) => `Saving failed: ${message}`,
-          workerStopped: () => 'caldr stopped working on that; try again.',
-          couldNotOpenMaps: () => "Couldn't open the map.",
-          notALink: () => 'caldr opens only web and email links.',
-          couldNotOpenLink: () => "Couldn't open the link.",
-          couldNotChangeStartAtLogin: () => "Couldn't change start at login.",
-          couldNotSaveSetting: ({ message }) =>
-            `Couldn't save the setting: ${message}`,
-          couldNotReadFile: () => "Couldn't read that file.",
-          notACalendarFile: () =>
-            "Couldn't read that file: it is not a calendar file.",
-          unreadableCalendarFile: ({ reason }) =>
-            `Couldn't read that file: ${reason}.`,
-          couldNotWriteFile: () => "Couldn't save the file.",
-        }),
-      ),
-  })
-
-const call = <A>(
-  schema: Schema.Codec<A, unknown>,
-  run: () => Promise<unknown>,
-): Effect.Effect<A, string> =>
-  Effect.tryPromise({ try: run, catch: describeFailure }).pipe(
-    Effect.flatMap(answer =>
-      Schema.decodeUnknownEffect(schema)(answer).pipe(
-        Effect.mapError(
-          issue => `caldr answered in an unexpected shape: ${issue.message}`,
-        ),
-      ),
-    ),
-  )
 
 /** A repeat as the generated commands take it: their arrays are mutable, the schemas' readonly. */
 const sendableRepeat = (repeat: Repeat) =>
@@ -437,16 +326,7 @@ export const exportTo = (typeId: string | null) =>
   call(Schema.NullOr(Schema.String), () => commands.exportTo(typeId))
 
 /** Desktop: the path of each `.ics` or `.zip` file dropped on the window, as Rust passes it on. */
-export const droppedImportFiles: Stream.Stream<string> =
-  Stream.callback<string>(queue =>
-    Effect.acquireRelease(
-      Effect.tryPromise(() =>
-        listen<unknown>('import-dropped', ({ payload }) => {
-          if (typeof payload === 'string') {
-            Queue.offerUnsafe(queue, payload)
-          }
-        }),
-      ).pipe(Effect.orElseSucceed(() => () => {})),
-      unlisten => Effect.sync(unlisten),
-    ).pipe(Effect.flatMap(() => Effect.never)),
-  )
+export const droppedImportFiles: Stream.Stream<string> = heard(
+  'import-dropped',
+  Schema.decodeUnknownOption(Schema.String),
+)

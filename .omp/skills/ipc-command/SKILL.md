@@ -1,6 +1,6 @@
 ---
 name: ipc-command
-description: Adding or changing a caldr feature that crosses Rust and the frontend - a new Tauri command, a new field on a type the UI shows, a new failure the UI must explain. The order of the layers, the files, the checks. Read before touching src-tauri/src/commands.rs, crates/store or frontend/src/backend.ts.
+description: Adding or changing a caldr feature that crosses Rust and the frontend - a new Tauri command, a new field on a type the UI shows, a new failure the UI must explain. The order of the layers, the files, the checks. Read before touching src-tauri/src/commands.rs, crates/store or frontend/src/backend/.
 ---
 
 # Adding an IPC command
@@ -42,20 +42,21 @@ Work from the inside out. Each layer only knows the one below it.
 - A new kind of failure is a new `AppError` variant in `src-tauri/src/error.rs` with a `From` impl.
 - Run `just bindings`. Never edit `frontend/src/generated/*` by hand.
 
-## 4. Boundary: `frontend/src/backend.ts`
+## 4. Boundary: `frontend/src/backend/`
 
-- One export per command: `call(GeneratedSchema, () => commands.x(...))`, and a re-export of each schema
-  pages need (`export const Type = TypeSchema`). Nothing else imports `./generated` (lint).
-- Every new `AppError` kind or core refusal gets its sentence in `describeFailure`; the exhaustive
-  `Match` refuses to compile until it does.
-- Add a `backend.test.ts` case with `mockIPC` when a new failure kind or answer shape appears.
+- One export per command, in the module of its concern (`calendar.ts`, `sync.ts`; `index.ts` re-exports
+  them): `call(GeneratedSchema, () => commands.x(...))`, and a re-export of each schema pages need
+  (`export const Type = TypeSchema`). Nothing outside `src/backend/` imports `./generated` (lint).
+- Every new `AppError` kind or core refusal gets its sentence in `describeFailure` (`call.ts`); the
+  exhaustive `Match` refuses to compile until it does.
+- Add a case to the module's `*.test.ts` with `mockIPC` when a new failure kind or answer shape appears.
 
 ## 5. Page: `frontend/src/page/<page>/`
 
 - The feature belongs to one page folder (see `frontend/AGENTS.md`); a new screen is a new page folder
   plus a route. Never put a second page into an existing one.
 - `message.ts`: Messages in pairs named after the Command, `SucceededX` / `FailedX { reason }`.
-- `command.ts`: `Command.define`, its `execute` mapping `backend.ts`'s Effect to those Messages.
+- `command.ts`: `Command.define`, its `execute` mapping the backend's Effect to those Messages.
 - `model.ts`: state as tagged unions (`Adding`), never booleans. Do not re-check Rust's rules; show its
   refusal.
 - `update.ts`: `init` and `update`. Order and other rules owned by Rust: ask Rust again (see

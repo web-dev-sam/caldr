@@ -38,7 +38,7 @@
         "patterns": [
           {
             "group": ["**/generated/*"],
-            "message": "Only src/backend.ts imports the generated IPC files; import from backend."
+            "message": "Only src/backend/ imports the generated IPC files; import from backend."
           },
           {
             "regex": "/page/[^/]+",
@@ -61,7 +61,7 @@
   ],
   "overrides": [
     {
-      "files": ["src/backend.ts"],
+      "files": ["src/backend/**"],
       "rules": {
         "no-restricted-imports": "off"
       }
@@ -75,7 +75,7 @@
             "patterns": [
               {
                 "group": ["**/generated/*"],
-                "message": "Only src/backend.ts imports the generated IPC files; import from backend."
+                "message": "Only src/backend/ imports the generated IPC files; import from backend."
               },
               {
                 "regex": "^\\.\\./\\.\\./(main|model|message|update|view|entry)$",
@@ -99,7 +99,7 @@
             "patterns": [
               {
                 "group": ["**/generated/*"],
-                "message": "Only src/backend.ts imports the generated IPC files; import from backend."
+                "message": "Only src/backend/ imports the generated IPC files; import from backend."
               },
               {
                 "regex": "^\\.\\./\\.\\./\\.\\./(main|model|message|update|view|entry)$",

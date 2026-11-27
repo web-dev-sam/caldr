@@ -34,7 +34,7 @@ import {
   setTypeDefaultReminder,
   uncompleteOccurrence,
   updateEvent,
-} from './backend'
+} from './calendar'
 
 const work = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -46,7 +46,7 @@ afterEach(() => {
   clearMocks()
 })
 
-describe('backend', () => {
+describe('calendar backend', () => {
   test('a listed type decodes into the model shape', async () => {
     mockIPC(command => (command === 'list_types' ? [work] : undefined))
     await expect(Effect.runPromise(listTypes)).resolves.toEqual([work])

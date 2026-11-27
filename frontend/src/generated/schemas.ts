@@ -46,6 +46,9 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 	reason: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 }), Schema.Struct({
 	kind: Schema.Literal("couldNotWriteFile")
+}), Schema.Struct({
+	kind: Schema.Literal("sync"),
+	reason: Schema.suspend(() => SyncFailureSchema)
 })]);
 
 export const ByWeekdaySchema = Schema.Struct({
@@ -76,6 +79,13 @@ export const DefaultReminderInputSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("at"),
 	minutesBefore: Schema.Int
 })]);
+
+export const DeviceStatusSchema = Schema.Struct({
+	id: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	connected: Schema.Boolean,
+	lastSyncedAt: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
+});
 
 export const DraftBlockSchema = Schema.Struct({
 	day: Schema.Int,
@@ -245,6 +255,13 @@ export const OccurrenceSchema = Schema.Struct({
 
 export const OccurrenceKeySchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
 
+export const PairingOfferSchema = Schema.Struct({
+	code: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	uri: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	qr: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	closesAt: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+});
+
 export const PlaceSchema = Schema.Struct({
 	label: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	latLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema)))
@@ -367,6 +384,57 @@ export const SettingsSchema = Schema.Struct({
 	maps: Schema.suspend(() => MapsChoiceSchema),
 	systemMaps: Schema.suspend(() => MapsSchema),
 	desktop: Schema.Boolean
+});
+
+export const SyncFailureSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("off"),
+	message: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+}), Schema.Struct({
+	kind: Schema.Literal("notListening")
+}), Schema.Struct({
+	kind: Schema.Literal("badCode")
+}), Schema.Struct({
+	kind: Schema.Literal("badInvitation")
+}), Schema.Struct({
+	kind: Schema.Literal("notFound")
+}), Schema.Struct({
+	kind: Schema.Literal("severalShowing")
+}), Schema.Struct({
+	kind: Schema.Literal("unreachable")
+}), Schema.Struct({
+	kind: Schema.Literal("codeRefused")
+}), Schema.Struct({
+	kind: Schema.Literal("pairingClosed")
+}), Schema.Struct({
+	kind: Schema.Literal("wrongDevice")
+}), Schema.Struct({
+	kind: Schema.Literal("differentCalendar")
+}), Schema.Struct({
+	kind: Schema.Literal("alreadyPaired")
+}), Schema.Struct({
+	kind: Schema.Literal("busy")
+}), Schema.Struct({
+	kind: Schema.Literal("timedOut")
+}), Schema.Struct({
+	kind: Schema.Literal("incompatible")
+}), Schema.Struct({
+	kind: Schema.Literal("notPaired")
+}), Schema.Struct({
+	kind: Schema.Literal("noSuchDevice")
+}), Schema.Struct({
+	kind: Schema.Literal("nameEmpty")
+}), Schema.Struct({
+	kind: Schema.Literal("nameTooLong"),
+	max: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("connectionFailed")
+})]);
+
+export const SyncStatusSchema = Schema.Struct({
+	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	devices: Schema.Array(Schema.suspend(() => DeviceStatusSchema)),
+	pairing: Schema.Boolean,
+	canScan: Schema.Boolean
 });
 
 export const TimeGridSchema = Schema.Struct({

@@ -10,14 +10,16 @@ mod error;
 mod places;
 mod reminders;
 mod settings;
+mod sync;
 #[cfg(desktop)]
 mod theme;
 mod transfer;
 mod zones;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use caldr_store::{Device, Store};
+use caldr_sync::Engine;
 use tauri::Manager;
 use tokio::sync::Notify;
 
@@ -34,6 +36,8 @@ struct Shared {
     store: Arc<Mutex<Store>>,
     /// Wakes the reminders to recompute; see [`Shared::change`].
     changed: Arc<Notify>,
+    /// Sync, once started: told of every change, so each session pushes it.
+    sync: Arc<OnceLock<Engine>>,
 }
 
 impl Shared {
@@ -41,6 +45,7 @@ impl Shared {
         Self {
             store: Arc::new(Mutex::new(store)),
             changed: Arc::new(Notify::new()),
+            sync: Arc::new(OnceLock::new()),
         }
     }
 
@@ -49,7 +54,13 @@ impl Shared {
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Changes the document, then wakes the reminders so they follow the change.
+    /// The document's lock itself, for sync's engine, which locks it as the commands do.
+    fn store(&self) -> Arc<Mutex<Store>> {
+        Arc::clone(&self.store)
+    }
+
+    /// Changes the document, then wakes the reminders so they follow the change, and pushes it to
+    /// the paired devices.
     fn change<T>(
         &self,
         work: impl FnOnce(&mut Store) -> Result<T, error::AppError>,
@@ -57,8 +68,21 @@ impl Shared {
         let changed = work(&mut self.lock());
         if changed.is_ok() {
             self.changed.notify_one();
+            if let Some(engine) = self.sync.get() {
+                engine.local_change();
+            }
         }
         changed
+    }
+
+    /// Sync merged a paired device's changes into the document: the reminders follow them.
+    fn merged(&self) {
+        self.changed.notify_one();
+    }
+
+    /// From now on, every change is pushed through `engine`.
+    fn attach_sync(&self, engine: Engine) {
+        let _ = self.sync.set(engine);
     }
 
     /// What [`Shared::change`] notifies; a notice sent while nobody waits is kept for the next wait.
@@ -90,6 +114,13 @@ pub fn run() {
     // After the notification plugin: a second handle on its Kotlin class, for scheduling alarms.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(reminders::plugin());
+    // Sync's Kotlin side: the multicast lock discovery needs, the phone's name, the local network
+    // permission.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(sync::plugin());
+    // A phone scans the other device's pairing QR code; the pairing page calls its JS API.
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     // macOS registers a Launch Agent, the plugin's default.
     #[cfg(desktop)]
     let builder = builder
@@ -127,6 +158,8 @@ pub fn run() {
             }
             let shared = Shared::new(store);
             app.manage(shared.clone());
+            // Before the reminders: it ties every change to sync's pushes.
+            app.manage(sync::start(app.handle(), &shared, &device));
             // Its first pass reads the document just opened; later ones follow every change.
             reminders::start(app.handle(), shared, device);
             app.manage(places::Photon::new()?);
@@ -144,10 +177,11 @@ pub fn run() {
         })
         .build(tauri::generate_context!());
     match built {
-        #[cfg(target_os = "macos")]
-        Ok(app) => app.run(desktop::on_run_event),
-        #[cfg(not(target_os = "macos"))]
-        Ok(app) => app.run(|_, _| {}),
+        Ok(app) => app.run(|app, event| {
+            sync::on_run_event(app, &event);
+            #[cfg(target_os = "macos")]
+            desktop::on_run_event(app, event);
+        }),
         Err(error) => {
             eprintln!("caldr stopped: {error}");
             std::process::exit(1);

@@ -49,7 +49,7 @@ The check in brackets fails `just check` when a rule is broken.
 5. A rule lives once, in Rust. The frontend shows Rust's refusal and never re-validates: no `min`, `step`,
    `required`, patterns or length limits on inputs [oxlint `caldr/no-input-constraints`, review].
 6. `frontend/src/generated` is never edited by hand; change the Rust type and run `just bindings`
-   [`bindings-check`]. Only `frontend/src/backend.ts` imports it; pages import neither the root nor each
+   [`bindings-check`]. Only `frontend/src/backend/` imports it; pages import neither the root nor each
    other [oxlint `no-restricted-imports`].
 7. A new crate only where dependencies differ, never one per feature [review].
 8. Source files stay within 600 lines, test files (`tests.rs`, `tests/`, `*.test.ts`) within 1000; split by

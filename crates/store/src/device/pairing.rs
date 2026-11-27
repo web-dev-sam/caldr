@@ -7,6 +7,7 @@
 
 use std::fmt::{self, Write};
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -63,6 +64,9 @@ pub(super) struct StoredPeer {
     name: String,
     #[serde(default)]
     addresses: Vec<String>,
+    /// When the two devices last held the same document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_synced: Option<Timestamp>,
     /// Whatever a newer build keeps about the device, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -87,7 +91,8 @@ impl TryFrom<String> for Key {
     type Error = String;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        let bad = || format!("{text:?} is not a {KEY_LEN}-byte key in hex");
+        // Never the text itself: a damaged private key would land in logs and on screen.
+        let bad = || format!("a key is not a {KEY_LEN}-byte key in hex");
         if text.len() != KEY_LEN * 2 {
             return Err(bad());
         }
@@ -168,6 +173,7 @@ impl Device {
                     key: Key(device.key),
                     name: device.name,
                     addresses: device.addresses,
+                    last_synced: None,
                     rest: Map::new(),
                 }),
             },
@@ -201,6 +207,47 @@ impl Device {
     /// unpairs through this and also ends a session already running.
     pub fn forget_paired(&mut self, key: &[u8; KEY_LEN]) -> Result<(), DeviceError> {
         self.change(|file| file.paired.retain(|peer| &peer.key.0 != key))
+    }
+
+    /// When this device and the paired device with key `key` last held the same document; `None`
+    /// before the first time, for a device not paired, and while the file is refused.
+    #[must_use]
+    pub fn last_synced(&self, key: &[u8; KEY_LEN]) -> Option<Timestamp> {
+        if self.refused.is_some() {
+            return None;
+        }
+        self.file
+            .paired
+            .iter()
+            .find(|peer| &peer.key.0 == key)
+            .and_then(|peer| peer.last_synced)
+    }
+
+    /// Notes when this device and the paired device with key `key` last held the same document;
+    /// a device not paired is left out.
+    pub fn set_last_synced(
+        &mut self,
+        key: &[u8; KEY_LEN],
+        at: Timestamp,
+    ) -> Result<(), DeviceError> {
+        if self.refused.is_none() && !self.file.paired.iter().any(|peer| &peer.key.0 == key) {
+            return Ok(());
+        }
+        self.change(|file| {
+            if let Some(peer) = file.paired.iter_mut().find(|peer| &peer.key.0 == key) {
+                peer.last_synced = Some(at);
+            }
+        })
+    }
+
+    /// What paired devices list this one as, if the person named it.
+    #[must_use]
+    pub fn name(&self) -> Option<String> {
+        self.file.name.clone()
+    }
+
+    pub fn set_name(&mut self, name: String) -> Result<(), DeviceError> {
+        self.change(|file| file.name = Some(name))
     }
 }
 

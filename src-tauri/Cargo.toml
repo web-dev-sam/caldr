@@ -37,6 +37,7 @@ tauri-build.workspace = true
 caldr-core.workspace = true
 caldr-ics.workspace = true
 caldr-store.workspace = true
+caldr-sync.workspace = true
 jiff.workspace = true
 percent-encoding.workspace = true
 reqwest.workspace = true
@@ -56,20 +57,31 @@ tauri-plugin-dialog = "2.8.4"
 tauri-plugin-fs = "2.7.1"
 tauri-specta.workspace = true
 webpki-roots.workspace = true
-# The reminder timer's sleeps and its wake-up signal; tokio is already tauri's runtime.
-tokio = { version = "1.54.1", features = ["sync", "time"] }
+# The reminder timer's sleeps and its wake-up signal, sync's sockets and tasks; tokio is already
+# tauri's runtime.
+tokio = { version = "1.54.1", features = ["sync", "time", "net", "rt"] }
 specta-effect = { workspace = true, optional = true }
 specta-serde = { workspace = true, optional = true }
 specta-typescript = { workspace = true, optional = true }
+# Sync on the LAN: mDNS discovery (no async runtime of its own, pure Rust, builds for Android), the
+# network addresses told to paired devices, TCP keepalive (tokio does not set it), and the pairing
+# QR code drawn as SVG.
+mdns-sd = "0.22.0"
+if-addrs = "0.15.0"
+socket2 = { version = "0.6.5", features = ["all"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { version = "1.54.1", features = ["sync", "time", "net", "rt", "rt-multi-thread", "macros"] }
 
 [lints]
 workspace = true
 
 # Desktop only: the crate compiles to nothing elsewhere.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# The computer's name, what paired devices list it as until the person names it.
+gethostname = "1.1.0"
 tauri-plugin-autostart = "2.7.0"
 tauri-plugin-single-instance = "2.5.5"
 
@@ -80,3 +92,7 @@ tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] 
 # Not used directly: pins the notification plugin's notify-rust to the last release on zbus 5, the zbus
 # ksni (the tray) uses, so the app carries one D-Bus stack instead of two. 4.19 moved to zbus 6.
 notify-rust = "=4.18.2"
+
+# Phones scan the pairing QR code with the camera; the desktop never offers a camera.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-barcode-scanner = "2.5.3"

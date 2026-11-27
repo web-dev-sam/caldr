@@ -213,14 +213,41 @@ fn what_a_newer_build_keeps_about_a_paired_device_survives() {
     let key = "07".repeat(KEY_LEN);
     fs::write(
         &path,
-        format!(r#"{{"version":1,"paired":[{{"key":"{key}","name":"phone","last_synced":"2026-11-27T10:00:00Z"}}]}}"#),
+        format!(r#"{{"version":1,"paired":[{{"key":"{key}","name":"phone","seen_on":"wifi"}}]}}"#),
     )
     .unwrap();
     let mut device = Device::open(&path);
     device.remember_paired(paired(7, "Pixel")).unwrap();
     let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(written["paired"][0]["name"], "Pixel");
-    assert_eq!(written["paired"][0]["last_synced"], "2026-11-27T10:00:00Z");
+    assert_eq!(written["paired"][0]["seen_on"], "wifi");
+}
+
+#[test]
+fn when_a_paired_device_last_synced_survives_reopening_and_its_updates() {
+    let (_dir, path) = folder();
+    let mut device = Device::open(&path);
+    let at: Timestamp = "2026-11-27T10:00:00Z".parse().unwrap();
+    device.set_last_synced(&[7; KEY_LEN], at).unwrap();
+    assert!(!path.exists(), "a device not paired is left out");
+    device.remember_paired(paired(7, "phone")).unwrap();
+    assert_eq!(device.last_synced(&[7; KEY_LEN]), None);
+    device.set_last_synced(&[7; KEY_LEN], at).unwrap();
+    device.remember_paired(paired(7, "Pixel")).unwrap();
+    device.update_paired(paired(7, "Pixel 8")).unwrap();
+    let reopened = Device::open(&path);
+    assert_eq!(reopened.last_synced(&[7; KEY_LEN]), Some(at));
+    assert_eq!(reopened.paired_devices(), [paired(7, "Pixel 8")]);
+    assert_eq!(reopened.last_synced(&[8; KEY_LEN]), None);
+}
+
+#[test]
+fn a_name_given_to_this_device_survives_reopening() {
+    let (_dir, path) = folder();
+    let mut device = Device::open(&path);
+    assert_eq!(device.name(), None);
+    device.set_name("Desk".to_owned()).unwrap();
+    assert_eq!(Device::open(&path).name().as_deref(), Some("Desk"));
 }
 
 /// A damaged key must not make the device a new identity, nor drop a pairing: the whole file is
@@ -228,10 +255,16 @@ fn what_a_newer_build_keeps_about_a_paired_device_survives() {
 #[test]
 fn a_key_that_does_not_read_refuses_the_file() {
     let (_dir, path) = folder();
-    let damaged = r#"{"version":1,"keys":{"secret":"zz","public":"00"}}"#;
-    fs::write(&path, damaged).unwrap();
+    // A secret one character short: the other 63 must not show up in the refusal.
+    let secret = "ab".repeat(KEY_LEN);
+    let damaged = format!(
+        r#"{{"version":1,"keys":{{"secret":"{}","public":"00"}}}}"#,
+        &secret[1..]
+    );
+    fs::write(&path, &damaged).unwrap();
     let mut device = Device::open(&path);
-    assert!(device.refusal().is_some());
+    let refusal = device.refusal().unwrap().to_owned();
+    assert!(!refusal.contains(&secret[1..20]), "{refusal}");
     assert_eq!(device.keys(), None);
     assert!(device.keys_or_insert(&keys(1)).is_err());
     assert_eq!(device.paired_devices(), Vec::<PairedDevice>::new());

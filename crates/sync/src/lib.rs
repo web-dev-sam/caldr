@@ -29,7 +29,7 @@ pub use identity::{Identity, PublicKey};
 pub use pairing::{Invitation, PAIRING_ATTEMPTS, PAIRING_LIFETIME, PairingCode, PairingWindow};
 pub use session::Session;
 pub use transport::{FrameRead, FrameWrite, MAX_FRAME, StreamReader, StreamWriter, stream};
-pub use wire::{MAX_ADDRESSES, MAX_NAME};
+pub use wire::{MAX_ADDRESSES, MAX_NAME, clean_name};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {

@@ -28,7 +28,9 @@ The frontend of caldr, a Tauri app; the repository's `AGENTS.md` has the whole-p
 src/
   entry.ts  main.ts (init)  model.ts  message.ts  update.ts  view.ts  route.ts   the root
   scene.test.ts                      flows that cross pages
-  backend.ts (+ backend.test.ts)     the only module that talks to Rust
+  backend/                           the only module that talks to Rust: call.ts (commands, refusals
+                                     as sentences, events), one module per concern with its test,
+                                     index.ts re-exporting them
   domain/                            frontend-only concepts shared by pages, one module each
   page/index.ts                      export * as <Page> from './<page>'
   components/ui/  lib/               foldcn registry items (`@/` = `src/`); with components/ (our own
@@ -42,7 +44,7 @@ src/
 - The root composes pages: `Update.foldChild` in `update.ts`, `Update.foldChildInit` in `main.ts`,
   `h.submodel` in `view.ts`, one `Got<Page>Message`.
 - Lint-enforced: the root imports a page only through `./page`; a page never imports the root or another
-  page (share through `domain/`, report upward with an OutMessage); only `backend.ts` imports
+  page (share through `domain/`, report upward with an OutMessage); only `backend/` imports
   `./generated`.
 - Files appear when the page has that concern, never in a shared `components/` dump.
 - Line limit, enforced by `just max-lines` (part of `just check`): at most 600 lines per source file and
@@ -75,11 +77,11 @@ src/
 
 ### Boundary
 
-- `src/backend.ts` calls the generated `src/generated/bindings.ts` and decodes every answer with the
+- `src/backend/` calls the generated `src/generated/bindings.ts` and decodes every answer with the
   generated Effect Schemas in `src/generated/schemas.ts`. Never edit the generated files: change the Rust
   type, then run `just bindings` from the repository root.
 - No fake backend: `story` and `scene` tests resolve Commands with Messages. The Tauri boundary itself is
-  tested in `src/backend.test.ts` with `mockIPC` from `@tauri-apps/api/mocks`.
+  tested in `src/backend/*.test.ts` with `mockIPC` from `@tauri-apps/api/mocks`.
 - Rules such as name limits live in Rust. Show Rust's refusal; do not validate again here.
 - The dev server must stay on port 1420 (`src-tauri/tauri.conf.json`); `TAURI_DEV_HOST` is set for Android.
 

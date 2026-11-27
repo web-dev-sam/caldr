@@ -17,7 +17,7 @@ whenever it is no longer in your context, which happens after a compaction.
 ## Running a slice
 
 - Parallel slices share no file at all. Shared files count: the store's `lib.rs`, `src-tauri/src/lib.rs`
-  and `commands.rs`, `frontend/src/backend.ts` and `backend.test.ts`, the generated bindings,
+  and `commands.rs`, `frontend/src/backend/` and its tests, the generated bindings,
   `Cargo.lock`, the `justfile` and the root frontend files. A slice that needs one of them runs alone,
   or waits until the slice holding it is committed. Research and review can run at any time.
 - Commit a slice as soon as it is done, before the next one's changes enter the tree. Then run

@@ -60,7 +60,7 @@ struct Inner {
     /// What `device` says of the paired devices, set while its lock is held.
     paired: Mutex<Paired>,
     identity: Identity,
-    name: String,
+    name: Mutex<String>,
     addresses: Mutex<Vec<String>>,
     /// Bumped on every change to the document, local or merged, and on unpairing: each session
     /// pushes what changed and checks it is still paired.
@@ -105,7 +105,7 @@ impl Engine {
                 device,
                 paired: Mutex::new(paired),
                 identity,
-                name: name.into(),
+                name: Mutex::new(name.into()),
                 addresses: Mutex::new(Vec::new()),
                 changes: watch::Sender::new(()),
                 events: broadcast::Sender::new(64),
@@ -123,6 +123,12 @@ impl Engine {
     /// where discovery is blocked.
     pub fn set_addresses(&self, addresses: Vec<String>) {
         *lock(&self.inner.addresses) = addresses;
+    }
+
+    /// What paired devices list this device as from the next hello on; running sessions keep the
+    /// name they said hello with.
+    pub fn set_name(&self, name: impl Into<String>) {
+        *lock(&self.inner.name) = name.into();
     }
 
     /// Call after every change the app makes to the document: each session pushes it.
@@ -301,7 +307,7 @@ impl Engine {
 
     fn hello(&self, document: Option<String>, heads: &[ChangeHash]) -> Hello {
         Hello {
-            name: self.inner.name.clone(),
+            name: lock(&self.inner.name).clone(),
             document,
             heads: heads.iter().map(ToString::to_string).collect(),
             addresses: lock(&self.inner.addresses).clone(),

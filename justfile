@@ -37,12 +37,12 @@ clippy:
 test:
     cargo test --workspace
 
-# Compiles the app for an arm64 phone: catches desktop-only code before an APK build does. caldr-sync
-# too, which the app does not use yet.
+# Compiles the app, sync included, for an arm64 phone: catches desktop-only code before an APK
+# build does.
 android-check:
     CC_aarch64_linux_android="{{ ndk_bin }}/aarch64-linux-android24-clang" \
     AR_aarch64_linux_android="{{ ndk_bin }}/llvm-ar" \
-    cargo check -p caldr-app -p caldr-sync --target aarch64-linux-android
+    cargo check -p caldr-app --target aarch64-linux-android
 
 # Layer boundaries. caldr-core's direct dependencies are an allowlist: adding one is a decision, not an accident.
 arch-check:

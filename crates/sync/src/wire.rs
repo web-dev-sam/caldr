@@ -47,19 +47,40 @@ impl Hello {
             .collect()
     }
 
-    /// The hello within bounds: the name cut short, addresses that do not read dropped.
+    /// The hello within bounds: the name cleaned and cut short, addresses that do not read dropped.
     fn bounded(mut self) -> Result<Self, SyncError> {
         if self.heads.len() > MAX_HEADS {
             return Err(SyncError::Protocol(
                 "a hello with too many heads".to_owned(),
             ));
         }
-        self.name = self.name.chars().take(MAX_NAME).collect();
+        self.name = clean_name(&self.name);
         self.addresses
             .retain(|address| address.parse::<SocketAddr>().is_ok());
         self.addresses.truncate(MAX_ADDRESSES);
         Ok(self)
     }
+}
+
+/// A device's name as it may be shown: no control characters or bidirectional overrides (which
+/// would let a name pass for another), no spaces around it, at most [`MAX_NAME`] characters. Empty
+/// when nothing is left; whoever shows it then names the device by its id.
+#[must_use]
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !is_bidi_control(*c))
+        .collect();
+    kept.trim()
+        .chars()
+        .take(MAX_NAME)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 pub(crate) enum Incoming {
@@ -103,5 +124,22 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Incoming, SyncError> {
         }
         Some((kind, _)) => Err(SyncError::Protocol(format!("message kind {kind}"))),
         None => Err(SyncError::Protocol("an empty message".to_owned())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_loses_control_and_direction_characters_and_its_spaces() {
+        assert_eq!(clean_name("  Pixel\n8\u{7}  "), "Pixel8");
+        assert_eq!(clean_name("evil\u{202E}gpj.exe"), "evilgpj.exe");
+        assert_eq!(clean_name("\u{2066} \t\u{200F}"), "");
+        assert_eq!(clean_name(&"x".repeat(100)).chars().count(), MAX_NAME);
+        assert_eq!(
+            clean_name(&format!("{} y", "x".repeat(MAX_NAME - 1))),
+            "x".repeat(MAX_NAME - 1)
+        );
     }
 }

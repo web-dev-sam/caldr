@@ -42,7 +42,9 @@ QR holds `caldr://pair?key=…&secret=…&addr=…`; the secret is the PSK and t
 The code goes through SPAKE2; its first two digits are a nameplate discovery advertises, the other
 six are secret, and 3 wrong codes close the code: 3 in 10⁶ per window. Wrong codes do not close the
 QR, whose secret cannot be guessed. A pairing pairs only if the window is still open when its
-handshake ends (one held open must not pair later), and the first to pair closes it.
+handshake ends (one held open must not pair later), and the first to pair closes it. A typed code
+goes only to the one device advertising its nameplate: when several do, joining is refused before
+any is dialed, as each would get a guess.
 
 **Adoption.** The joining device adopts; the showing device creates `types` and `events` first. Its
 own types are copied in by id, or become a shown type alike in name (case aside), colour and default
