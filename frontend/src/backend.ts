@@ -1,6 +1,6 @@
-import { Effect, Match, Option, Schema } from 'effect'
+import { Effect, Match, Option, Queue, Schema, Stream } from 'effect'
 
-import { emit } from '@tauri-apps/api/event'
+import { emit, listen } from '@tauri-apps/api/event'
 
 import { commands } from './generated/bindings'
 import {
@@ -13,6 +13,7 @@ import {
   EventPatchSchema,
   EventSchema,
   GridViewSchema,
+  ImportReportSchema,
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
@@ -98,6 +99,13 @@ export type PlaceSuggestion = PlaceSuggestions['suggestions'][number]
 /** This device's own settings; `desktop` is false on a phone, which has no tray and no login start. */
 export const Settings = SettingsSchema
 export type Settings = typeof Settings.Type
+
+/** What importing one file did: per calendar in it, the type its events are in, how many were
+ *  added, updated or already the same, and notes on what was not kept as written (`event` is the
+ *  event's title, none for the calendar itself); and the calendars in a zip that could not be read. */
+export const ImportReport = ImportReportSchema
+export type ImportReport = typeof ImportReport.Type
+export type CalendarReport = ImportReport['calendars'][number]
 
 /** A reminder `minutesBefore` an occurrence starts (0 is at the start); Rust caps how far ahead. */
 export const Reminder = ReminderSchema
@@ -200,6 +208,12 @@ const describeFailure = (rejection: unknown): string =>
           couldNotChangeStartAtLogin: () => "Couldn't change start at login.",
           couldNotSaveSetting: ({ message }) =>
             `Couldn't save the setting: ${message}`,
+          couldNotReadFile: () => "Couldn't read that file.",
+          notACalendarFile: () =>
+            "Couldn't read that file: it is not a calendar file.",
+          unreadableCalendarFile: ({ reason }) =>
+            `Couldn't read that file: ${reason}.`,
+          couldNotWriteFile: () => "Couldn't save the file.",
         }),
       ),
   })
@@ -362,3 +376,33 @@ export const setStartAtLogin = (isOn: boolean) =>
 export const ensureNotificationPermission = call(Schema.Boolean, () =>
   commands.ensureNotificationPermission(),
 )
+
+/** Opens the system's file picker for a `.ics` file or Google's export `.zip`: its path (on Android a
+ *  `content://` address to import right away), or `null` when nothing was picked. */
+export const chooseImportFile = call(Schema.NullOr(Schema.String), () =>
+  commands.chooseImportFile(),
+)
+
+/** Imports the calendar file at `path`, a `.ics` or a zip of them; importing it again adds nothing. */
+export const importFile = (path: string) =>
+  call(ImportReport, () => commands.importFile(path))
+
+/** Saves one type (`typeId`) as a `.ics` file, or every type (`null`) as a zip of one `.ics` each,
+ *  where the system's save dialog says: the file's name, or `null` when the dialog was cancelled. */
+export const exportTo = (typeId: string | null) =>
+  call(Schema.NullOr(Schema.String), () => commands.exportTo(typeId))
+
+/** Desktop: the path of each `.ics` or `.zip` file dropped on the window, as Rust passes it on. */
+export const droppedImportFiles: Stream.Stream<string> =
+  Stream.callback<string>(queue =>
+    Effect.acquireRelease(
+      Effect.tryPromise(() =>
+        listen<unknown>('import-dropped', ({ payload }) => {
+          if (typeof payload === 'string') {
+            Queue.offerUnsafe(queue, payload)
+          }
+        }),
+      ).pipe(Effect.orElseSucceed(() => () => {})),
+      unlisten => Effect.sync(unlisten),
+    ).pipe(Effect.flatMap(() => Effect.never)),
+  )

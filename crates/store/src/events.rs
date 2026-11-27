@@ -34,7 +34,7 @@ use crate::{Store, StoreError};
 
 /// The root key holding every event, keyed by id.
 pub(crate) const EVENTS: &str = "events";
-const TYPE_ID: &str = "type_id";
+pub(crate) const TYPE_ID: &str = "type_id";
 const TITLE: &str = "title";
 const WHEN: &str = "when";
 const REPEAT: &str = "repeat";
@@ -388,7 +388,7 @@ impl Store {
 
     /// Writes `edit` on event `id`, each part on its own path (see [`SeriesEdit`] for the order),
     /// and updates the index; the caller saves.
-    fn apply(&mut self, id: EventId, edit: SeriesEdit) -> Result<(), StoreError> {
+    pub(crate) fn apply(&mut self, id: EventId, edit: SeriesEdit) -> Result<(), StoreError> {
         let SeriesEdit {
             change,
             removed_overrides,
@@ -475,7 +475,7 @@ impl Store {
         Ok(())
     }
 
-    fn reindex(&mut self, events: &ObjId, id: EventId) -> Result<(), StoreError> {
+    pub(crate) fn reindex(&mut self, events: &ObjId, id: EventId) -> Result<(), StoreError> {
         let entry = map_at(&self.doc, events, &id.to_string())?
             .and_then(|event| index_entry(&self.doc, &event, self.zones.as_ref()));
         match entry {
@@ -494,7 +494,7 @@ impl Store {
     }
 }
 
-fn events_map(doc: &AutoCommit) -> Result<Option<ObjId>, StoreError> {
+pub(crate) fn events_map(doc: &AutoCommit) -> Result<Option<ObjId>, StoreError> {
     match doc.get(ROOT, EVENTS)? {
         Some((Value::Object(ObjType::Map), events)) => Ok(Some(events)),
         Some(_) => Err(StoreError::NotAMap { key: EVENTS }),
@@ -502,7 +502,11 @@ fn events_map(doc: &AutoCommit) -> Result<Option<ObjId>, StoreError> {
     }
 }
 
-fn map_at(doc: &AutoCommit, parent: &ObjId, key: &str) -> Result<Option<ObjId>, StoreError> {
+pub(crate) fn map_at(
+    doc: &AutoCommit,
+    parent: &ObjId,
+    key: &str,
+) -> Result<Option<ObjId>, StoreError> {
     Ok(match doc.get(parent, key)? {
         Some((Value::Object(ObjType::Map), map)) => Some(map),
         _ => None,
@@ -583,7 +587,7 @@ pub(crate) fn write_new_event(
 }
 
 /// Writes the event's own fields that `change` names, each only where it differs.
-fn write_change(
+pub(crate) fn write_change(
     doc: &mut AutoCommit,
     event: &ObjId,
     change: EventChange,
@@ -631,7 +635,7 @@ fn write_change(
 
 /// Writes the fields `changed` sets into the override at `key` on `event`, each only where it
 /// differs, and `cancelled` only when set: the other fields stay as they are.
-fn write_override(
+pub(crate) fn write_override(
     doc: &mut AutoCommit,
     event: &ObjId,
     key: OccurrenceKey,
@@ -926,7 +930,11 @@ fn read_flag(doc: &AutoCommit, map: &ObjId, key: &str) -> Result<Option<bool>, S
     })
 }
 
-fn read_string(doc: &AutoCommit, map: &ObjId, key: &str) -> Result<Option<String>, StoreError> {
+pub(crate) fn read_string(
+    doc: &AutoCommit,
+    map: &ObjId,
+    key: &str,
+) -> Result<Option<String>, StoreError> {
     Ok(match doc.get(map, key)? {
         Some((Value::Scalar(scalar), _)) => match scalar.as_ref() {
             ScalarValue::Str(text) => Some(text.to_string()),
@@ -987,7 +995,11 @@ fn whole_number(value: &ScalarValueRef<'_>) -> Option<u32> {
 
 /// Event `id`, its fields read in one pass (`map_range`): a week of a thousand series reads a
 /// thousand events, and key-by-key reads took about twice as long.
-fn read_event(doc: &AutoCommit, events: &ObjId, id: EventId) -> Result<Event, StoreError> {
+pub(crate) fn read_event(
+    doc: &AutoCommit,
+    events: &ObjId,
+    id: EventId,
+) -> Result<Event, StoreError> {
     let key = id.to_string();
     let invalid = |reason: &str| StoreError::InvalidEvent {
         key: key.clone(),
@@ -1408,6 +1420,7 @@ mod tests {
             doc: store.doc.fork().with_actor(ActorId::from([0x00; 16])),
             zones: Box::new(TestZones),
             index: HashMap::new(),
+            saved_heads: Vec::new(),
         };
         elsewhere
             .update_event(
@@ -1796,6 +1809,7 @@ mod tests {
             doc: store.doc.fork().with_actor(ActorId::from([0x00; 16])),
             zones: Box::new(TestZones),
             index: build_index(&store.doc, &TestZones).unwrap(),
+            saved_heads: Vec::new(),
         }
     }
 

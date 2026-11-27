@@ -12,7 +12,7 @@ import {
 import { describe, test } from 'vitest'
 
 import { type Model } from './model'
-import { Calendar, Settings } from './page'
+import { Calendar, Settings, Transfer } from './page'
 import { AppRoute } from './route'
 import { update } from './update'
 import { view } from './view'
@@ -21,6 +21,7 @@ const at = (route: AppRoute): Model => ({
   route,
   calendar: Calendar.init(Option.none()).model,
   settings: Settings.init().model,
+  transfer: Transfer.init().model,
 })
 
 describe('app', () => {
@@ -46,6 +47,30 @@ describe('app', () => {
           role('link', { name: 'Settings' }),
         ),
       ).toHaveAttr('href', '/settings'),
+    )
+  })
+
+  test('the calendar links to import and export above the settings', () => {
+    scene(
+      { update, view },
+      given(at(AppRoute.Home())),
+      expect(
+        within(
+          role('complementary', { name: 'Types' }),
+          role('link', { name: 'Import and export' }),
+        ),
+      ).toHaveAttr('href', '/import'),
+    )
+  })
+
+  test('the import address shows the import and export page, not the calendar', () => {
+    scene(
+      { update, view },
+      given(at(AppRoute.Import())),
+      expect(role('heading', { name: 'Import and export' })).toExist(),
+      expect(role('button', { name: 'Import a file…' })).toExist(),
+      expect(role('link', { name: 'Calendar' })).toHaveAttr('href', '/'),
+      expect(role('button', { name: 'New event' })).not.toExist(),
     )
   })
 

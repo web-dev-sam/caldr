@@ -40,6 +40,8 @@ export const AppRoute = defineRouteUnion({
   Calendar: { view: DayView, date: DateSegment },
   Month: { month: MonthSegment },
   Settings: {},
+  /** `/import`: import and export. */
+  Import: {},
   NotFound: { path: Schema.String },
 })
 export type AppRoute = typeof AppRoute.Type
@@ -63,6 +65,11 @@ export const settingsRouter = pipe(
   Route.mapTo(AppRoute.Settings),
 )
 
+export const transferRouter = pipe(
+  literal('import'),
+  Route.mapTo(AppRoute.Import),
+)
+
 /** A view with a date that is no day or month (`/week/2026-02-30`, `/month/2026-11-26`) opens like
  *  `/`, on today. */
 const unreadableDateRouter = pipe(
@@ -77,6 +84,7 @@ const unreadableDateRouter = pipe(
 export const urlToAppRoute = Route.parseUrlWithFallback(
   Route.oneOf(
     settingsRouter,
+    transferRouter,
     monthRouter,
     calendarRouter,
     unreadableDateRouter,
@@ -98,5 +106,6 @@ export const placeOf = (route: AppRoute): Option.Option<Calendar.Place> =>
     Month: ({ month }) => Option.some({ view: 'month', date: `${month}-01` }),
     Home: () => Option.none(),
     Settings: () => Option.none(),
+    Import: () => Option.none(),
     NotFound: () => Option.none(),
   })

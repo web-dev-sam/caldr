@@ -2,7 +2,7 @@ import { defineMessageUnion } from 'foldkit/message'
 import { UrlRequest } from 'foldkit/navigation'
 import { Url } from 'foldkit/url'
 
-import { Calendar, Settings } from './page'
+import { Calendar, Settings, Transfer } from './page'
 
 // MESSAGE
 
@@ -13,5 +13,6 @@ export const Message = defineMessageUnion({
   CompletedLoadExternal: {},
   GotCalendarMessage: { message: Calendar.Message },
   GotSettingsMessage: { message: Settings.Message },
+  GotTransferMessage: { message: Transfer.Message },
 })
 export type Message = typeof Message.Type

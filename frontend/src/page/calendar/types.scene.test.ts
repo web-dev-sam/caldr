@@ -45,7 +45,10 @@ import {
 import { update } from './update'
 import { view as pageView } from './view'
 
-const view = withViewInputs(pageView, { settingsHref: '/settings' })()
+const view = withViewInputs(pageView, {
+  settingsHref: '/settings',
+  transferHref: '/import',
+})()
 
 const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   types,

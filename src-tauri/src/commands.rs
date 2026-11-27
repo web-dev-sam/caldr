@@ -44,7 +44,10 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::settings::settings,
         crate::settings::set_close_to_tray,
         crate::settings::set_start_at_login,
-        crate::reminders::ensure_notification_permission
+        crate::reminders::ensure_notification_permission,
+        crate::transfer::choose_import_file,
+        crate::transfer::import_file,
+        crate::transfer::export_to
     ])
 }
 

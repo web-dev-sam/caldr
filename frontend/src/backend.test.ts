@@ -6,11 +6,14 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import {
   addEvent,
   addType,
+  chooseImportFile,
   completeOccurrence,
   deleteEvent,
   deleteOccurrence,
   editOccurrence,
   ensureNotificationPermission,
+  exportTo,
+  importFile,
   listTypes,
   loadSettings,
   nowAndZone,
@@ -531,6 +534,79 @@ describe('backend', () => {
       Effect.runPromise(Effect.flip(setCloseToTray(false))),
     ).resolves.toBe(
       "Couldn't save the setting: cannot write device.json: read-only file system",
+    )
+  })
+
+  test('a picked file is imported by its path, and the report decodes', async () => {
+    const report = {
+      fileName: 'you@gmail.com.zip',
+      calendars: [
+        {
+          kind: work,
+          added: 5,
+          updated: 0,
+          unchanged: 1,
+          notes: [
+            { event: 'Yoga', line: 78, what: 'VALARM', why: 'not imported' },
+            { event: null, line: null, what: 'METHOD', why: 'not imported' },
+          ],
+        },
+      ],
+      unreadable: [{ name: 'broken', reason: 'line 2: …' }],
+    }
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return command === 'choose_import_file'
+        ? 'content://downloads/1'
+        : command === 'import_file'
+          ? report
+          : null
+    })
+    await expect(Effect.runPromise(chooseImportFile)).resolves.toBe(
+      'content://downloads/1',
+    )
+    await expect(
+      Effect.runPromise(importFile('content://downloads/1')),
+    ).resolves.toEqual(report)
+    await expect(Effect.runPromise(exportTo(null))).resolves.toBeNull()
+    await Effect.runPromise(exportTo(work.id))
+    expect(sent).toEqual([
+      ['choose_import_file', {}],
+      ['import_file', { path: 'content://downloads/1' }],
+      ['export_to', { target: null }],
+      ['export_to', { target: work.id }],
+    ])
+  })
+
+  test('a file caldr cannot import or save reads as a sentence', async () => {
+    const refusals = [
+      [{ kind: 'couldNotReadFile' }, "Couldn't read that file."],
+      [
+        { kind: 'notACalendarFile' },
+        "Couldn't read that file: it is not a calendar file.",
+      ],
+      [
+        {
+          kind: 'unreadableCalendarFile',
+          reason: 'line 3: BEGIN:VEVENT is never closed',
+        },
+        "Couldn't read that file: line 3: BEGIN:VEVENT is never closed.",
+      ],
+    ] as const
+    for (const [error, sentence] of refusals) {
+      mockIPC(() => {
+        throw error
+      })
+      await expect(
+        Effect.runPromise(Effect.flip(importFile('/tmp/x.ics'))),
+      ).resolves.toBe(sentence)
+    }
+    mockIPC(() => {
+      throw { kind: 'couldNotWriteFile' }
+    })
+    await expect(Effect.runPromise(Effect.flip(exportTo(null)))).resolves.toBe(
+      "Couldn't save the file.",
     )
   })
 })

@@ -12,6 +12,7 @@ mod reminders;
 mod settings;
 #[cfg(desktop)]
 mod theme;
+mod transfer;
 mod zones;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -82,6 +83,10 @@ pub fn run() {
             .build(),
     );
     let builder = builder.plugin(tauri_plugin_notification::init());
+    // Import and export; the dialog plugin hands its paths to fs, so fs comes first.
+    let builder = builder
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init());
     // After the notification plugin: a second handle on its Kotlin class, for scheduling alarms.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(reminders::plugin());
@@ -121,6 +126,8 @@ pub fn run() {
             // Its first pass reads the document just opened; later ones follow every change.
             reminders::start(app.handle(), shared, device);
             app.manage(places::Photon::new()?);
+            #[cfg(all(desktop, debug_assertions))]
+            transfer::drop_from_env(app.handle());
             // Dev builds print the frontend's navigation timings (`nav-timing …`) to the terminal.
             #[cfg(debug_assertions)]
             tauri::Listener::listen_any(app, "nav-timing", |event| {

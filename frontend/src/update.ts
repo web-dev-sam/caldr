@@ -6,8 +6,14 @@ import { toString as urlToString } from 'foldkit/url'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Settings } from './page'
-import { AppRoute, placeOf, placeRouter, urlToAppRoute } from './route'
+import { Calendar, Settings, Transfer } from './page'
+import {
+  AppRoute,
+  placeOf,
+  placeRouter,
+  transferRouter,
+  urlToAppRoute,
+} from './route'
 
 // COMMAND
 
@@ -80,12 +86,44 @@ const foldCalendar = foldCalendarEntry(Calendar.update)
 
 const foldCalendarPlace = foldCalendarEntry(Calendar.changedPlace)
 
+/** An import changed the document: the calendar asks for its types and days again, keeping an
+ *  open draft and the Undo toast. */
+const foldCalendarChanged = foldCalendarEntry(
+  (calendar: Calendar.Model, _: void) => Calendar.changedDocument(calendar),
+)
+
 const foldSettings = Update.foldChild({
   update: Settings.update,
   read: (model: Model) => Option.some(model.settings),
   write: (model, nextSettings) =>
     modifyFields(model, { settings: () => nextSettings }),
   toParentMessage: message => Message.GotSettingsMessage({ message }),
+})
+
+/** The import page is shown again; its last report stays. */
+const openTransfer = (model: Model): UpdateReturn =>
+  Update.foldChildInit(Transfer.opened(model.transfer), {
+    toParentModel: transfer =>
+      modifyFields(model, { transfer: () => transfer }),
+    toParentMessage: message => Message.GotTransferMessage({ message }),
+  })
+
+const foldTransfer = Update.foldChild({
+  update: Transfer.update,
+  read: (model: Model) => Option.some(model.transfer),
+  write: (model, nextTransfer) =>
+    modifyFields(model, { transfer: () => nextTransfer }),
+  toParentMessage: message => Message.GotTransferMessage({ message }),
+  foldOutMessage: Transfer.OutMessage.match<Update.Step<Model, Message>>({
+    ReceivedDrop: () => model =>
+      AppRoute.guards.Import(model.route)
+        ? { model }
+        : {
+            model,
+            commands: [NavigateInternal({ url: transferRouter() })],
+          },
+    Imported: () => model => foldCalendarChanged(model, undefined),
+  }),
 })
 
 /** The settings page opens afresh, asking Rust again: a setting may have changed meanwhile. */
@@ -116,6 +154,7 @@ export const update = (model: Model, message: Message) =>
       return AppRoute.match<UpdateReturn>(nextRoute, {
         NotFound: () => ({ model: routed }),
         Settings: () => openSettings(routed),
+        Import: () => openTransfer(routed),
         Home: () => foldCalendarPlace(routed, placeOf(nextRoute)),
         Calendar: () => foldCalendarPlace(routed, placeOf(nextRoute)),
         Month: () => foldCalendarPlace(routed, placeOf(nextRoute)),
@@ -125,6 +164,8 @@ export const update = (model: Model, message: Message) =>
     GotCalendarMessage: ({ message }) => foldCalendar(model, message),
 
     GotSettingsMessage: ({ message }) => foldSettings(model, message),
+
+    GotTransferMessage: ({ message }) => foldTransfer(model, message),
 
     CompletedNavigateInternal: () => ({ model }),
     CompletedLoadExternal: () => ({ model }),

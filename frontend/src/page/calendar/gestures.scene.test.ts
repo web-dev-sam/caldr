@@ -25,7 +25,10 @@ import { Gesture, GridData } from './model'
 import { update } from './update'
 import { view as pageView } from './view'
 
-const view = withViewInputs(pageView, { settingsHref: '/settings' })()
+const view = withViewInputs(pageView, {
+  settingsHref: '/settings',
+  transferHref: '/import',
+})()
 
 const dentistButton = role('button', { name: 'Dentist, 09:00–09:30' })
 

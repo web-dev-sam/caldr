@@ -39,10 +39,10 @@ export const commands = {
 	/**  Undoes skipping one occurrence. */
 	restoreOccurrence: (id: EventId, key: OccurrenceKey, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_occurrence", { id, key }, options),
 	/**
-	 *  The repeat editor's preview: the first starts of a series beginning at `first_start`, or Rust's
-	 *  refusal of the repeat and its end.
+	 *  The repeat editor's preview: the next starts, from `from` (or the first) on, of a series beginning
+	 *  on `first_date` at `first_time` as typed, or Rust's refusal of them, the repeat or its end.
 	 */
-	previewRepeat: (repeat: Repeat_Deserialize, end: End, firstStart: string, lastCompletion: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("preview_repeat", { repeat, end, firstStart, lastCompletion }, options),
+	previewRepeat: (repeat: Repeat_Deserialize, end: EndInput, firstDate: string, firstTime: string, from: string | null, lastCompletion: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("preview_repeat", { repeat, end, firstDate, firstTime, from, lastCompletion }, options),
 	/**
 	 *  The location field's suggestions for `query`: past places, and from 3 characters on Photon's results
 	 *  too. The frontend asks once typing has paused for 250 ms.
@@ -73,6 +73,22 @@ export const commands = {
 	 *  needs no permission.
 	 */
 	ensureNotificationPermission: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ensure_notification_permission", undefined, options),
+	/**
+	 *  Opens the system's file picker for a `.ics` file or Google's export `.zip`; answers its path
+	 *  (on Android a `content://` URI, readable for a while only), or `None` when nothing was picked.
+	 */
+	chooseImportFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_import_file", undefined, options),
+	/**
+	 *  Imports the calendar file at `path` (a path, or a URI the picker answered): a `.ics` file or a
+	 *  zip of them, told apart by what they hold.
+	 */
+	importFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport_Serialize>("import_file", { path }, options),
+	/**
+	 *  Writes one type (`target`) as a `.ics` file, or every type as a zip of one `.ics` each (what
+	 *  Google's import takes, one calendar at a time), where the system's save dialog says. Answers
+	 *  the name of the file written, or `None` when the dialog was cancelled.
+	 */
+	exportTo: (target: TypeId | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_to", { target }, options),
 };
 
 /* Types */
@@ -124,7 +140,15 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  The system would not add or remove caldr from the programs started at login. */
 { kind: "couldNotChangeStartAtLogin" } | 
 /**  This device's settings file could not be written, or was unreadable and is left as it is. */
-{ kind: "couldNotSaveSetting"; message: string };
+{ kind: "couldNotSaveSetting"; message: string } | 
+/**  The picked or dropped file could not be opened or read. */
+{ kind: "couldNotReadFile" } | 
+/**  The file holds no calendar: not iCalendar text, nor a zip with `.ics` files in it. */
+{ kind: "notACalendarFile" } | 
+/**  The file is a calendar file caldr cannot read; `reason` says where and why, as a phrase. */
+{ kind: "unreadableCalendarFile"; reason: string } | 
+/**  The exported file could not be written where the save dialog said. */
+{ kind: "couldNotWriteFile" };
 
 /**
  *  A weekday a rule picks (RFC 5545 `BYDAY`), optionally the nth one: `2` is the second, `-1` the
@@ -148,6 +172,31 @@ export type ByWeekday_Deserialize = {
 export type ByWeekday_Serialize = {
 	ordinal: number | null,
 	weekday: Weekday,
+};
+
+/**  What importing one calendar did. */
+export type CalendarReport = CalendarReport_Serialize | CalendarReport_Deserialize;
+
+/**  What importing one calendar did. */
+export type CalendarReport_Deserialize = {
+	/**  The type its events are in. */
+	kind: Type_Deserialize,
+	added: number,
+	updated: number,
+	unchanged: number,
+	/**  What was not kept as written. */
+	notes: ImportNote_Deserialize[],
+};
+
+/**  What importing one calendar did. */
+export type CalendarReport_Serialize = {
+	/**  The type its events are in. */
+	kind: Type_Serialize,
+	added: number,
+	updated: number,
+	unchanged: number,
+	/**  What was not kept as written. */
+	notes: ImportNote_Serialize[],
 };
 
 /**  The time on the home zone's clock, and that zone: where new events are set. */
@@ -174,6 +223,12 @@ export type End = { kind: "never" } |
 /**  How many occurrences the series has, counted from its first. */
 { kind: "count"; count: number };
 
+/**
+ *  When a series stops, as the frontend sends it: the last date as typed, read by
+ *  [`EndInput::check`] like the start's.
+ */
+export type EndInput = { kind: "never" } | { kind: "until"; date: string } | { kind: "count"; count: number };
+
 export type Event = Event_Serialize | Event_Deserialize;
 
 /**  Why an event's fields were refused. */
@@ -194,7 +249,7 @@ export type EventInput_Deserialize = {
 	/**  Left out for an event that happens once. */
 	repeat?: Repeat_Deserialize | null,
 	/**  Left out for a series that never ends. */
-	end?: End | null,
+	end?: EndInput | null,
 	/**  Left out for an event that is not checked off; a repeat after completion is completable anyway. */
 	completable?: boolean | null,
 	/**  Plain text; blank for no place. */
@@ -215,7 +270,7 @@ export type EventInput_Serialize = {
 	/**  Left out for an event that happens once. */
 	repeat: Repeat_Serialize | null,
 	/**  Left out for a series that never ends. */
-	end: End | null,
+	end: EndInput | null,
 	/**  Left out for an event that is not checked off; a repeat after completion is completable anyway. */
 	completable: boolean | null,
 	/**  Plain text; blank for no place. */
@@ -236,7 +291,7 @@ export type EventPatch_Deserialize = {
 	title?: string | null,
 	when?: WhenInput | null,
 	repeat?: Repeat_Deserialize | null,
-	end?: End | null,
+	end?: EndInput | null,
 	completable?: boolean | null,
 	/**  Blank removes the place. */
 	location?: string | null,
@@ -255,7 +310,7 @@ export type EventPatch_Serialize = {
 	title: string | null,
 	when: WhenInput | null,
 	repeat: Repeat_Serialize | null,
-	end: End | null,
+	end: EndInput | null,
 	completable: boolean | null,
 	/**  Blank removes the place. */
 	location: string | null,
@@ -316,6 +371,57 @@ export type Freq = "day" | "week" | "month" | "year";
 /**  A view of the calendar. */
 export type GridView = "day" | "week" | "month";
 
+/**
+ *  Something not kept as written: `what` (an iCalendar property, or the event) and why, about the
+ *  event titled `event` (none: the calendar itself), at `line` of its file.
+ */
+export type ImportNote = ImportNote_Serialize | ImportNote_Deserialize;
+
+/**
+ *  Something not kept as written: `what` (an iCalendar property, or the event) and why, about the
+ *  event titled `event` (none: the calendar itself), at `line` of its file.
+ */
+export type ImportNote_Deserialize = {
+	event?: string | null,
+	line?: number | null,
+	what: string,
+	why: string,
+};
+
+/**
+ *  Something not kept as written: `what` (an iCalendar property, or the event) and why, about the
+ *  event titled `event` (none: the calendar itself), at `line` of its file.
+ */
+export type ImportNote_Serialize = {
+	event: string | null,
+	line: number | null,
+	what: string,
+	why: string,
+};
+
+/**  What importing one file did. */
+export type ImportReport = ImportReport_Serialize | ImportReport_Deserialize;
+
+/**  What importing one file did. */
+export type ImportReport_Deserialize = {
+	/**  The file's name, when the system says it. */
+	fileName?: string | null,
+	/**  One per calendar in the file, in its order. */
+	calendars: CalendarReport_Deserialize[],
+	/**  Calendars in a zip that could not be read; the others were imported. */
+	unreadable: UnreadableFile[],
+};
+
+/**  What importing one file did. */
+export type ImportReport_Serialize = {
+	/**  The file's name, when the system says it. */
+	fileName: string | null,
+	/**  One per calendar in the file, in its order. */
+	calendars: CalendarReport_Serialize[],
+	/**  Calendars in a zip that could not be read; the others were imported. */
+	unreadable: UnreadableFile[],
+};
+
 /**  Coordinates in degrees (WGS 84), each within its range; they cross IPC as two numbers. */
 export type LatLon = {
 	lat: number | null,
@@ -356,6 +462,11 @@ export type Occurrence_Deserialize = {
 	/**  The event's repeat and when it ends, for the editor. */
 	repeat: Repeat_Deserialize,
 	repeatEnd: End,
+	/**
+	 *  Where the series starts, on its own zone's clock (midnight for all-day): the editor's preview
+	 *  counts from it.
+	 */
+	seriesStart: string,
 	/**  It can be checked off. */
 	completable: boolean,
 	completed: boolean,
@@ -388,6 +499,11 @@ export type Occurrence_Serialize = {
 	/**  The event's repeat and when it ends, for the editor. */
 	repeat: Repeat_Serialize,
 	repeatEnd: End,
+	/**
+	 *  Where the series starts, on its own zone's clock (midnight for all-day): the editor's preview
+	 *  counts from it.
+	 */
+	seriesStart: string,
 	/**  It can be checked off. */
 	completable: boolean,
 	completed: boolean,
@@ -682,6 +798,11 @@ export type Type_Serialize = {
 	color: Color,
 	/**  The reminder its events get unless they say otherwise; left out when there is none. */
 	defaultReminder?: Reminder,
+};
+
+export type UnreadableFile = {
+	name: string,
+	reason: string,
 };
 
 /**  A day of the week. */

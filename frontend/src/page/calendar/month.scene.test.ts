@@ -26,7 +26,10 @@ import { update } from './update'
 import { view as pageView } from './view'
 import { monthDraftId } from './view/monthGrid'
 
-const view = withViewInputs(pageView, { settingsHref: '/settings' })()
+const view = withViewInputs(pageView, {
+  settingsHref: '/settings',
+  transferHref: '/import',
+})()
 
 const monthShown = modifyFields(weekShown, {
   maybePlace: () => Option.some({ view: 'month' as const, date: '2026-11-26' }),

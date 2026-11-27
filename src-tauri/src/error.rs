@@ -37,6 +37,16 @@ pub(crate) enum AppError {
     CouldNotSaveSetting {
         message: String,
     },
+    /// The picked or dropped file could not be opened or read.
+    CouldNotReadFile,
+    /// The file holds no calendar: not iCalendar text, nor a zip with `.ics` files in it.
+    NotACalendarFile,
+    /// The file is a calendar file caldr cannot read; `reason` says where and why, as a phrase.
+    UnreadableCalendarFile {
+        reason: String,
+    },
+    /// The exported file could not be written where the save dialog said.
+    CouldNotWriteFile,
 }
 
 impl From<NameError> for AppError {

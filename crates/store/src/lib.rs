@@ -14,14 +14,20 @@
 
 mod device;
 mod events;
+mod transfer;
 pub use device::{Device, DeviceError, DeviceSettings};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+pub use transfer::{
+    CalendarFile, FileError, ImportSummary, TypeExport, UnreadableCalendar, read_calendar_file,
+};
 
 use automerge::transaction::Transactable;
-use automerge::{AutoCommit, AutomergeError, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, Value};
+use automerge::{
+    AutoCommit, AutomergeError, ChangeHash, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, Value,
+};
 use autosurgeon::{
     Hydrate, HydrateError, MaybeMissing, Reconcile, ReconcileError, hydrate_prop, reconcile_prop,
 };
@@ -137,6 +143,9 @@ pub struct Store {
     /// Resolves event zones for the index.
     zones: Box<dyn Zones + Send>,
     index: HashMap<EventId, events::Indexed>,
+    /// The document's heads as last read from or written to the file: a change since then is
+    /// unsaved, also one whose save failed.
+    saved_heads: Vec<ChangeHash>,
 }
 
 impl Store {
@@ -150,7 +159,7 @@ impl Store {
         now: Timestamp,
     ) -> Result<Self, StoreError> {
         let path = path.into();
-        let doc = match fs::read(&path) {
+        let mut doc = match fs::read(&path) {
             Ok(bytes) => AutoCommit::load(&bytes).map_err(|source| StoreError::NotADocument {
                 path: path.clone(),
                 source: Box::new(source),
@@ -159,11 +168,13 @@ impl Store {
             Err(source) => return Err(StoreError::Read { path, source }),
         };
         let index = events::build_index(&doc, &zones)?;
+        let saved_heads = doc.get_heads();
         let mut store = Self {
             path,
             doc,
             zones: Box::new(zones),
             index,
+            saved_heads,
         };
         store.purge_deleted(now)?;
         Ok(store)
@@ -186,6 +197,13 @@ impl Store {
 
     /// Adds a type under a fresh id, in the palette colour fewest types use, and saves the document.
     pub fn add_type(&mut self, name: TypeName) -> Result<Type, StoreError> {
+        let added = self.insert_type(name)?;
+        self.save()?;
+        Ok(added)
+    }
+
+    /// Adds a type as [`Store::add_type`] does, without saving.
+    fn insert_type(&mut self, name: TypeName) -> Result<Type, StoreError> {
         let stored: MaybeMissing<HashMap<String, StoredColor>> =
             hydrate_prop(&self.doc, ROOT, TYPES)?;
         let in_use = match stored {
@@ -210,7 +228,6 @@ impl Store {
                 color: color.name().to_owned(),
             },
         )?;
-        self.save()?;
         Ok(Type {
             id,
             name,
@@ -288,7 +305,17 @@ impl Store {
             .map_err(|source| StoreError::Write {
                 path: self.path.clone(),
                 source,
-            })
+            })?;
+        self.saved_heads = self.doc.get_heads();
+        Ok(())
+    }
+
+    /// Saves when the document changed since it was last read or written.
+    fn save_if_changed(&mut self) -> Result<(), StoreError> {
+        if self.doc.get_heads() == self.saved_heads {
+            return Ok(());
+        }
+        self.save()
     }
 }
 
@@ -338,7 +365,7 @@ mod tests {
     impl Zones for TestZones {
         fn get(&self, name: &TimeZoneName) -> Option<TimeZone> {
             match name.as_str() {
-                "Europe/Amsterdam" => Some(AMSTERDAM.clone()),
+                "Europe/Amsterdam" | "Europe/Berlin" => Some(AMSTERDAM.clone()),
                 "UTC" => Some(TimeZone::UTC),
                 _ => None,
             }

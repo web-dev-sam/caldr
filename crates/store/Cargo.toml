@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 caldr-core.workspace = true
+# Imports arrive as `caldr-ics` calendars; exports leave as its text.
+caldr-ics.workspace = true
 # `serde`: device.json keeps when reminders were shown up to.
 jiff = { workspace = true, features = ["serde"] }
 automerge.workspace = true

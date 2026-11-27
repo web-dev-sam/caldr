@@ -1,6 +1,6 @@
 //! Google Calendar's export: a zip holding one `.ics` file per calendar.
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 
 use crate::Calendar;
 use crate::error::{ParseError, Problem};
@@ -79,6 +79,19 @@ pub fn read_zip(bytes: &[u8]) -> Result<Vec<ZipMember>, ZipError> {
         return Err(ZipError::NoCalendars);
     }
     Ok(members)
+}
+
+/// A zip holding each `(name, text)` as a compressed file, in order: caldr's export of every type,
+/// one `.ics` each, as Google's own export is.
+pub fn write_zip(files: &[(&str, &str)]) -> zip::result::ZipResult<Vec<u8>> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (name, text) in files {
+        writer.start_file(*name, options)?;
+        writer.write_all(text.as_bytes())?;
+    }
+    Ok(writer.finish()?.into_inner())
 }
 
 /// What is left to unpack and parse.

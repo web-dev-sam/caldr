@@ -7,7 +7,7 @@
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Manager, Runtime, Window, WindowEvent};
+use tauri::{App, AppHandle, DragDropEvent, Manager, Runtime, Window, WindowEvent};
 
 use crate::settings::DeviceState;
 
@@ -32,10 +32,14 @@ pub fn setup(app: &App, close_to_tray: bool) -> tauri::Result<()> {
 }
 
 /// Closing the window hides it to the tray while there is one and that setting is on; otherwise the
-/// window closes and caldr quits.
+/// window closes and caldr quits. A calendar file dropped on it goes to the import page.
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else {
-        return;
+    let api = match event {
+        WindowEvent::CloseRequested { api, .. } => api,
+        WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+            return crate::transfer::dropped(window, paths);
+        }
+        _ => return,
     };
     let app = window.app_handle();
     let to_tray = app.tray_by_id(TRAY).is_some()

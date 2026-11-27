@@ -45,19 +45,21 @@ import { topBarView } from './topBar'
 export type ViewInputs = Readonly<{
   /** The settings page's address, for the link at the foot of the sidebar. */
   settingsHref: string
+  /** The import and export page's address, for the link above it. */
+  transferHref: string
 }>
 
 /** The types on the left (a drawer on a narrow window), the top bar and the grid in the middle, the
  *  editor panel on the right (a bottom sheet on a narrow window). */
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
-  (model, { settingsHref }, h) => {
+  (model, { settingsHref, transferHref }, h) => {
     const types = AsyncData.getOrElse(model.types, () => [])
     const maybeClock = AsyncData.getData(model.clock)
     return h.div(
       [h.Class('flex h-dvh overflow-hidden')],
       [
         h.h1([h.Class('sr-only')], ['caldr']),
-        sidebarView(model, settingsHref, h),
+        sidebarView(model, settingsHref, transferHref, h),
         drawerBackdropView(model, h),
         h.main(
           [h.Class('relative flex min-w-0 flex-1 flex-col')],

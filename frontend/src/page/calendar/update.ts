@@ -1550,3 +1550,19 @@ const reloadTypes = (model: Model): UpdateReturn =>
       commands: [ListTypes()],
     }),
   })
+
+/** The document changed elsewhere (an import): the types and the days around the place on screen
+ *  are asked for again; an open draft and the Undo toast stay. */
+// NOTE: threaded by hand: `reloadTypes` has the page's OutMessage-carrying return type, which
+// `Update.combine`'s steps refuse, though it never sends one.
+export const changedDocument = (model: Model): UpdateReturn => {
+  const typesReloaded = reloadTypes(model)
+  const gridsRefetched = refetch(typesReloaded.model)
+  return {
+    model: gridsRefetched.model,
+    commands: [
+      ...(typesReloaded.commands ?? []),
+      ...(gridsRefetched.commands ?? []),
+    ],
+  }
+}

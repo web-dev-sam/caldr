@@ -118,6 +118,12 @@ screenshot out data="":
 reminder-check:
     scripts/reminder-check
 
+# Google export (or any .ics) into a scratch data folder, as the app imports it, without the app: prints what
+# came in, what was not kept, and this week's occurrences to compare with Google. A data folder given is kept,
+# so a second run shows a re-import adds nothing, and `just screenshot <png> <data folder>` shows it.
+import-check file data="":
+    cargo run --quiet -p caldr-store --example import_check -- "{{ file }}" "{{ data }}"
+
 # Dev only: key press to painted grid in the debug app (dev frontend) on a virtual display, from an empty data
 # folder or the one given; prints the app's `nav-timing` lines and a summary. A proxy: software rendering.
 nav-timing data="" rounds="15":

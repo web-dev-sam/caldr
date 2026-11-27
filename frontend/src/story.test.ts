@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Settings } from './page'
+import { Calendar, Settings, Transfer } from './page'
 import {
   AppRoute,
   homeRouter,
@@ -16,6 +16,7 @@ import {
   placeOf,
   placeRouter,
   settingsRouter,
+  transferRouter,
   urlToAppRoute,
 } from './route'
 import { NavigateInternal, RedirectInternal, update } from './update'
@@ -24,6 +25,7 @@ const at = (route: AppRoute): Model => ({
   route,
   calendar: Calendar.init(Option.none()).model,
   settings: Settings.init().model,
+  transfer: Transfer.init().model,
 })
 
 const url = (path: string) =>
@@ -148,6 +150,7 @@ describe('update', () => {
         route: AppRoute.Calendar(shown),
         calendar: Calendar.init(Option.some(shown)).model,
         settings: Settings.init().model,
+        transfer: Transfer.init().model,
       }),
       message(
         calendarMessage(
@@ -226,6 +229,7 @@ describe('update', () => {
           clock: () => AsyncData.Success({ data: clock }),
         }),
         settings: Settings.init().model,
+        transfer: Transfer.init().model,
       }),
       message(
         calendarMessage(
@@ -279,6 +283,7 @@ describe('update', () => {
           clock: () => AsyncData.Success({ data: clock }),
         }),
         settings: Settings.init().model,
+        transfer: Transfer.init().model,
       }),
       message(Message.ChangedUrl({ url: url('/week/2026-02-30') })),
       Command.expectNone(),
@@ -343,6 +348,85 @@ describe('update', () => {
           AsyncData.Success({ data: settings }),
         )
       }),
+    )
+  })
+
+  test('a file dropped on the calendar is imported on the import page', () => {
+    const path = '/home/ana/you@gmail.com.zip'
+    story(
+      update,
+      given(at(AppRoute.Home())),
+      message(
+        Message.GotTransferMessage({
+          message: Transfer.Message.DroppedFile({ path }),
+        }),
+      ),
+      Command.expectExact(
+        Transfer.ImportFile({ path }),
+        NavigateInternal({ url: transferRouter() }),
+      ),
+      model(model => {
+        expect(model.transfer.import).toEqual(Transfer.Import.Importing())
+      }),
+      Command.resolveAll(
+        [NavigateInternal, Message.CompletedNavigateInternal()],
+        [
+          Transfer.ImportFile,
+          Transfer.Message.FailedImportFile({
+            reason: "Couldn't read that file.",
+          }),
+        ],
+      ),
+    )
+  })
+
+  test('an import refreshes the calendar, keeping what it has open', () => {
+    const report = {
+      fileName: 'you@gmail.com.zip',
+      calendars: [],
+      unreadable: [],
+    }
+    const importing = modifyFields(at(AppRoute.Import()), {
+      calendar: calendar =>
+        modifyFields(calendar, {
+          clock: () => AsyncData.Success({ data: clock }),
+          types: () => AsyncData.Success({ data: [] }),
+        }),
+      transfer: transfer =>
+        modifyFields(transfer, {
+          import: () => Transfer.Import.Importing(),
+        }),
+    })
+    story(
+      update,
+      given(importing),
+      message(
+        Message.GotTransferMessage({
+          message: Transfer.Message.SucceededImportFile({ report }),
+        }),
+      ),
+      model(model => {
+        expect(model.calendar.types).toEqual(AsyncData.Refreshing({ data: [] }))
+        expect(model.calendar.clock).toEqual(importing.calendar.clock)
+        expect(model.calendar.editor).toEqual(importing.calendar.editor)
+        expect(model.calendar.toast).toEqual(importing.calendar.toast)
+        expect(model.transfer.import).toEqual(
+          Transfer.Import.Imported({ report }),
+        )
+      }),
+      Command.expectExact(Transfer.ListExportTypes(), Calendar.ListTypes()),
+      Command.resolveAll(
+        [
+          Transfer.ListExportTypes,
+          Transfer.Message.SettledListExportTypes({
+            result: Result.succeed([]),
+          }),
+        ],
+        [
+          Calendar.ListTypes,
+          Calendar.Message.SettledListTypes({ result: Result.succeed([]) }),
+        ],
+      ),
     )
   })
 })

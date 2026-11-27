@@ -20,7 +20,7 @@ mod write;
 use jiff::civil::{Date, DateTime, Weekday};
 use jiff::{SpanFieldwise, Timestamp};
 
-pub use archive::{MemberError, ZipError, ZipMember, read_zip};
+pub use archive::{MemberError, ZipError, ZipMember, read_zip, write_zip};
 pub use error::{ParseError, Problem};
 pub use export::{ExportEvent, caldr_event_id, caldr_uid, export_events};
 pub use import::{CalendarImport, ImportedEvent, ReportLine, import_calendar};
