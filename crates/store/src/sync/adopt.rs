@@ -20,6 +20,8 @@ impl Store {
     /// - A type it has by id stays as it has it. A type the same in all but id (name without
     ///   regard to case, colour, default reminder) is that type, and the events in it move along;
     ///   a type that differs in anything is kept beside it, so no event changes colour or reminder.
+    ///   This device's untouched first type (in a document with no events) is left out, as import
+    ///   takes it over: an empty device joins with the shown calendar's types alone.
     /// - An event it has by id, or imported from the same `UID`, is that event: the check-offs and
     ///   changed occurrences only this device has are added to it, each being a key of its own.
     /// - Fields this build does not know are copied too.
@@ -35,7 +37,9 @@ impl Store {
             merged.merge(&mut adopted)?;
             merged
         } else {
-            let renamed = copy_types(&self.doc, &mut adopted, &their_types)?;
+            let spare = self.untouched_first_type(&self.list_types()?)?;
+            let spare = spare.map(|kind| kind.id.to_string());
+            let renamed = copy_types(&self.doc, &mut adopted, &their_types, spare.as_deref())?;
             copy_events(&self.doc, &mut adopted, &their_events, &renamed)?;
             adopted
         };
@@ -86,12 +90,13 @@ fn likeness(doc: &AutoCommit, kind: &ObjId) -> Result<Option<Likeness>, StoreErr
     }))
 }
 
-/// Copies `from`'s types into `types`, `to`'s map of them, except those `to` has by id or alike.
-/// Returns the types matched as alike: own id → `to`'s id.
+/// Copies `from`'s types into `types`, `to`'s map of them, except `left_out` and those `to` has by
+/// id or alike. Returns the types matched as alike: own id → `to`'s id.
 fn copy_types(
     from: &AutoCommit,
     to: &mut AutoCommit,
     types: &ObjId,
+    left_out: Option<&str>,
 ) -> Result<HashMap<String, String>, StoreError> {
     let mut renamed = HashMap::new();
     let Some(mine) = root_map(from, TYPES)? else {
@@ -107,7 +112,7 @@ fn copy_types(
     }
     for item in from.map_range(&mine, ..) {
         let key = item.key.as_ref();
-        if to.get(types, key)?.is_some() {
+        if left_out == Some(key) || to.get(types, key)?.is_some() {
             continue;
         }
         if matches!(item.value, ValueRef::Object(ObjType::Map))

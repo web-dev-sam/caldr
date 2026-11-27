@@ -48,7 +48,9 @@ any is dialed, as each would get a guess.
 
 **Adoption.** The joining device adopts; the showing device creates `types` and `events` first. Its
 own types are copied in by id, or become a shown type alike in name (case aside), colour and default
-reminder, so no reminder changes silently. Its events are copied by id; one the document already has
+reminder, so no reminder changes silently. Its untouched first type, in a document with no events
+(the one import takes over), is left out: an empty device would otherwise add a second "Personal"
+beside a recoloured one. Its events are copied by id; one the document already has
 (by id or imported `UID`) gains the check-offs and changed occurrences it lacks. A device paired with
 others refuses to join another group until it unpairs them: they would meet a document they never
 held. The `events` map's id names the document; sessions check it under the store lock on every

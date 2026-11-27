@@ -450,6 +450,67 @@ fn adoption_keeps_a_type_that_differs_and_points_moved_occurrences_at_kept_types
     assert_eq!(on_ninth.type_id, shown_personal.id, "Personal was alike");
 }
 
+/// An empty device's untouched "Personal" is not copied in beside the shown calendar's own, whose
+/// colour differs; a first type that was renamed, recoloured or holds an event is.
+#[test]
+fn adoption_leaves_out_only_an_untouched_first_type() {
+    let untouched = caldr_core::Color::least_used([]);
+    let others: Vec<_> = caldr_core::Color::ALL
+        .into_iter()
+        .filter(|color| *color != untouched)
+        .collect();
+    let folder = tempfile::tempdir().unwrap();
+    let mut shown = open(folder.path().join("shown.automerge"));
+    let personal = shown.add_first_type().unwrap().unwrap();
+    shown
+        .update_type(
+            personal.id,
+            TypeChange {
+                color: Some(others[0]),
+                ..TypeChange::default()
+            },
+        )
+        .unwrap();
+    shown.prepare_to_share().unwrap();
+    let shown_types = shown.list_types().unwrap();
+
+    let mut empty = open(folder.path().join("empty.automerge"));
+    empty.add_first_type().unwrap();
+    empty.adopt(shown.doc.fork()).unwrap();
+    assert_eq!(empty.list_types().unwrap(), shown_types);
+
+    let renamed = TypeChange {
+        name: Some(name("Home")),
+        ..TypeChange::default()
+    };
+    let recoloured = TypeChange {
+        color: Some(others[1]),
+        ..TypeChange::default()
+    };
+    for (case, change, with_event) in [
+        ("renamed", Some(renamed), false),
+        ("recoloured", Some(recoloured), false),
+        ("with an event", None, true),
+    ] {
+        let mut joining = open(folder.path().join(format!("{case}.automerge")));
+        let own = joining.add_first_type().unwrap().unwrap();
+        if let Some(change) = change {
+            joining.update_type(own.id, change).unwrap();
+        }
+        if with_event {
+            joining
+                .add_event(new_event(own.id, "Run", date(2026, 11, 6)))
+                .unwrap();
+        }
+        let kept = joining.list_types().unwrap()[0].clone();
+        joining.adopt(shown.doc.fork()).unwrap();
+        let types = joining.list_types().unwrap();
+        assert_eq!(types.len(), 2, "{case}");
+        assert!(types.contains(&kept), "{case}");
+        assert!(types.contains(&shown_types[0]), "{case}");
+    }
+}
+
 /// The same imported event on both devices is kept once, with the check-offs of both.
 #[test]
 fn adoption_combines_the_check_offs_of_an_event_both_devices_imported() {
