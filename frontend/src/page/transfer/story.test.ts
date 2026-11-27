@@ -1,5 +1,13 @@
 import { Option, Result } from 'effect'
-import { Command, given, message, model, story } from 'foldkit/story'
+import {
+  Command,
+  expectNoOutMessage,
+  expectOutMessage,
+  given,
+  message,
+  model,
+  story,
+} from 'foldkit/story'
 import { describe, expect, test } from 'vitest'
 
 import {
@@ -8,7 +16,7 @@ import {
   ImportFile,
   ListExportTypes,
 } from './command'
-import { Message } from './message'
+import { Message, OutMessage } from './message'
 import { Export, Import, type Model, TypesData } from './model'
 import { init, opened, update } from './update'
 
@@ -76,6 +84,7 @@ describe('update', () => {
         expect(model.import).toEqual(Import.Importing())
       }),
       Command.resolve(ImportFile, Message.SucceededImportFile({ report })),
+      expectOutMessage(OutMessage.Imported()),
       model(model => {
         expect(model.import).toEqual(Import.Imported({ report }))
         expect(model.types).toEqual(TypesData.Refreshing({ data: [work] }))
@@ -103,12 +112,35 @@ describe('update', () => {
     )
   })
 
+  test('a picker that fails to open says why, and the next click opens it again', () => {
+    const reason = 'caldr stopped working on that; try again.'
+    story(
+      update,
+      given(shown),
+      message(Message.ClickedImportFile()),
+      Command.resolve(
+        ChooseImportFile,
+        Message.FailedChooseImportFile({ reason }),
+      ),
+      model(model => {
+        expect(model.import).toEqual(Import.Failed({ reason }))
+      }),
+      message(Message.ClickedImportFile()),
+      Command.expectExact(ChooseImportFile()),
+      Command.resolve(
+        ChooseImportFile,
+        Message.SucceededChooseImportFile({ maybePath: Option.none() }),
+      ),
+    )
+  })
+
   test('a file that is no calendar says so', () => {
     const reason = "Couldn't read that file: it is not a calendar file."
     story(
       update,
       given(shown),
       message(Message.DroppedFile({ path: '/home/ana/notes.zip' })),
+      expectOutMessage(OutMessage.ReceivedDrop()),
       Command.resolve(ImportFile, Message.FailedImportFile({ reason })),
       model(model => {
         expect(model.import).toEqual(Import.Failed({ reason }))
@@ -121,6 +153,7 @@ describe('update', () => {
       update,
       given({ ...shown, import: Import.Importing() }),
       message(Message.DroppedFile({ path: '/b.ics' })),
+      expectNoOutMessage(),
       Command.expectNone(),
       model(model => {
         expect(model.import).toEqual(Import.Importing())
@@ -148,6 +181,49 @@ describe('update', () => {
       ),
       model(model => {
         expect(model.export).toEqual(Export.Idle())
+      }),
+    )
+  })
+
+  test('an export that fails says why, and the buttons work again', () => {
+    const reason = "Couldn't save the file."
+    story(
+      update,
+      given(shown),
+      message(Message.ClickedExport({ maybeTypeId: Option.none() })),
+      Command.resolve(ExportTo, Message.FailedExportTo({ reason })),
+      model(model => {
+        expect(model.export).toEqual(Export.Failed({ reason }))
+      }),
+      message(Message.ClickedExport({ maybeTypeId: Option.none() })),
+      Command.expectExact(ExportTo({ maybeTypeId: Option.none() })),
+      Command.resolve(
+        ExportTo,
+        Message.SucceededExportTo({ maybeFileName: Option.none() }),
+      ),
+    )
+  })
+
+  test('types that fail to load can be asked for again', () => {
+    const reason = 'caldr stopped working on that; try again.'
+    story(
+      update,
+      given(init().model),
+      message(Message.SettledListExportTypes({ result: Result.fail(reason) })),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Failure({ error: reason }))
+      }),
+      message(Message.ClickedRetryListExportTypes()),
+      Command.expectExact(ListExportTypes()),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Loading())
+      }),
+      Command.resolve(
+        ListExportTypes,
+        Message.SettledListExportTypes({ result: Result.succeed([work]) }),
+      ),
+      model(model => {
+        expect(model.types).toEqual(TypesData.Success({ data: [work] }))
       }),
     )
   })

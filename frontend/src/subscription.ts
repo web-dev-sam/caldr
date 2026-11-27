@@ -12,13 +12,11 @@ import { AppRoute } from './route'
  *  changed, files dropped on the window and sync's status, on every page. */
 export const subscriptions = Subscription.aggregate(
   Subscription.lift(Calendar.subscriptions)<Model, Message>({
-    read: model =>
-      AppRoute.guards.NotFound(model.route) ||
-      AppRoute.guards.Settings(model.route) ||
-      AppRoute.guards.Import(model.route) ||
-      AppRoute.guards.Devices(model.route)
-        ? Option.none()
-        : Option.some(model.calendar),
+    read: model => Option.some(model.calendar),
+    when: ({ route }) =>
+      AppRoute.guards.Home(route) ||
+      AppRoute.guards.Calendar(route) ||
+      AppRoute.guards.Month(route),
     toParentMessage: message => Message.GotCalendarMessage({ message }),
   }),
   Subscription.lift(Calendar.documentSubscriptions)<Model, Message>({

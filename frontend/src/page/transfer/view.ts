@@ -121,7 +121,7 @@ const reportView = (
           Option.match(Option.fromNullishOr(report.fileName), {
             onNone: () => 'Imported.',
             onSome: name => `Imported ${name}.`,
-          }),
+          }) + skippedSentence(report.unreadable),
         ],
       ),
       h.ul(
@@ -177,6 +177,17 @@ const reportView = (
     ],
   )
 }
+
+/** Part of the announced status line: a calendar that was not imported is shown below in red,
+ *  which a screen reader would otherwise never hear about. */
+const skippedSentence = (unreadable: ImportReport['unreadable']): string =>
+  Array.match(unreadable, {
+    onEmpty: () => '',
+    onNonEmpty: skipped =>
+      skipped.length === 1
+        ? ' 1 calendar was not imported.'
+        : ` ${skipped.length} calendars were not imported.`,
+  })
 
 const calendarView = (
   { kind, added, updated, unchanged }: CalendarReport,

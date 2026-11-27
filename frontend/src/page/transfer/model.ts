@@ -27,7 +27,6 @@ export const Export = defineTaggedUnion({
   Exported: { fileName: Schema.String },
   Failed: { reason: Schema.String },
 })
-export type Export = typeof Export.Type
 
 export const Model = Schema.Struct({
   /** The types to export, one by one. */

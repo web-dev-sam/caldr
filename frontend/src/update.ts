@@ -70,17 +70,20 @@ const foldCalendarOutMessage = Calendar.OutMessage.match<
     }),
 })
 
+/** Where the calendar lives in the root and how its Messages and OutMessages come up, shared by
+ *  every calendar entry point. */
+const calendarChild = {
+  read: (model: Model) => Option.some(model.calendar),
+  write: (model: Model, nextCalendar: Calendar.Model) =>
+    modifyFields(model, { calendar: () => nextCalendar }),
+  toParentMessage: (message: Calendar.Message) =>
+    Message.GotCalendarMessage({ message }),
+  foldOutMessage: foldCalendarOutMessage,
+}
+
 const foldCalendarEntry = <Input>(
   update: (calendar: Calendar.Model, input: Input) => Calendar.UpdateReturn,
-) =>
-  Update.foldChild({
-    update,
-    read: (model: Model) => Option.some(model.calendar),
-    write: (model, nextCalendar) =>
-      modifyFields(model, { calendar: () => nextCalendar }),
-    toParentMessage: message => Message.GotCalendarMessage({ message }),
-    foldOutMessage: foldCalendarOutMessage,
-  })
+) => Update.foldChild({ update, ...calendarChild })
 
 const foldCalendar = foldCalendarEntry(Calendar.update)
 
@@ -88,9 +91,10 @@ const foldCalendarPlace = foldCalendarEntry(Calendar.changedPlace)
 
 /** An import changed the document: the calendar asks for its types and days again, keeping an
  *  open draft and the Undo toast. */
-const foldCalendarChanged = foldCalendarEntry(
-  (calendar: Calendar.Model, _: void) => Calendar.changedDocument(calendar),
-)
+const foldCalendarChanged = Update.foldChildStep({
+  update: Calendar.changedDocument,
+  ...calendarChild,
+})
 
 const foldSettings = Update.foldChild({
   update: Settings.update,
@@ -122,7 +126,7 @@ const foldTransfer = Update.foldChild({
             model,
             commands: [NavigateInternal({ url: transferRouter() })],
           },
-    Imported: () => model => foldCalendarChanged(model, undefined),
+    Imported: () => foldCalendarChanged,
   }),
 })
 

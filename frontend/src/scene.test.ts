@@ -1,5 +1,8 @@
-import { Option } from 'effect'
+import { Option, Result } from 'effect'
+import { AsyncData } from 'foldkit'
 import {
+  Command,
+  click,
   expect,
   given,
   label,
@@ -9,6 +12,7 @@ import {
   type,
   within,
 } from 'foldkit/scene'
+import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
 import { type Model } from './model'
@@ -114,6 +118,71 @@ describe('app', () => {
       expect(role('heading', { name: 'Settings' })).toExist(),
       expect(role('link', { name: 'Calendar' })).toHaveAttr('href', '/'),
       expect(role('button', { name: 'New event' })).not.toExist(),
+    )
+  })
+
+  test('a file imported on the import page makes the calendar ask for its types and days again', () => {
+    const shown = { view: 'week' as const, date: '2026-11-23' }
+    // The calendar keeps the weeks on either side ready, so all three are read again.
+    const weeks = ['2026-11-16', '2026-11-23', '2026-11-30'].map(date => ({
+      view: 'week' as const,
+      date,
+    }))
+    const path = '/home/ana/you@gmail.com.zip'
+    scene(
+      { update, view },
+      given({
+        ...at(AppRoute.Import()),
+        calendar: modifyFields(Calendar.init(Option.some(shown)).model, {
+          types: () => AsyncData.Success({ data: [] }),
+        }),
+      }),
+      click(role('button', { name: 'Import a file…' })),
+      Command.resolve(
+        Transfer.ChooseImportFile,
+        Transfer.Message.SucceededChooseImportFile({
+          maybePath: Option.some(path),
+        }),
+      ),
+      Command.resolve(
+        Transfer.ImportFile,
+        Transfer.Message.SucceededImportFile({
+          report: {
+            fileName: 'you@gmail.com.zip',
+            calendars: [],
+            unreadable: [],
+          },
+        }),
+      ),
+      Command.expectExact(
+        Transfer.ListExportTypes(),
+        Calendar.ListTypes(),
+        ...weeks.map(place => Calendar.LoadGrid({ place, generation: 1 })),
+      ),
+      expect(role('status')).toHaveText('Imported you@gmail.com.zip.'),
+      Command.resolveAll(
+        [
+          Transfer.ListExportTypes,
+          Transfer.Message.SettledListExportTypes({
+            result: Result.succeed([]),
+          }),
+        ],
+        [
+          Calendar.ListTypes,
+          Calendar.Message.SettledListTypes({ result: Result.succeed([]) }),
+        ],
+        ...weeks.map(
+          place =>
+            [
+              Calendar.LoadGrid({ place, generation: 1 }),
+              Calendar.Message.SettledLoadGrid({
+                place,
+                generation: 1,
+                result: Result.fail("Couldn't read the calendar."),
+              }),
+            ] as const,
+        ),
+      ),
     )
   })
 })

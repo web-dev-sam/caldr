@@ -95,7 +95,9 @@ describe('view', () => {
         ListExportTypes,
         Message.SettledListExportTypes({ result: Result.succeed([work]) }),
       ),
-      expect(text('Imported you@gmail.com.zip.')).toExist(),
+      expect(role('status')).toHaveText(
+        'Imported you@gmail.com.zip. 1 calendar was not imported.',
+      ),
       expect(text('5 added, 1 updated, 2 unchanged')).toExist(),
       expect(text('1 thing was not kept as written')).toExist(),
       expect(
@@ -157,6 +159,84 @@ describe('view', () => {
       { update, view: sceneView },
       given({ ...shown, types: TypesData.Success({ data: [] }) }),
       expect(text('No types to export yet.')).toExist(),
+    )
+  })
+
+  test('the announced report counts the calendars that were not imported', () => {
+    const broken = { name: 'broken', reason: 'line 2: no END:VCALENDAR' }
+    scene(
+      { update, view: sceneView },
+      given({
+        ...shown,
+        import: Import.Imported({
+          report: { ...report, unreadable: [broken, broken] },
+        }),
+      }),
+      expect(role('status')).toHaveText(
+        'Imported you@gmail.com.zip. 2 calendars were not imported.',
+      ),
+    )
+    scene(
+      { update, view: sceneView },
+      given({
+        ...shown,
+        import: Import.Imported({ report: { ...report, unreadable: [] } }),
+      }),
+      expect(role('status')).toHaveText('Imported you@gmail.com.zip.'),
+    )
+  })
+
+  test('a picker that fails to open says why, and can be opened again', () => {
+    scene(
+      { update, view: sceneView },
+      given(shown),
+      click(role('button', { name: 'Import a file…' })),
+      Command.resolve(
+        ChooseImportFile,
+        Message.FailedChooseImportFile({
+          reason: 'caldr stopped working on that; try again.',
+        }),
+      ),
+      expect(role('alert')).toHaveText(
+        'caldr stopped working on that; try again.',
+      ),
+      expect(role('button', { name: 'Import a file…' })).toBeEnabled(),
+    )
+  })
+
+  test('an export that fails says why, and can be tried again', () => {
+    scene(
+      { update, view: sceneView },
+      given(shown),
+      click(role('button', { name: 'Export everything' })),
+      Command.resolve(
+        ExportTo,
+        Message.FailedExportTo({ reason: "Couldn't save the file." }),
+      ),
+      expect(role('alert')).toHaveText("Couldn't save the file."),
+      expect(role('button', { name: 'Export everything' })).toBeEnabled(),
+    )
+  })
+
+  test('types that failed to load explain why and can be asked for again', () => {
+    scene(
+      { update, view: sceneView },
+      given({
+        ...shown,
+        types: TypesData.Failure({
+          error: 'caldr stopped working on that; try again.',
+        }),
+      }),
+      expect(role('alert')).toHaveText(
+        'caldr stopped working on that; try again.',
+      ),
+      click(role('button', { name: 'Try again' })),
+      Command.expectExact(ListExportTypes()),
+      Command.resolve(
+        ListExportTypes,
+        Message.SettledListExportTypes({ result: Result.succeed([work]) }),
+      ),
+      expect(role('button', { name: 'Export Work' })).toExist(),
     )
   })
 })
