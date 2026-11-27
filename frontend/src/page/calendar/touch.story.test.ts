@@ -11,7 +11,7 @@ import {
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
-import { LoadGrid, LocatePress, TickHaptic } from './command'
+import { LayOutDraft, LoadGrid, LocatePress, TickHaptic } from './command'
 import * as Editor from './editor'
 import { FocusTitle } from './editor/command'
 import { Panel } from './editor/model'
@@ -19,6 +19,7 @@ import {
   answer,
   dentist,
   emptyGrid,
+  laidOutDraft,
   located,
   month,
   moveTo,
@@ -89,9 +90,28 @@ describe('touch', () => {
       located(5, 4, 14 * 60 + 14),
       moveTo(fingerId, 603, 404, 4, 14 * 60 + 19),
       reachLongPress(5),
-      Command.expectExact(TickHaptic(), FocusTitle()),
+      Command.expectExact(
+        TickHaptic(),
+        FocusTitle(),
+        LayOutDraft({
+          ask: {
+            view: 'week',
+            date: '2026-11-23',
+            generation: 0,
+            when: {
+              kind: 'timed',
+              date: '2026-11-27',
+              time: '14:10',
+              zone: 'Europe/Amsterdam',
+              duration: 20,
+            },
+          },
+          request: 1,
+        }),
+      ),
       Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model)).toMatchObject({
           date: '2026-11-27',
@@ -303,6 +323,7 @@ describe('touch', () => {
       reachLongPress(5),
       Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model).date).toBe('2026-11-27')
       }),

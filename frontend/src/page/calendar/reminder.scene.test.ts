@@ -21,7 +21,7 @@ import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
 import { type Occurrence } from '../../backend'
-import { LocatePress, gridScrollerId } from './command'
+import { LayOutDraft, LocatePress, gridScrollerId } from './command'
 import * as Editor from './editor'
 import {
   AddEvent,
@@ -36,6 +36,7 @@ import {
   dentist,
   dentistBlockId,
   home,
+  laidOutDraft,
   refetchedWeek,
   seriesShown,
   standup,
@@ -108,6 +109,7 @@ const pressFridayAfternoon = [
     Message.ReleasedPointer({ pointerId: 0, clientX: 0, clientY: 412 }),
   ),
   Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+  Command.resolve(LayOutDraft, laidOutDraft(1)),
 ] as const
 
 const fridayLunch = {

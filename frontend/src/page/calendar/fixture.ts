@@ -1,6 +1,7 @@
 import { Array, Option, Result } from 'effect'
 import { AsyncData } from 'foldkit'
 import { Command, message } from 'foldkit/story'
+import { modifyFields } from 'foldkit/struct'
 
 import {
   type Clock,
@@ -17,6 +18,7 @@ import {
   SaveDrop,
   gridScrollerId,
 } from './command'
+import { draftAskOf } from './draft'
 import * as Editor from './editor'
 import { Message, type Press } from './message'
 import {
@@ -36,6 +38,7 @@ import {
   Screen,
   Toast,
   TypesData,
+  noDraftLayout,
 } from './model'
 import { Undo } from './series'
 import { addDays, addMinutes, minuteOf } from './time'
@@ -65,6 +68,7 @@ export const gridAtRest = {
   drawer: Drawer.Closed(),
   editor: Editor.closed,
   gesture: Gesture.Idle(),
+  draftLayout: noDraftLayout,
   drops: [],
   dropNote: DropNote.None(),
   lastDropRequest: 0,
@@ -89,6 +93,7 @@ export const emptyGrid = (
   allDayRows: 0,
   allDay: [],
   timed: [],
+  draft: [],
 })
 
 /** Thursday 26 November 2026, 10:04:30 in Amsterdam. */
@@ -170,6 +175,7 @@ export const week: TimeGrid = {
       columns: 1,
     },
   ],
+  draft: [],
 }
 
 export const day: TimeGrid = {
@@ -189,6 +195,7 @@ export const day: TimeGrid = {
       columns: 1,
     },
   ],
+  draft: [],
 }
 
 /** A short meeting on Tuesday 10 November, the `n`th of a busy day. */
@@ -273,6 +280,10 @@ export const answer = (place: Place, grid: TimeGrid, generation = 0) =>
       result: Result.succeed(grid),
     }),
   ] as const
+
+/** Rust's answer to `LayOutDraft` request `request`: `grid`, with the open draft among its events. */
+export const laidOutDraft = (request: number, grid: TimeGrid = week) =>
+  Message.SettledLayOutDraft({ request, result: Result.succeed(grid) })
 
 /** The grids asked for again after a save on `weekShown`: Thursday's week and the weeks around it. */
 export const refetchedWeek = [
@@ -442,6 +453,17 @@ export const releaseAt = (
   clientX: number,
   clientY: number,
 ) => message(Message.ReleasedPointer({ pointerId, clientX, clientY }))
+
+/** `model`, its open draft's layout already asked for (request 1), as after the press that opened
+ *  it. */
+export const withDraftAsked = (model: Model): Model =>
+  modifyFields(model, {
+    draftLayout: layout =>
+      modifyFields(layout, {
+        maybeAsked: () => draftAskOf(model),
+        request: () => 1,
+      }),
+  })
 
 export const openFields = (model: Model) =>
   Editor.Panel.match(model.editor.panel, {

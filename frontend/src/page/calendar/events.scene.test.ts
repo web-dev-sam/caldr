@@ -21,6 +21,7 @@ import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
 import {
+  LayOutDraft,
   LoadGrid,
   LocatePress,
   ScrollToMorning,
@@ -39,6 +40,7 @@ import {
   dentist,
   emptyGrid,
   home,
+  laidOutDraft,
   refetchedWeek,
   thursday,
   week,
@@ -77,6 +79,7 @@ const pressFridayAfternoon = [
     Message.ReleasedPointer({ pointerId: 0, clientX: 0, clientY: 412 }),
   ),
   Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+  Command.resolve(LayOutDraft, laidOutDraft(1)),
 ] as const
 
 describe('the week and day views', () => {
@@ -307,6 +310,8 @@ describe('the panel', () => {
       expect(label('Minutes')).not.toHaveAttr('min'),
       expect(label('Minutes')).not.toHaveAttr('step'),
       type(label('Minutes'), '30'),
+      // A new length lays the draft out again; a start the grid cannot place asks nothing.
+      Command.resolve(LayOutDraft, laidOutDraft(2)),
       type(label('Start'), '7:05'),
       submit(newEventPanel),
       Command.expectExact(

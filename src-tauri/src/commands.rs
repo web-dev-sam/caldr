@@ -2,8 +2,8 @@
 //! main thread, which on Android is the UI thread.
 
 use caldr_core::{
-    Color, DefaultReminderInput, EndInput, Event, EventId, EventInput, EventPatch, GridView,
-    OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName,
+    Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput, EventPatch, GridView,
+    OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName, WhenInput,
     parse_start, preview_starts,
 };
 use caldr_store::TypeChange;
@@ -109,20 +109,26 @@ async fn now_and_zone() -> Result<Clock, AppError> {
     .await
 }
 
-/// The day, week or month view around `date`, on the home zone's clock.
+/// The day, week or month view around `date`, on the home zone's clock. With `draft`, the new event
+/// in the panel is laid out among the events as if it were saved (`TimeGrid::draft`).
 #[tauri::command]
 #[specta::specta]
 async fn occurrences(
     shared: State<'_, Shared>,
     view: GridView,
     date: Date,
+    draft: Option<WhenInput>,
 ) -> Result<TimeGrid, AppError> {
     let shared = shared.inner().clone();
     on_worker(move || {
+        let draft = draft.map(|when| when.check(&SystemZones)).transpose()?;
         let (_, home) = zones::home();
         let range = view.range(date, WEEK_START);
         let occurrences = shared.lock().occurrences(range, &home, Timestamp::now())?;
-        Ok(TimeGrid::lay_out(view, date, range, occurrences))
+        let draft = draft
+            .as_ref()
+            .and_then(|when| Draft::new(when, &SystemZones, &home));
+        Ok(TimeGrid::lay_out(view, date, range, occurrences, draft))
     })
     .await
 }

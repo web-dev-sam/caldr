@@ -4,7 +4,12 @@ import { Command, given, message, model, story } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
-import { LocatePress, gridScrollerId, newEventButtonId } from './command'
+import {
+  LayOutDraft,
+  LocatePress,
+  gridScrollerId,
+  newEventButtonId,
+} from './command'
 import * as Editor from './editor'
 import {
   AddEvent,
@@ -17,7 +22,16 @@ import {
 import { Panel, PlaceList, Saving, Target } from './editor/model'
 import { followType } from './editor/reminder'
 import { noRepeat } from './editor/repeat'
-import { dentist, home, refetchedWeek, week, weekShown, work } from './fixture'
+import {
+  dentist,
+  home,
+  laidOutDraft,
+  refetchedWeek,
+  week,
+  weekShown,
+  withDraftAsked,
+  work,
+} from './fixture'
 import { Message } from './message'
 import { GridData, type Model } from './model'
 import { update } from './update'
@@ -69,14 +83,16 @@ const lunchDraft = {
 }
 
 const withEditor = (panel: Panel, lastSaveRequest: number): Model =>
-  modifyFields(shown, {
-    editor: () => ({
-      panel,
-      lastSaveRequest,
-      lastPreviewRequest: 0,
-      lastPlaceRequest: 0,
+  withDraftAsked(
+    modifyFields(shown, {
+      editor: () => ({
+        panel,
+        lastSaveRequest,
+        lastPreviewRequest: 0,
+        lastPlaceRequest: 0,
+      }),
     }),
-  })
+  )
 
 describe('creating an event', () => {
   test('a click on an empty slot opens a draft there, of the first type, with the title focused', () => {
@@ -108,8 +124,26 @@ describe('creating an event', () => {
       message(
         Message.ReleasedPointer({ pointerId: 1, clientX: 600, clientY: 412 }),
       ),
-      Command.expectExact(FocusTitle()),
+      Command.expectExact(
+        FocusTitle(),
+        LayOutDraft({
+          ask: {
+            view: 'week',
+            date: '2026-11-23',
+            generation: 0,
+            when: {
+              kind: 'timed',
+              date: '2026-11-27',
+              time: '14:10',
+              zone: 'Europe/Amsterdam',
+              duration: 20,
+            },
+          },
+          request: 1,
+        }),
+      ),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         const open = openFields(model)
         expect(open.target).toEqual(Target.New())
@@ -133,6 +167,7 @@ describe('creating an event', () => {
       given(shown),
       message(Message.ClickedNewEvent()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model).fields.time).toBe('10:10')
       }),
@@ -186,6 +221,7 @@ describe('creating an event', () => {
       given(shown),
       message(Message.ClickedNewEvent()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       message(editorMessage(Editor.Message.UpdatedTime({ value: '9:5' }))),
       message(editorMessage(Editor.Message.UpdatedDate({ value: '' }))),
       message(editorMessage(Editor.Message.SubmittedEvent())),
@@ -242,6 +278,7 @@ describe('creating an event', () => {
       ),
       message(Message.ClickedNewEvent()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model).fields).toMatchObject({
           date: '2026-11-26',
@@ -258,6 +295,7 @@ describe('creating an event', () => {
       given(shown),
       message(Message.ClickedNewEvent()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       message(editorMessage(Editor.Message.UpdatedTitle({ value: 'Lunch' }))),
       message(editorMessage(Editor.Message.PressedEscape())),
       Command.expectExact(FocusOpener({ elementId: newEventButtonId })),
@@ -274,6 +312,7 @@ describe('creating an event', () => {
       given(shown),
       message(Message.ClickedNewEvent()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       message(editorMessage(Editor.Message.UpdatedTitle({ value: 'Trip' }))),
       message(editorMessage(Editor.Message.ToggledAllDay())),
       message(editorMessage(Editor.Message.UpdatedDays({ value: '3' }))),
@@ -346,6 +385,8 @@ describe('a save that outlives its panel', () => {
         expect(model.editor.panel).toEqual(later)
       }),
       Command.resolveAll(...refetchedWeek),
+      // The save may have moved the events beside the draft: it is laid out again.
+      Command.resolve(LayOutDraft, laidOutDraft(2)),
     )
   })
 })

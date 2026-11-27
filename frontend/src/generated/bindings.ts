@@ -15,8 +15,11 @@ export const commands = {
 	updateType: (id: TypeId, name: string | null, color: Color | null, defaultReminder: DefaultReminderInput | null, options?: InvokeOptions) => __TAURI_INVOKE<Type_Serialize>("update_type", { id, name, color, defaultReminder }, options),
 	/**  The clock and the home zone, which is the system's zone for now. */
 	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
-	/**  The day, week or month view around `date`, on the home zone's clock. */
-	occurrences: (view: GridView, date: string, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date }, options),
+	/**
+	 *  The day, week or month view around `date`, on the home zone's clock. With `draft`, the new event
+	 *  in the panel is laid out among the events as if it were saved (`TimeGrid::draft`).
+	 */
+	occurrences: (view: GridView, date: string, draft: WhenInput | null, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date, draft }, options),
 	addEvent: (event: EventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("add_event", { event }, options),
 	/**  Changes the fields `patch` carries; one sent as `null` stays as it is. */
 	updateEvent: (id: EventId, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("update_event", { id, patch }, options),
@@ -215,6 +218,15 @@ export type Days = number;
 export type DefaultReminderInput = 
 /**  Its events have no reminder unless they set one. */
 { kind: "none" } | { kind: "at"; minutesBefore: number };
+
+/**  One day's part of the draft, laid out as a [`TimedBlock`] is. */
+export type DraftBlock = {
+	day: number,
+	startMinute: number,
+	endMinute: number,
+	column: number,
+	columns: number,
+};
 
 /**  When a [`Repeat::Rule`] or [`Repeat::Cycle`] series stops. Never set for the other kinds. */
 export type End = { kind: "never" } | 
@@ -738,6 +750,8 @@ export type TimeGrid_Deserialize = {
 	allDayRows: number,
 	allDay: AllDayBar_Deserialize[],
 	timed: TimedBlock_Deserialize[],
+	/**  The draft [`TimeGrid::lay_out`] was given, a piece per day it touches; empty without one. */
+	draft: DraftBlock[],
 };
 
 /**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */
@@ -750,6 +764,8 @@ export type TimeGrid_Serialize = {
 	allDayRows: number,
 	allDay: AllDayBar_Serialize[],
 	timed: TimedBlock_Serialize[],
+	/**  The draft [`TimeGrid::lay_out`] was given, a piece per day it touches; empty without one. */
+	draft: DraftBlock[],
 };
 
 /**

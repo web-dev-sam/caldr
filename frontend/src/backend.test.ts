@@ -18,6 +18,7 @@ import {
   loadSettings,
   nowAndZone,
   occurrences,
+  occurrencesWithDraft,
   openLink,
   openPlace,
   palette,
@@ -260,6 +261,7 @@ describe('backend', () => {
           columns: 1,
         },
       ],
+      draft: [],
     }
     const sent: Array<unknown> = []
     mockIPC((command, args) => {
@@ -270,7 +272,40 @@ describe('backend', () => {
       Effect.runPromise(occurrences('week', '2026-11-26')),
     ).resolves.toEqual(grid)
     expect(sent).toEqual([
-      ['occurrences', { view: 'week', date: '2026-11-26' }],
+      ['occurrences', { view: 'week', date: '2026-11-26', draft: null }],
+    ])
+  })
+
+  test('a week with a draft sends its when as typed and decodes its pieces', async () => {
+    const draft = {
+      kind: 'timed',
+      date: '2026-11-26',
+      time: '09:00',
+      zone: 'Europe/Amsterdam',
+      duration: 20,
+    } as const
+    const grid = {
+      view: 'week',
+      days: ['2026-11-23'],
+      previous: '2026-11-19',
+      next: '2026-12-03',
+      allDayRows: 0,
+      allDay: [],
+      timed: [],
+      draft: [
+        { day: 3, startMinute: 540, endMinute: 560, column: 0, columns: 1 },
+      ],
+    }
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return grid
+    })
+    await expect(
+      Effect.runPromise(occurrencesWithDraft('week', '2026-11-26', draft)),
+    ).resolves.toEqual(grid)
+    expect(sent).toEqual([
+      ['occurrences', { view: 'week', date: '2026-11-26', draft }],
     ])
   })
 

@@ -1,4 +1,4 @@
-import { Option } from 'effect'
+import { Array, Option } from 'effect'
 import { Update } from 'foldkit'
 
 import * as LatestRequest from '../../../domain/latestRequest'
@@ -23,14 +23,16 @@ import {
   Screen,
   Toast,
   TypesData,
+  noDraftLayout,
 } from '../model'
 import { type UpdateReturn } from './cases'
 import { checkOffCases } from './checkOff'
+import { askDraftLayout, draftLayoutCases } from './draftLayout'
 import { dropCases } from './drop'
 import { editorCases } from './editor'
 import { gestureCases } from './gestures'
 import { around, fetch, refetch } from './grid'
-import { navigationCases } from './navigation'
+import { navigationCases, changedPlace as showPlace } from './navigation'
 import { scopeCases } from './scope'
 import { reloadTypes, sidebarCases } from './sidebar'
 import { toastCases } from './toast'
@@ -61,6 +63,7 @@ export const init = (
     drawer: Drawer.Closed(),
     editor: Editor.closed,
     gesture: Gesture.Idle(),
+    draftLayout: noDraftLayout,
     drops: [],
     dropNote: DropNote.None(),
     lastDropRequest: LatestRequest.none,
@@ -85,18 +88,41 @@ export const init = (
 
 // UPDATE
 
-/** Each concern handles its own Messages, in the module named after it. */
-export const update = (model: Model, message: Message) =>
-  Message.match<UpdateReturn>(message, {
-    ...sidebarCases(model),
-    ...navigationCases(model),
-    ...editorCases(model),
-    ...gestureCases(model),
-    ...dropCases(model),
-    ...checkOffCases(model),
-    ...scopeCases(model),
-    ...toastCases(model),
-  })
+/** Each concern handles its own Messages, in the module named after it; then the open draft is laid
+ *  out again if what it was laid out for changed. */
+export const update = (model: Model, message: Message): UpdateReturn =>
+  withDraftLayout(
+    Message.match<UpdateReturn>(message, {
+      ...sidebarCases(model),
+      ...navigationCases(model),
+      ...editorCases(model),
+      ...gestureCases(model),
+      ...draftLayoutCases(model),
+      ...dropCases(model),
+      ...checkOffCases(model),
+      ...scopeCases(model),
+      ...toastCases(model),
+    }),
+  )
+
+// NOTE: threaded by hand, keeping the handler's OutMessage, which `Update.combine` drops.
+const withDraftLayout = (handled: UpdateReturn): UpdateReturn => {
+  const laidOut = askDraftLayout(handled.model)
+  return Update.withOutMessage(
+    Array.match([...(handled.commands ?? []), ...(laidOut.commands ?? [])], {
+      onEmpty: () => ({ model: laidOut.model }),
+      onNonEmpty: commands => ({ model: laidOut.model, commands }),
+    }),
+    handled.outMessage,
+  )
+}
+
+/** The address changed (back, forward, or the page choosing its home): the place it names is shown,
+ *  and the open draft laid out again for the grid now on screen. */
+export const changedPlace = (
+  model: Model,
+  maybePlace: Option.Option<Place>,
+): UpdateReturn => withDraftLayout(showPlace(model, maybePlace))
 
 type _HandledOnce = ExpectNone<
   HandledTwice<
@@ -105,6 +131,7 @@ type _HandledOnce = ExpectNone<
       ReturnType<typeof navigationCases>,
       ReturnType<typeof editorCases>,
       ReturnType<typeof gestureCases>,
+      ReturnType<typeof draftLayoutCases>,
       ReturnType<typeof dropCases>,
       ReturnType<typeof checkOffCases>,
       ReturnType<typeof scopeCases>,
@@ -120,11 +147,11 @@ type _HandledOnce = ExpectNone<
 export const changedDocument = (model: Model): UpdateReturn => {
   const typesReloaded = reloadTypes(model)
   const gridsRefetched = refetch(typesReloaded.model)
-  return {
+  return withDraftLayout({
     model: gridsRefetched.model,
     commands: [
       ...(typesReloaded.commands ?? []),
       ...(gridsRefetched.commands ?? []),
     ],
-  }
+  })
 }

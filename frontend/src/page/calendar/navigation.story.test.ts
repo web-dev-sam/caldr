@@ -12,6 +12,7 @@ import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
 import {
+  LayOutDraft,
   LoadClock,
   LoadGrid,
   LogNavTiming,
@@ -26,6 +27,7 @@ import {
   answer,
   clock,
   emptyGrid,
+  laidOutDraft,
   month,
   refetchedWeek,
   thursday,
@@ -535,8 +537,26 @@ describe('keyboard shortcuts', () => {
       update,
       given(weekShown),
       message(Message.PressedShortcut({ shortcut: 'newEvent', pressedAt: 1 })),
-      Command.expectExact(FocusTitle()),
+      Command.expectExact(
+        FocusTitle(),
+        LayOutDraft({
+          ask: {
+            view: 'week',
+            date: '2026-11-23',
+            generation: 0,
+            when: {
+              kind: 'timed',
+              date: '2026-11-26',
+              time: '10:10',
+              zone: 'Europe/Amsterdam',
+              duration: 20,
+            },
+          },
+          request: 1,
+        }),
+      ),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model).fields).toMatchObject({
           kind: 'timed',

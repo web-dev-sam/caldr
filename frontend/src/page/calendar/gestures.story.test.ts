@@ -3,12 +3,13 @@ import { Command, given, message, model, story } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
-import { SaveDrop, gridScrollerId } from './command'
+import { LayOutDraft, SaveDrop, gridScrollerId } from './command'
 import * as Editor from './editor'
 import { FocusTitle, UpdateEvent } from './editor/command'
 import { Panel } from './editor/model'
 import {
   dentist,
+  laidOutDraft,
   located,
   moveTo,
   openFields,
@@ -45,6 +46,7 @@ describe('creating with a mouse', () => {
       }),
       releaseAt(mouseId, 602, 403),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model)).toMatchObject({
           date: '2026-11-27',
@@ -71,9 +73,29 @@ describe('creating with a mouse', () => {
           end: 15 * 60 + 10,
         })
       }),
+      // No layout is asked for while the drag goes on: only once the draft is let go.
+      Command.expectNone(),
       releaseAt(mouseId, 600, 450),
-      Command.expectExact(FocusTitle()),
+      Command.expectExact(
+        FocusTitle(),
+        LayOutDraft({
+          ask: {
+            view: 'week',
+            date: '2026-11-23',
+            generation: 0,
+            when: {
+              kind: 'timed',
+              date: '2026-11-27',
+              time: '14:10',
+              zone: 'Europe/Amsterdam',
+              duration: 60,
+            },
+          },
+          request: 1,
+        }),
+      ),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model)).toMatchObject({
           date: '2026-11-27',
@@ -110,6 +132,7 @@ describe('creating with a mouse', () => {
       }),
       releaseAt(mouseId, 600, 406),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         expect(openFields(model)).toMatchObject({
           time: '14:10',

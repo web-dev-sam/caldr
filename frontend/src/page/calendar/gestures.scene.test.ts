@@ -16,10 +16,23 @@ import {
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
-import { LoadGrid, LocatePress, SaveDrop, monthGridId } from './command'
+import {
+  LayOutDraft,
+  LoadGrid,
+  LocatePress,
+  SaveDrop,
+  monthGridId,
+} from './command'
 import * as Editor from './editor'
 import { FocusTitle } from './editor/command'
-import { dentist, emptyGrid, month, refetchedWeek, weekShown } from './fixture'
+import {
+  dentist,
+  emptyGrid,
+  laidOutDraft,
+  month,
+  refetchedWeek,
+  weekShown,
+} from './fixture'
 import { Message, OutMessage } from './message'
 import { Gesture, GridData } from './model'
 import { update } from './update'
@@ -97,6 +110,7 @@ describe('gestures on the time grid', () => {
       expect(text('14:10–15:10')).toExist(),
       releaseAt(450),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1)),
       expect(role('form', { name: 'New event' })).toExist(),
       expect(label('Start')).toHaveValue('14:10'),
       expect(label('Minutes')).toHaveValue('60'),

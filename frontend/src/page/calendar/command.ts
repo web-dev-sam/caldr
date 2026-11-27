@@ -16,6 +16,7 @@ import {
   logNavTiming,
   nowAndZone,
   occurrences,
+  occurrencesWithDraft,
   recolorType,
   renameType,
   setTypeDefaultReminder,
@@ -23,7 +24,7 @@ import {
   updateEvent,
 } from '../../backend'
 import { Message } from './message'
-import { type GridPoint, NavTiming, Place } from './model'
+import { DraftAsk, type GridPoint, NavTiming, Place } from './model'
 import { Undo, deleteFor, occurrenceName, undoDelete } from './series'
 import { minutesPerDay } from './time'
 
@@ -66,6 +67,17 @@ export const LoadGrid = Command.define('LoadGrid', {
       Effect.map(result =>
         Message.SettledLoadGrid({ place, generation, result }),
       ),
+    ),
+})
+
+/** Asks Rust to lay the open draft out among the events of the grid on screen. */
+export const LayOutDraft = Command.define('LayOutDraft', {
+  args: { ask: DraftAsk, request: Schema.Number },
+  messages: [Message.SettledLayOutDraft],
+  execute: ({ ask, request }) =>
+    occurrencesWithDraft(ask.view, ask.date, ask.when).pipe(
+      Effect.result,
+      Effect.map(result => Message.SettledLayOutDraft({ request, result })),
     ),
 })
 

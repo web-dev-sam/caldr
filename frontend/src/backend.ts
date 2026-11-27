@@ -84,6 +84,7 @@ export const TimeGrid = TimeGridSchema
 export type TimeGrid = typeof TimeGrid.Type
 export type TimedBlock = TimeGrid['timed'][number]
 export type AllDayBar = TimeGrid['allDay'][number]
+export type DraftBlock = TimeGrid['draft'][number]
 
 export const EventInput = EventInputSchema
 export type EventInput = typeof EventInput.Type
@@ -295,7 +296,15 @@ export const nowAndZone = call(Clock, () => commands.nowAndZone())
 
 /** The day, week or month around `date` (`YYYY-MM-DD`), laid out by Rust. */
 export const occurrences = (view: GridView, date: string) =>
-  call(TimeGrid, () => commands.occurrences(view, date))
+  call(TimeGrid, () => commands.occurrences(view, date, null))
+
+/** As `occurrences`, with the panel's new event laid out among the events as if it were saved, in
+ *  `draft`; Rust refuses a `draft` it cannot read. */
+export const occurrencesWithDraft = (
+  view: GridView,
+  date: string,
+  draft: WhenInput,
+) => call(TimeGrid, () => commands.occurrences(view, date, draft))
 
 export const addEvent = (event: EventInput) =>
   call(EventSchema, () => commands.addEvent(withSendableRepeat(event)))

@@ -1,13 +1,15 @@
 //! What the day, week and month views show: which days, and where each event sits on them. Everything
 //! here is on the home zone's clock, passed in by the caller.
 
+use std::cmp::Reverse;
+
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::TypeId;
-use crate::event::{Event, EventId, Timing, Title, When};
+use crate::event::{Event, EventId, Timing, Title, When, Zones};
 use crate::place::Place;
 use crate::reminder::ReminderSetting;
 use crate::repeat::{End, OccurrenceKey, Repeat};
@@ -227,10 +229,16 @@ impl Occurrence {
 
     /// All-day events and timed events of a day or more sit in the all-day lane.
     fn is_all_day(&self) -> bool {
-        match &self.when {
-            When::AllDay { .. } => true,
-            When::Timed { duration, .. } => duration.get() >= MINUTES_PER_DAY,
-        }
+        sits_in_all_day_lane(&self.when)
+    }
+}
+
+/// All-day events and timed events of a day or more sit in the all-day lane, not among the timed
+/// blocks.
+fn sits_in_all_day_lane(when: &When) -> bool {
+    match when {
+        When::AllDay { .. } => true,
+        When::Timed { duration, .. } => duration.get() >= MINUTES_PER_DAY,
     }
 }
 
@@ -253,6 +261,8 @@ pub struct TimeGrid {
     pub all_day_rows: u32,
     pub all_day: Vec<AllDayBar>,
     pub timed: Vec<TimedBlock>,
+    /// The draft [`TimeGrid::lay_out`] was given, a piece per day it touches; empty without one.
+    pub draft: Vec<DraftBlock>,
 }
 
 /// An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
@@ -280,16 +290,58 @@ pub struct TimedBlock {
     pub columns: u32,
 }
 
+/// One day's part of the draft, laid out as a [`TimedBlock`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftBlock {
+    pub day: u32,
+    pub start_minute: u32,
+    pub end_minute: u32,
+    pub column: u32,
+    pub columns: u32,
+}
+
+/// A new event not saved yet, on the home zone's clock, to be laid out among the events as if it
+/// were saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Draft {
+    start: DateTime,
+    end: DateTime,
+}
+
+impl Draft {
+    /// The draft `when` sets, on `home`'s clock. `None` for one that would sit in the all-day lane
+    /// (all-day, or a day or more), which takes no column, or for a time outside jiff's range.
+    #[must_use]
+    pub fn new(when: &When, zones: &(impl Zones + ?Sized), home: &TimeZone) -> Option<Self> {
+        if sits_in_all_day_lane(when) {
+            return None;
+        }
+        match when.timing(zones)? {
+            Timing::Timed { start, end } => {
+                let start = home.to_datetime(start);
+                Some(Self {
+                    start,
+                    end: home.to_datetime(end).max(start),
+                })
+            }
+            Timing::AllDay { .. } => None,
+        }
+    }
+}
+
 impl TimeGrid {
     /// Lays `occurrences` out on the days `view` shows around `date`. A timed event crossing midnight
     /// becomes one block per day; all-day events and timed ones of a day or more become bars in the
-    /// all-day lane, cut at the end of each week in the month view.
+    /// all-day lane, cut at the end of each week in the month view. A `draft` takes its columns among
+    /// the timed blocks where the saved event would, however long it is.
     #[must_use]
     pub fn lay_out(
         view: GridView,
         date: Date,
         range: DayRange,
         mut occurrences: Vec<Occurrence>,
+        draft: Option<Draft>,
     ) -> Self {
         occurrences.sort_by(|a, b| {
             (a.start, b.end, a.title.as_str(), a.event_id).cmp(&(
@@ -308,13 +360,15 @@ impl TimeGrid {
         };
         let all_day = bars(&long, &days, row_length);
         let all_day_rows = all_day.iter().map(|bar| bar.row + 1).max().unwrap_or(0);
+        let (timed, draft) = blocks(&short, draft, &days);
         Self {
             view,
             previous: view.step(date, false),
             next: view.step(date, true),
             all_day_rows,
             all_day,
-            timed: blocks(&short, &days),
+            timed,
+            draft,
             days,
         }
     }
@@ -328,20 +382,56 @@ fn minutes_since(from: DateTime, to: DateTime) -> u32 {
     u32::try_from(to.duration_since(from).as_mins()).unwrap_or(0)
 }
 
-fn blocks(occurrences: &[Occurrence], days: &[Date]) -> Vec<TimedBlock> {
-    let mut blocks = Vec::new();
+/// What a piece of a day's layout belongs to.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Event(&'a Occurrence),
+    Draft,
+}
+
+/// One day's part of an occurrence or of the draft, in minutes since that day's midnight.
+struct Piece<'a> {
+    source: Source<'a>,
+    day: u32,
+    start_minute: u32,
+    end_minute: u32,
+    column: u32,
+    columns: u32,
+}
+
+fn blocks(
+    occurrences: &[Occurrence],
+    draft: Option<Draft>,
+    days: &[Date],
+) -> (Vec<TimedBlock>, Vec<DraftBlock>) {
+    // NOTE: the draft goes where the saved event would sort: after the events starting before it, or
+    // as early and ending no earlier. Tied on start and end, it goes last; once saved, its title and id
+    // decide, so it may swap with them.
+    let at = draft.map_or(occurrences.len(), |draft| {
+        occurrences.partition_point(|occurrence| {
+            (occurrence.start, Reverse(occurrence.end)) <= (draft.start, Reverse(draft.end))
+        })
+    });
+    let (before, after) = occurrences.split_at(at);
+    let event = |occurrence| (Source::Event(occurrence), occurrence.start, occurrence.end);
+    let spans: Vec<(Source<'_>, DateTime, DateTime)> = before
+        .iter()
+        .map(event)
+        .chain(draft.map(|draft| (Source::Draft, draft.start, draft.end)))
+        .chain(after.iter().map(event))
+        .collect();
+    let mut pieces = Vec::new();
     for (day, &date) in (0_u32..).zip(days) {
         let day_start = midnight(date);
         let day_end = midnight(date.saturating_add(Span::new().days(1)));
-        let first = blocks.len();
-        for occurrence in occurrences {
-            let (start, end) = (occurrence.start, occurrence.end);
+        let first = pieces.len();
+        for &(source, start, end) in &spans {
             let starts_today = start >= day_start && start < day_end;
             if !((start < day_end && end > day_start) || starts_today) {
                 continue;
             }
-            blocks.push(TimedBlock {
-                occurrence: occurrence.clone(),
+            pieces.push(Piece {
+                source,
                 day,
                 start_minute: minutes_since(day_start, start.max(day_start)),
                 end_minute: minutes_since(day_start, end.min(day_end)),
@@ -349,31 +439,52 @@ fn blocks(occurrences: &[Occurrence], days: &[Date]) -> Vec<TimedBlock> {
                 columns: 1,
             });
         }
-        share_width(&mut blocks[first..]);
+        share_width(&mut pieces[first..]);
     }
-    blocks
+    let mut timed = Vec::new();
+    let mut drafts = Vec::new();
+    for piece in pieces {
+        match piece.source {
+            Source::Event(occurrence) => timed.push(TimedBlock {
+                occurrence: occurrence.clone(),
+                day: piece.day,
+                start_minute: piece.start_minute,
+                end_minute: piece.end_minute,
+                column: piece.column,
+                columns: piece.columns,
+            }),
+            Source::Draft => drafts.push(DraftBlock {
+                day: piece.day,
+                start_minute: piece.start_minute,
+                end_minute: piece.end_minute,
+                column: piece.column,
+                columns: piece.columns,
+            }),
+        }
+    }
+    (timed, drafts)
 }
 
-/// Gives overlapping blocks of one day their columns: each takes the leftmost column free at its start,
-/// and every block in a run of overlapping blocks gets that run's column count.
-fn share_width(blocks: &mut [TimedBlock]) {
-    let shown_end = |block: &TimedBlock| {
-        block
+/// Gives overlapping pieces of one day their columns: each takes the leftmost column free at its start,
+/// and every piece in a run of overlapping pieces gets that run's column count.
+fn share_width(pieces: &mut [Piece<'_>]) {
+    let shown_end = |piece: &Piece<'_>| {
+        piece
             .end_minute
-            .max(block.start_minute + SHORTEST_BLOCK_MINUTES)
+            .max(piece.start_minute + SHORTEST_BLOCK_MINUTES)
     };
     let mut run_start = 0;
     let mut run_end = 0;
     let mut column_ends: Vec<u32> = Vec::new();
-    for index in 0..blocks.len() {
-        let start = blocks[index].start_minute;
+    for index in 0..pieces.len() {
+        let start = pieces[index].start_minute;
         if start >= run_end && index > run_start {
-            close_run(&mut blocks[run_start..index], column_ends.len());
+            close_run(&mut pieces[run_start..index], column_ends.len());
             run_start = index;
             column_ends.clear();
         }
-        let end = shown_end(&blocks[index]);
-        blocks[index].column = take_lane(&mut column_ends, start, end);
+        let end = shown_end(&pieces[index]);
+        pieces[index].column = take_lane(&mut column_ends, start, end);
         run_end = if index == run_start {
             end
         } else {
@@ -381,13 +492,13 @@ fn share_width(blocks: &mut [TimedBlock]) {
         };
     }
     let count = column_ends.len();
-    close_run(&mut blocks[run_start..], count);
+    close_run(&mut pieces[run_start..], count);
 }
 
-fn close_run(run: &mut [TimedBlock], columns: usize) {
+fn close_run(run: &mut [Piece<'_>], columns: usize) {
     let columns = u32::try_from(columns.max(1)).unwrap_or(u32::MAX);
-    for block in run {
-        block.columns = columns;
+    for piece in run {
+        piece.columns = columns;
     }
 }
 

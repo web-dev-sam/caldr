@@ -1,14 +1,7 @@
 import { type Option } from 'effect'
 
 import { type Color, type Occurrence, type TimeGrid } from '../../../backend'
-
-/** An unsaved draft drawn where it will land: day column and minutes since that day's midnight. */
-export type Draft = Readonly<{
-  day: number
-  startMinute: number
-  endMinute: number
-  title: string
-}>
+import { type Draft } from '../draft'
 
 /** An event drawn away from its blocks, `start` to `end` minutes from the first shown day's midnight:
  *  dragged by a mouse or pen, carried by a finger, resting lifted (it takes presses and shows its
@@ -30,6 +23,9 @@ export type TimeGridInputs = Readonly<{
   /** Minutes since midnight on the home clock, drawn as the now-line in today's column. */
   nowMinute: number
   maybeDraft: Option.Option<Draft>
+  /** Rust's last layout of the draft in the panel among these days' events: the draft's column and
+   *  the columns it gives the events beside it. `None` for a draft a drag is drawing. */
+  maybeDraftLayout: Option.Option<TimeGrid>
   /** The occurrence open in the panel, marked on the grid. */
   maybeOpenOccurrence: Option.Option<Occurrence>
   floating: ReadonlyArray<Floating>

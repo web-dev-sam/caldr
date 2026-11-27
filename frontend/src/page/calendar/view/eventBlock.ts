@@ -27,11 +27,16 @@ import { type TimeGridInputs } from './timeGridInputs'
 export const percentOfDay = (minutes: number): string =>
   `${(minutes / minutesPerDay) * 100}%`
 
-/** The bottom edge of a block holding its event's end, under a mouse or pen: a resize cursor and, on
- *  hover, a grip, drawn by the block's own pseudo-elements. A press there resizes (see `locate`); a
- *  finger resizes only a lifted event, by its handle. */
+/** The bottom edge of a block holding its event's end, under a mouse or pen: a resize cursor, drawn
+ *  by the block's `before` pseudo-element. A press there resizes (see `locate`); a finger resizes
+ *  only a lifted event, by its handle; the keyboard by the panel's minutes. */
 const bottomEdgeLook =
-  'relative before:absolute before:inset-x-1 before:bottom-0 before:h-1.5 pointer-fine:before:cursor-ns-resize after:absolute after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-6 after:rounded-full pointer-fine:hover:after:bg-foreground/40'
+  'relative before:absolute before:inset-x-1 before:bottom-0 before:h-1.5 pointer-fine:before:cursor-ns-resize'
+
+/** The grip a mouse or pen sees on hover over that edge's block, drawn by its `after` pseudo-element
+ *  just above the bottom edge. */
+const gripLook =
+  'after:absolute after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-6 after:rounded-full pointer-fine:hover:after:bg-foreground/40'
 
 /** Below this a block has room for one line: its title and start time side by side. */
 export const oneLineBlockMinutes = 40
@@ -168,7 +173,14 @@ export const timedBlockView = (
         occurrence,
         eventElementId(occurrence, Option.some(block.day)),
         `${occurrence.title}, ${times}`,
-        cn(blockLayout(isOneLine), holdsEnd && bottomEdgeLook),
+        cn(
+          blockLayout(isOneLine),
+          holdsEnd && bottomEdgeLook,
+          // NOTE: the grip shows only where the text stays clear of it: a one-line block's line ends
+          // above it from 30 minutes, a block's two lines (title, times under it) from 50. A shorter
+          // block keeps its resize edge and cursor.
+          holdsEnd && minutes >= (isOneLine ? 30 : 50) && gripLook,
+        ),
         blockContentView(
           occurrence.title,
           minuteOf(occurrence.start),

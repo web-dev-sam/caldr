@@ -37,13 +37,31 @@ fn timed(start: DateTime, zone: &str, duration: u32) -> WhenInput {
 
 /// The occurrences the store would hand over for `range`, laid out.
 fn grid(view: GridView, on: Date, events: Vec<Event>, zones: &TestZones) -> TimeGrid {
+    grid_with_draft(view, on, events, None, zones)
+}
+
+/// As [`grid`], with the panel's draft `draft` laid out among the events.
+fn grid_with_draft(
+    view: GridView,
+    on: Date,
+    events: Vec<Event>,
+    draft: Option<WhenInput>,
+    zones: &TestZones,
+) -> TimeGrid {
     let home = zones.zone(HOME);
     let window = view.range(on, Weekday::Monday).window(&home);
     let occurrences = events
         .into_iter()
         .flat_map(|event| expand(&event, &window, Timestamp::UNIX_EPOCH, zones, &home))
         .collect();
-    TimeGrid::lay_out(view, on, view.range(on, Weekday::Monday), occurrences)
+    let draft = draft.and_then(|when| Draft::new(&when.check(zones).unwrap(), zones, &home));
+    TimeGrid::lay_out(
+        view,
+        on,
+        view.range(on, Weekday::Monday),
+        occurrences,
+        draft,
+    )
 }
 
 fn spans(grid: &TimeGrid) -> Vec<(&str, u32, u32, u32)> {
@@ -271,6 +289,118 @@ fn overlapping_events_sit_side_by_side() {
             ("F", 1, 2)
         ]
     );
+}
+
+fn columns(grid: &TimeGrid) -> Vec<(&str, u32, u32)> {
+    grid.timed
+        .iter()
+        .map(|block| (block.occurrence.title.as_str(), block.column, block.columns))
+        .collect()
+}
+
+fn draft_pieces(grid: &TimeGrid) -> Vec<(u32, u32, u32, u32, u32)> {
+    grid.draft
+        .iter()
+        .map(|piece| {
+            (
+                piece.day,
+                piece.start_minute,
+                piece.end_minute,
+                piece.column,
+                piece.columns,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_draft_sits_beside_the_events_it_overlaps_as_a_saved_event_would() {
+    let zones = TestZones::new();
+    let on = date(2026, 11, 26);
+    let at = |hour, minute| on.at(hour, minute, 0, 0);
+    let events = vec![
+        event(1, "Dentist", timed(at(9, 0), HOME, 30), &zones),
+        event(2, "Meeting", timed(at(9, 10), HOME, 50), &zones),
+        event(3, "Lunch", timed(at(12, 0), HOME, 60), &zones),
+    ];
+    let laid = grid_with_draft(
+        GridView::Day,
+        on,
+        events.clone(),
+        Some(timed(at(9, 20), HOME, 20)),
+        &zones,
+    );
+    assert_eq!(
+        columns(&laid),
+        [("Dentist", 0, 3), ("Meeting", 1, 3), ("Lunch", 0, 1)]
+    );
+    assert_eq!(draft_pieces(&laid), [(0, 560, 580, 2, 3)]);
+    assert_eq!(draft_pieces(&grid(GridView::Day, on, events, &zones)), []);
+}
+
+#[test]
+fn a_draft_goes_where_its_saved_event_would_sort() {
+    let zones = TestZones::new();
+    let on = date(2026, 11, 26);
+    let at = |hour, minute| on.at(hour, minute, 0, 0);
+    let standup = || vec![event(1, "Standup", timed(at(9, 0), HOME, 15), &zones)];
+    // Ending later than the event starting with it, it comes first, as it will once saved.
+    let longer = grid_with_draft(
+        GridView::Day,
+        on,
+        standup(),
+        Some(timed(at(9, 0), HOME, 20)),
+        &zones,
+    );
+    assert_eq!(columns(&longer), [("Standup", 1, 2)]);
+    assert_eq!(draft_pieces(&longer), [(0, 540, 560, 0, 2)]);
+    // Tied on start and end, it goes last. Once saved, its title and id decide, so the two may swap.
+    let as_long = grid_with_draft(
+        GridView::Day,
+        on,
+        standup(),
+        Some(timed(at(9, 0), HOME, 15)),
+        &zones,
+    );
+    assert_eq!(columns(&as_long), [("Standup", 0, 2)]);
+    assert_eq!(draft_pieces(&as_long), [(0, 540, 555, 1, 2)]);
+}
+
+#[test]
+fn a_draft_across_midnight_is_a_piece_per_day_and_one_for_the_all_day_lane_none() {
+    let zones = TestZones::new();
+    let on = date(2026, 11, 26);
+    let late = grid_with_draft(
+        GridView::Week,
+        on,
+        Vec::new(),
+        Some(timed(on.at(23, 0, 0, 0), HOME, 120)),
+        &zones,
+    );
+    assert_eq!(
+        draft_pieces(&late),
+        [(3, 1380, 1440, 0, 1), (4, 0, 60, 0, 1)]
+    );
+    let all_day = grid_with_draft(
+        GridView::Week,
+        on,
+        Vec::new(),
+        Some(WhenInput::AllDay {
+            date: on.to_string(),
+            days: 1,
+        }),
+        &zones,
+    );
+    assert_eq!(draft_pieces(&all_day), []);
+    // A day or more: saved, it would sit in the all-day lane, so it takes no column either.
+    let day_long = grid_with_draft(
+        GridView::Week,
+        on,
+        Vec::new(),
+        Some(timed(on.at(9, 0, 0, 0), HOME, 24 * 60)),
+        &zones,
+    );
+    assert_eq!(draft_pieces(&day_long), []);
 }
 
 #[test]

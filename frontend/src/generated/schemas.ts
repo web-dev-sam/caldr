@@ -77,6 +77,14 @@ export const DefaultReminderInputSchema = Schema.Union([Schema.Struct({
 	minutesBefore: Schema.Int
 })]);
 
+export const DraftBlockSchema = Schema.Struct({
+	day: Schema.Int,
+	startMinute: Schema.Int,
+	endMinute: Schema.Int,
+	column: Schema.Int,
+	columns: Schema.Int
+});
+
 export const EndSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("never")
 }), Schema.Struct({
@@ -362,7 +370,8 @@ export const TimeGridSchema = Schema.Struct({
 	next: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	allDayRows: Schema.Int,
 	allDay: Schema.Array(Schema.suspend(() => AllDayBarSchema)),
-	timed: Schema.Array(Schema.suspend(() => TimedBlockSchema))
+	timed: Schema.Array(Schema.suspend(() => TimedBlockSchema)),
+	draft: Schema.Array(Schema.suspend(() => DraftBlockSchema))
 });
 
 export const TimeZoneNameSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));

@@ -12,6 +12,7 @@ import {
   type Type,
 } from '../../../backend'
 import { scopeChoiceId, undoButtonId } from '../command'
+import { type Draft, draftOf } from '../draft'
 import * as Editor from '../editor'
 import { Message } from '../message'
 import {
@@ -31,7 +32,6 @@ import {
   dayOfMonth,
   minuteOf,
   minutesFrom,
-  minutesPerDay,
   today,
   weekdayName,
 } from '../time'
@@ -39,7 +39,7 @@ import { type MonthDraft, monthGridView } from './monthGrid'
 import { scopeChoiceView } from './scopeChoice'
 import { drawerBackdropView, sidebarView } from './sidebar'
 import { timeGridView } from './timeGrid'
-import { type Draft, type Floating } from './timeGridInputs'
+import { type Floating } from './timeGridInputs'
 import { topBarView } from './topBar'
 
 // VIEW
@@ -139,6 +139,7 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
             model.gesture,
             model.scopePrompt,
             model.drops,
+            model.draftLayout,
             h,
           ),
   })
@@ -191,15 +192,26 @@ const timeGridOf = (
   gesture: Gesture,
   scopePrompt: ScopePrompt,
   drops: Model['drops'],
+  draftLayout: Model['draftLayout'],
   h: HtmlBuilder<Message>,
 ): Html =>
   timeGridView(
     {
       ...gridInputsOf(grid, types, checkOffs, todayDate, editor),
       nowMinute,
-      maybeDraft: Option.orElse(creatingDraftOf(gesture), () =>
-        draftOf(editor, grid),
-      ),
+      ...Option.match(creatingDraftOf(gesture), {
+        onSome: draft => ({
+          maybeDraft: Option.some(draft),
+          maybeDraftLayout: Option.none<TimeGrid>(),
+        }),
+        onNone: () => ({
+          maybeDraft: draftOf(editor, grid),
+          maybeDraftLayout: Option.filter(
+            draftLayout.maybeLaid,
+            laid => laid.view === grid.view && laid.days[0] === grid.days[0],
+          ),
+        }),
+      }),
       floating: floatingOf(gesture, scopePrompt, drops, grid),
       maybeDragCursor: dragCursorOf(gesture),
       isPanelOpen: Editor.Panel.guards.Open(editor.panel),
@@ -218,36 +230,6 @@ const monthDraftOf = (
       Editor.Target.guards.New(target) && grid.days.includes(fields.date)
         ? Option.some({ date: fields.date, title: fields.title })
         : Option.none(),
-  })
-
-/** A new timed event in the panel, drawn on its day if that day is shown. */
-const draftOf = (editor: Editor.Model, grid: TimeGrid): Option.Option<Draft> =>
-  Editor.Panel.match(editor.panel, {
-    Closed: () => Option.none(),
-    Open: ({ target, fields }) => {
-      const day = grid.days.indexOf(fields.date)
-      const startMinute = minuteOf(`${fields.date}T${fields.time}`)
-      if (
-        !Editor.Target.guards.New(target) ||
-        fields.kind !== 'timed' ||
-        day < 0 ||
-        Number.isNaN(startMinute) ||
-        startMinute >= minutesPerDay
-      ) {
-        return Option.none()
-      }
-      const duration = Number.parseInt(fields.duration, 10)
-      return Option.some({
-        day,
-        startMinute,
-        endMinute: Math.min(
-          startMinute +
-            (Number.isNaN(duration) ? Editor.newEventMinutes : duration),
-          minutesPerDay,
-        ),
-        title: fields.title,
-      })
-    },
   })
 
 /** The new event a mouse or pen is dragging out. */

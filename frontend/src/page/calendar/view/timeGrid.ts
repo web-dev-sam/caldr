@@ -1,5 +1,6 @@
 import { Array, Option } from 'effect'
 import { Html, HtmlBuilder } from 'foldkit/html'
+import { modifyFields } from 'foldkit/struct'
 
 import { cn } from '@/lib/utils'
 
@@ -11,21 +12,27 @@ import {
   slotDayAttribute,
   slotLayerId,
 } from '../command'
+import { type Draft } from '../draft'
 import { Message } from '../message'
-import { occurrenceName } from '../series'
+import { isSameOccurrence, occurrenceName } from '../series'
 import { clockTime, dayOfMonth, weekdayName } from '../time'
 import { checkBoxView, checkStateLooks, checkStateOf } from './checkOff'
 import {
+  blockContentView,
   blockHeight,
+  blockLayout,
   eventButtonView,
+  oneLineBlockMinutes,
   percentOfDay,
   timedBlockView,
 } from './eventBlock'
 import { floatingLayerView } from './floating'
 import { pressOf } from './press'
-import { type Draft, type TimeGridInputs } from './timeGridInputs'
+import { type TimeGridInputs } from './timeGridInputs'
 
 // VIEW
+
+export const timeGridDraftId = 'time-grid-draft'
 
 const hourRem = 3
 
@@ -259,7 +266,44 @@ const dayColumnView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const isToday = Option.contains(inputs.maybeToday, date)
-  const blocks = Array.filter(inputs.grid.timed, block => block.day === day)
+  const maybeDraft = Option.filter(
+    inputs.maybeDraft,
+    draft => draft.day === day,
+  )
+  // NOTE: Rust's layout counts only where the draft is drawn: on its first day, up to midnight. On the
+  // days it runs on into, the events keep their own columns.
+  const maybeLayout = Option.filter(inputs.maybeDraftLayout, () =>
+    Option.isSome(maybeDraft),
+  )
+  const laidBlocks = Option.match(maybeLayout, {
+    onNone: () => [],
+    onSome: laid => Array.filter(laid.timed, block => block.day === day),
+  })
+  // NOTE: beside the draft, an event takes the column Rust's last layout gave it; one that layout
+  // does not hold (read since) keeps its own until the next layout lands.
+  const blocks = Array.map(
+    Array.filter(inputs.grid.timed, block => block.day === day),
+    block =>
+      Option.match(
+        Array.findFirst(laidBlocks, laid =>
+          isSameOccurrence(laid.occurrence, block.occurrence),
+        ),
+        {
+          onNone: () => block,
+          onSome: laid =>
+            modifyFields(block, {
+              column: () => laid.column,
+              columns: () => laid.columns,
+            }),
+        },
+      ),
+  )
+  const lane = Option.getOrElse(
+    Option.flatMap(maybeLayout, laid =>
+      Array.findFirst(laid.draft, piece => piece.day === day),
+    ),
+    () => wholeDay,
+  )
   return h.div(
     [h.Class('relative border-l border-border')],
     [
@@ -300,42 +344,74 @@ const dayColumnView = (
         ],
         Array.map(blocks, block => timedBlockView(block, inputs, h)),
       ),
-      Option.match(
-        Option.filter(inputs.maybeDraft, draft => draft.day === day),
-        {
-          onNone: () => h.empty,
-          onSome: draft => draftView(draft, h),
-        },
-      ),
+      Option.match(maybeDraft, {
+        onNone: () => h.empty,
+        onSome: draft =>
+          draftView(
+            draft,
+            lane,
+            inputs.grid.days.length > 1 &&
+              (lane.columns > 1 || inputs.isPanelOpen),
+            h,
+          ),
+      }),
       isToday ? nowLineView(inputs.nowMinute, h) : h.empty,
     ],
   )
 }
 
-/** The new event a press or a drag is making, with its times. */
-const draftView = (draft: Draft, h: HtmlBuilder<Message>): Html =>
-  h.div(
+type Lane = Readonly<{ column: number; columns: number }>
+
+/** The draft's lane before Rust has laid it out: the whole day, over the events it meets. */
+const wholeDay: Lane = { column: 0, columns: 1 }
+
+/** The new event a press or a drag is making, with its times, in its column beside the events it
+ *  overlaps. Like a block, it shows its start alone where it has no room for both times
+ *  (`isStartOnly`). */
+const draftView = (
+  draft: Draft,
+  lane: Lane,
+  isStartOnly: boolean,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const minutes = draft.endMinute - draft.startMinute
+  const isOneLine = minutes < oneLineBlockMinutes
+  const width = 100 / lane.columns
+  return h.div(
     [
+      h.Id(timeGridDraftId),
       h.AriaHidden(true),
-      h.Class(
-        'pointer-events-none absolute inset-x-px flex flex-wrap content-start gap-x-1.5 overflow-hidden rounded-md bg-primary/20 px-1.5 py-0.5 text-xs leading-tight',
-      ),
+      h.Class('pointer-events-none absolute px-px pb-px'),
       h.Style({
         top: percentOfDay(draft.startMinute),
-        height: blockHeight(draft.endMinute - draft.startMinute),
+        height: blockHeight(minutes),
+        left: `${lane.column * width}%`,
+        width: `${width}%`,
       }),
     ],
     [
-      h.span(
-        [h.Class('truncate font-medium')],
-        [draft.title === '' ? 'New event' : draft.title],
-      ),
-      h.span(
-        [h.Class('tabular-nums text-foreground/70')],
-        [`${clockTime(draft.startMinute)}–${clockTime(draft.endMinute)}`],
+      h.div(
+        [
+          h.Class(
+            cn(
+              'rounded-md bg-primary/20 text-xs leading-tight',
+              blockLayout(isOneLine),
+            ),
+          ),
+        ],
+        blockContentView(
+          draft.title === '' ? 'New event' : draft.title,
+          draft.startMinute,
+          draft.endMinute,
+          isOneLine,
+          isStartOnly,
+          '',
+          h,
+        ),
       ),
     ],
   )
+}
 
 const nowLineView = (minute: number, h: HtmlBuilder<Message>): Html =>
   h.div(

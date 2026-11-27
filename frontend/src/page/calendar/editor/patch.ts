@@ -19,7 +19,7 @@ import {
 } from './repeat'
 
 /** The date and time go as typed: Rust reads them, and refuses what it cannot. */
-const whenOf = (fields: Fields): WhenInput =>
+export const whenOf = (fields: Fields): WhenInput =>
   fields.kind === 'timed'
     ? {
         kind: 'timed',

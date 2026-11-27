@@ -11,6 +11,7 @@ import {
   Types,
   WhenInput,
 } from '../../backend'
+import * as LatestRequest from '../../domain/latestRequest'
 import * as Editor from './editor'
 import { Deleted } from './series'
 
@@ -290,6 +291,34 @@ export const isShownCompleted = (
     onSome: checkOff => checkOff.completed,
   })
 
+/** What the open draft was laid out for: the time grid on screen (its view and first day, as read
+ *  after the `generation`th save) and the draft's time as typed. */
+export const DraftAsk = Schema.Struct({
+  view: GridView,
+  date: Schema.String,
+  generation: Schema.Number,
+  when: WhenInput,
+})
+export type DraftAsk = typeof DraftAsk.Type
+
+export const isSameDraftAsk = Schema.toEquivalence(Schema.Option(DraftAsk))
+
+/** The open draft laid out by Rust among the events on screen, never cached with the grids: asked
+ *  for again whenever what it was laid out for changes (`maybeAsked`, numbered `request`). The last
+ *  answer (`maybeLaid`) stays until the next one lands. */
+export const DraftLayout = Schema.Struct({
+  maybeAsked: Schema.Option(DraftAsk),
+  request: Schema.Number,
+  maybeLaid: Schema.Option(TimeGrid),
+})
+export type DraftLayout = typeof DraftLayout.Type
+
+export const noDraftLayout: DraftLayout = {
+  maybeAsked: Option.none(),
+  request: LatestRequest.none,
+  maybeLaid: Option.none(),
+}
+
 export const Model = Schema.Struct({
   types: TypesData.schema,
   newName: Schema.String,
@@ -318,6 +347,7 @@ export const Model = Schema.Struct({
   drawer: Drawer,
   editor: Editor.Model,
   gesture: Gesture,
+  draftLayout: DraftLayout,
   drops: Schema.Array(Dropped),
   dropNote: DropNote,
   /** Numbers the saves of drops, so each answer finds its own drop. */
