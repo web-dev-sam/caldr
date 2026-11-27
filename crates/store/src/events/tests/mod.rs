@@ -14,6 +14,7 @@ use super::*;
 use crate::tests::{TestZones, open};
 
 mod changes;
+mod descriptions;
 mod places;
 mod reminders;
 mod series;

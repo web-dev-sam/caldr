@@ -2,7 +2,7 @@
 //! stored, so a concurrent edit of another field on another device merges instead of being overwritten.
 
 use automerge::transaction::Transactable;
-use automerge::{AutoCommit, ObjId, ObjType, ReadDoc, Value};
+use automerge::{AutoCommit, ObjId, ObjType, ReadDoc};
 use caldr_core::{
     End, EventChange, EventId, NewEvent, OccurrenceKey, Override, Place, ReminderSetting, Repeat,
     When,
@@ -15,6 +15,9 @@ use super::{
     map_at, override_field,
 };
 use crate::StoreError;
+use description::update_description;
+
+pub(super) mod description;
 
 pub(crate) fn write_new_event(
     doc: &mut AutoCommit,
@@ -255,21 +258,6 @@ fn update_location(
             }
         }
         None => delete_key(doc, parent, key)?,
-    }
-    Ok(())
-}
-
-fn update_description(
-    doc: &mut AutoCommit,
-    event: &ObjId,
-    description: &str,
-) -> Result<(), StoreError> {
-    let text = match doc.get(event, DESCRIPTION)? {
-        Some((Value::Object(ObjType::Text), text)) => text,
-        _ => doc.put_object(event, DESCRIPTION, ObjType::Text)?,
-    };
-    if doc.text(&text)? != description {
-        doc.update_text(&text, description)?;
     }
     Ok(())
 }
