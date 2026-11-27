@@ -1,6 +1,7 @@
 import { Result } from 'effect'
 import {
   Command,
+  change,
   click,
   expect,
   focusLeave,
@@ -27,6 +28,7 @@ import {
   ListTypes,
   RecolorType,
   RenameType,
+  SetTypeReminder,
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
@@ -39,6 +41,7 @@ import {
   Editing,
   type Model,
   Recoloring,
+  Reminding,
   Renaming,
   TypesData,
 } from './model'
@@ -57,6 +60,8 @@ const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   editing: Editing.Nothing(),
   renaming: Renaming.Idle(),
   recoloring: Recoloring.Idle(),
+  reminding: Reminding.Idle(),
+  reminderRequests: {},
   ...gridAtRest,
 })
 
@@ -81,10 +86,9 @@ describe('view', () => {
       { update, view },
       given(loaded),
       expect(role('button', { name: 'Rename Work' })).toHaveText('Work'),
-      expect(role('button', { name: 'Change colour of Work' })).toHaveAttr(
-        'aria-description',
-        'Blue',
-      ),
+      expect(
+        role('button', { name: 'Colour and reminder of Work' }),
+      ).toHaveAttr('aria-description', 'Blue, no reminder'),
     )
   })
 
@@ -246,7 +250,7 @@ describe('view', () => {
     scene(
       { update, view },
       given(loaded),
-      click(role('button', { name: 'Change colour of Work' })),
+      click(role('button', { name: 'Colour and reminder of Work' })),
       expect(role('group', { name: 'Colour of Work' })).toExist(),
       keydown(sidebar, 'Escape'),
       Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
@@ -271,11 +275,10 @@ describe('view', () => {
     scene(
       { update, view },
       given(loaded),
-      click(role('button', { name: 'Change colour of Work' })),
-      expect(role('button', { name: 'Change colour of Work' })).toHaveAttr(
-        'aria-expanded',
-        'true',
-      ),
+      click(role('button', { name: 'Colour and reminder of Work' })),
+      expect(
+        role('button', { name: 'Colour and reminder of Work' }),
+      ).toHaveAttr('aria-expanded', 'true'),
       expect(role('button', { name: 'Blue' })).toHaveAttr(
         'aria-current',
         'true',
@@ -294,10 +297,9 @@ describe('view', () => {
         }),
       ),
       expect(role('group', { name: 'Colour of Work' })).not.toExist(),
-      expect(role('button', { name: 'Change colour of Work' })).toHaveAttr(
-        'aria-description',
-        'Teal',
-      ),
+      expect(
+        role('button', { name: 'Colour and reminder of Work' }),
+      ).toHaveAttr('aria-description', 'Teal, no reminder'),
     )
   })
 
@@ -305,7 +307,7 @@ describe('view', () => {
     scene(
       { update, view },
       given(loaded),
-      click(role('button', { name: 'Change colour of Work' })),
+      click(role('button', { name: 'Colour and reminder of Work' })),
       click(role('button', { name: 'Red' })),
       Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
       Command.resolve(
@@ -316,6 +318,105 @@ describe('view', () => {
         }),
       ),
       expect(role('alert')).toHaveText('That type no longer exists.'),
+    )
+  })
+
+  test('a default reminder is picked under the palette, shows while saving, and stays after reopening', () => {
+    const colourButton = role('button', { name: 'Colour and reminder of Work' })
+    scene(
+      { update, view },
+      given(loaded),
+      click(colourButton),
+      expect(label('Reminder')).toHaveValue('none'),
+      change(label('Reminder'), '10'),
+      Command.expectExact(
+        SetTypeReminder({
+          id: work.id,
+          defaultReminder: { kind: 'at', minutesBefore: 10 },
+          request: 1,
+        }),
+      ),
+      expect(label('Reminder')).toHaveValue('10'),
+      Command.resolve(
+        SetTypeReminder,
+        Message.SucceededSetTypeReminder({ id: work.id, request: 1 }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({
+          result: Result.succeed([
+            home,
+            { ...work, defaultReminder: { minutesBefore: 10 } },
+          ]),
+        }),
+      ),
+      expect(label('Reminder')).toHaveValue('10'),
+      keydown(sidebar, 'Escape'),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      expect(label('Reminder')).not.toExist(),
+      expect(colourButton).toHaveAttr(
+        'aria-description',
+        'Blue, 10 min before',
+      ),
+      click(colourButton),
+      expect(label('Reminder')).toHaveValue('10'),
+    )
+  })
+
+  test('the default reminder is removed with No reminder', () => {
+    scene(
+      { update, view },
+      given(
+        withTypes(
+          TypesData.Success({
+            data: [home, { ...work, defaultReminder: { minutesBefore: 45 } }],
+          }),
+        ),
+      ),
+      click(role('button', { name: 'Colour and reminder of Work' })),
+      expect(role('option', { name: '45 min before' })).toExist(),
+      expect(label('Reminder')).toHaveValue('45'),
+      change(label('Reminder'), 'none'),
+      Command.expectExact(
+        SetTypeReminder({
+          id: work.id,
+          defaultReminder: { kind: 'none' },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        SetTypeReminder,
+        Message.SucceededSetTypeReminder({ id: work.id, request: 1 }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+      expect(label('Reminder')).toHaveValue('none'),
+    )
+  })
+
+  test("Rust's refusal of a default reminder shows under that type, tied to the picker", () => {
+    scene(
+      { update, view },
+      given(loaded),
+      click(role('button', { name: 'Colour and reminder of Work' })),
+      change(label('Reminder'), '1440'),
+      Command.resolve(
+        SetTypeReminder,
+        Message.FailedSetTypeReminder({
+          id: work.id,
+          request: 1,
+          reason: 'A reminder comes at most 28 days before the event.',
+        }),
+      ),
+      expect(role('alert')).toHaveText(
+        'A reminder comes at most 28 days before the event.',
+      ),
+      expect(label('Reminder')).toHaveAttr(
+        'aria-describedby',
+        `type-reminder-refusal-${work.id}`,
+      ),
     )
   })
 

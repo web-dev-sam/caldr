@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::TypeId;
 use crate::event::{Event, EventId, Timing, Title, When};
 use crate::place::Place;
+use crate::reminder::ReminderSetting;
 use crate::repeat::{End, OccurrenceKey, Repeat};
 use crate::series::Slot;
 
@@ -169,6 +170,9 @@ pub struct Occurrence {
     pub missed: bool,
     pub location: Option<Place>,
     pub description: String,
+    /// The event's own reminder setting, for the editor: one per event, so the same on every
+    /// occurrence of a series.
+    pub reminder: ReminderSetting,
     /// On the home zone's clock; an all-day event runs from its first midnight to the one after its last
     /// day.
     pub start: DateTime,
@@ -213,6 +217,7 @@ impl Occurrence {
             description: changed
                 .and_then(|changed| changed.description.clone())
                 .unwrap_or_else(|| event.description.clone()),
+            reminder: event.reminder,
             start,
             // NOTE: a short event starting in the repeated hour of a fall-back night can end earlier on
             // the clock than it starts (02:50 + 30 min is 02:20); it is shown at its start.

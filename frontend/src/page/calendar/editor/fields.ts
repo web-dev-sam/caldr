@@ -8,6 +8,7 @@ import { WaitForPreviewPause } from './command'
 import { type Fields, type Model, type PreviewData, Saving } from './model'
 import { whenOpen } from './panel'
 import { isSamePreviewInput, previewInputOf } from './preview'
+import { type ReminderFields } from './reminder'
 
 export const modifyDraft = makeModifyFieldsFor<Fields>()
 
@@ -60,7 +61,16 @@ export const edit = (
     }
   })
 
-/** The panel's plain fields: title, type, timing, description, checking off. */
+const modifyReminder = makeModifyFieldsFor<ReminderFields>()
+
+/** Changes the reminder fields. */
+const editReminder = (
+  model: Model,
+  changes: Parameters<typeof modifyReminder>[1],
+): PanelReturn =>
+  edit(model, { reminder: reminder => modifyReminder(reminder, changes) })
+
+/** The panel's plain fields: title, type, timing, reminder, description, checking off. */
 export const fieldCases = (model: Model) =>
   ({
     UpdatedTitle: ({ value }) => edit(model, { title: () => value }),
@@ -74,6 +84,12 @@ export const fieldCases = (model: Model) =>
     UpdatedTime: ({ value }) => edit(model, { time: () => value }),
     UpdatedDuration: ({ value }) => edit(model, { duration: () => value }),
     UpdatedDays: ({ value }) => edit(model, { days: () => value }),
+    SelectedReminderMode: ({ mode }) =>
+      editReminder(model, { mode: () => mode }),
+    UpdatedReminderAmount: ({ value }) =>
+      editReminder(model, { amount: () => value }),
+    SelectedReminderUnit: ({ unit }) =>
+      editReminder(model, { unit: () => unit }),
     UpdatedDescription: ({ value }) =>
       edit(model, { description: () => value }),
     ToggledCompletable: () =>

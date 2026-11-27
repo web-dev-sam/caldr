@@ -9,6 +9,7 @@ import {
   type WhenInput,
 } from '../../../backend'
 import { type Fields } from './model'
+import { isSameReminder, reminderOf } from './reminder'
 import {
   countOf,
   endOf,
@@ -55,6 +56,9 @@ export const inputOf = (fields: Fields): EventInput => ({
   location: fields.location,
   ...latLonOf(fields),
   description: fields.description,
+  ...(fields.reminder.mode === 'typeDefault'
+    ? {}
+    : { reminder: reminderOf(fields.reminder) }),
   ...(fields.repeat.mode === 'none'
     ? {}
     : {
@@ -104,8 +108,21 @@ export const patchOf = (original: Fields, fields: Fields): EventPatch => {
     ...placePatchOf(original, fields),
     description: changedOrNull(original.description, fields.description),
     ...(isRepeatKept ? {} : { repeat }),
+    ...reminderPatchOf(original, fields),
     ...(isSameEnd(endOf(original.repeat), end) ? {} : { end }),
   }
+}
+
+/** The reminder goes only when it changed: it is the whole event's, whichever occurrences a series
+ *  edit is for. */
+const reminderPatchOf = (
+  original: Fields,
+  fields: Fields,
+): Pick<EventPatch, 'reminder'> => {
+  const reminder = reminderOf(fields.reminder)
+  return isSameReminder(reminderOf(original.reminder), reminder)
+    ? {}
+    : { reminder }
 }
 
 export const isEmptyPatch = (patch: EventPatch): boolean =>
@@ -116,4 +133,5 @@ export const isEmptyPatch = (patch: EventPatch): boolean =>
   patch.location === null &&
   patch.description === null &&
   patch.repeat === undefined &&
-  patch.end === undefined
+  patch.end === undefined &&
+  patch.reminder === undefined

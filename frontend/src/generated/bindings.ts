@@ -428,6 +428,9 @@ export type LatLon = {
 	lon: number | null,
 };
 
+/**  The unit the panel's "how long before" is typed in. */
+export type LeadUnit = "minutes" | "hours" | "days";
+
 /**  How long a timed event lasts: at least a minute, at most [`MAX_DAYS`]. */
 export type Minutes = number;
 
@@ -475,6 +478,11 @@ export type Occurrence_Deserialize = {
 	location?: Place_Deserialize | null,
 	description: string,
 	/**
+	 *  The event's own reminder setting, for the editor: one per event, so the same on every
+	 *  occurrence of a series.
+	 */
+	reminder: ReminderSetting,
+	/**
 	 *  On the home zone's clock; an all-day event runs from its first midnight to the one after its last
 	 *  day.
 	 */
@@ -511,6 +519,11 @@ export type Occurrence_Serialize = {
 	missed: boolean,
 	location: Place_Serialize | null,
 	description: string,
+	/**
+	 *  The event's own reminder setting, for the editor: one per event, so the same on every
+	 *  occurrence of a series.
+	 */
+	reminder: ReminderSetting,
 	/**
 	 *  On the home zone's clock; an all-day event runs from its first midnight to the one after its last
 	 *  day.
@@ -585,7 +598,9 @@ export type Reminder = {
 };
 
 /**  Why a reminder was refused. */
-export type ReminderError = { kind: "tooEarly"; days: number };
+export type ReminderError = { kind: "tooEarly"; days: number } | 
+/**  How long before was typed as something other than a whole number. */
+{ kind: "notWhole" };
 
 /**  An event's reminder: its type's default unless the event says otherwise. */
 export type ReminderSetting = 
@@ -598,8 +613,13 @@ export type ReminderSetting =
 	kind: "at",
 } & Reminder;
 
-/**  [`ReminderSetting`] as the frontend sends it, before its rules are checked. Same wire shape. */
-export type ReminderSettingInput = { kind: "typeDefault" } | { kind: "none" } | { kind: "at"; minutesBefore: number };
+/**
+ *  [`ReminderSetting`] as the frontend sends it, before its rules are checked. Same wire shape, plus
+ *  `before`: how long before as typed in the panel, read here.
+ */
+export type ReminderSettingInput = { kind: "typeDefault" } | { kind: "none" } | { kind: "at"; minutesBefore: number } | 
+/**  `amount` of `unit`s before the start, `amount` as typed. */
+{ kind: "before"; amount: string; unit: LeadUnit };
 
 /**  How an event repeats. */
 export type Repeat = Repeat_Serialize | Repeat_Deserialize;

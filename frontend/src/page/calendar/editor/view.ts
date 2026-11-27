@@ -1,4 +1,4 @@
-import { Array, Option } from 'effect'
+import { Array, Equal, Option } from 'effect'
 import { Submodel } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { Textarea } from '@foldkit/ui'
 
 import { type Type } from '../../../backend'
+import { defaultLeadOf } from '../reminder'
 import { scopeChoiceView } from '../view/scopeChoice'
 import {
   deleteButtonId,
@@ -31,6 +32,7 @@ import {
   Saving,
   Target,
 } from './model'
+import { reminderView } from './reminderView'
 import { repeatView } from './repeatView'
 
 // VIEW
@@ -59,6 +61,12 @@ const panelView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const { fields } = open
+  const maybeTypeDefault = Option.flatMap(
+    Option.flatMap(fields.maybeTypeId, typeId =>
+      Array.findFirst(inputs.types, type => Equal.equals(type.id, typeId)),
+    ),
+    defaultLeadOf,
+  )
   const isNew = Target.guards.New(open.target)
   const heading = isNew ? 'New event' : 'Edit event'
   const maybeRefusal = Saving.guards.Failed(open.saving)
@@ -111,6 +119,7 @@ const panelView = (
           typesView(fields, inputs.types, h),
           timingView(fields, inputs.homeZone, h),
           repeatView(fields, open.preview, h),
+          reminderView(fields.reminder, maybeTypeDefault, h),
           completableView(open, h),
           locationView(open, h),
           descriptionView(open, h),

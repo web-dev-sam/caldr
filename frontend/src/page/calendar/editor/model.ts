@@ -3,6 +3,7 @@ import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
 import { LatLon, Occurrence, PlaceSuggestions, Scope } from '../../../backend'
+import { ReminderFields } from './reminder'
 import { RepeatFields } from './repeat'
 
 // MODEL
@@ -32,6 +33,7 @@ export const Fields = Schema.Struct({
   /** "Can be checked off". */
   completable: Schema.Boolean,
   repeat: RepeatFields,
+  reminder: ReminderFields,
   /** The date a saved series starts on, `YYYY-MM-DD`: its repeat counts from there (the 2nd Tuesday,
    *  day 1 of a pattern), not from the occurrence open in the panel. `None` for a draft or a one-off,
    *  whose repeat counts from the date as typed. */

@@ -23,8 +23,16 @@ import {
   Editing,
   type Model,
   Recoloring,
+  Reminding,
   Renaming,
 } from '../model'
+import {
+  defaultLeadOf,
+  describeDefault,
+  describeLead,
+  typeLeadChoices,
+} from '../reminder'
+import { nativeSelectView } from './nativeSelect'
 
 // VIEW
 
@@ -171,7 +179,7 @@ const typeListView = (
   })
 
 const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
-  const { editing, renaming, recoloring } = model
+  const { editing, renaming, recoloring, reminding } = model
   const isChoosingColor =
     Editing.guards.Color(editing) && editing.id === type.id
   const maybeRenameRefusal =
@@ -181,6 +189,10 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
   const maybeRecolorRefusal =
     Recoloring.guards.Failed(recoloring) && recoloring.id === type.id
       ? Option.some(recoloring.reason)
+      : Option.none()
+  const maybeReminderRefusal =
+    Reminding.guards.Failed(reminding) && reminding.id === type.id
+      ? Option.some(reminding.reason)
       : Option.none()
   return h.keyed('li')(
     type.id,
@@ -209,7 +221,20 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
             : nameButtonView(type, renaming, h),
         ],
       ),
-      isChoosingColor ? paletteView(type, h) : h.empty,
+      isChoosingColor
+        ? h.div(
+            [h.Id(typeSettingsId(type.id)), h.Class('flex flex-col')],
+            [
+              paletteView(type, h),
+              reminderPickerView(
+                type,
+                reminding,
+                Option.isSome(maybeReminderRefusal),
+                h,
+              ),
+            ],
+          )
+        : h.empty,
       Option.match(maybeRenameRefusal, {
         onNone: () => h.empty,
         onSome: reason => alertView(renameRefusalId(type.id), reason, h),
@@ -218,13 +243,73 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
         onNone: () => h.empty,
         onSome: reason => alertView(recolorRefusalId(type.id), reason, h),
       }),
+      Option.match(maybeReminderRefusal, {
+        onNone: () => h.empty,
+        onSome: reason => alertView(reminderRefusalId(type.id), reason, h),
+      }),
     ],
   )
 }
 
+const typeSettingsId = (id: string) => `type-settings-${id}`
 const paletteId = (id: string) => `type-palette-${id}`
 const renameRefusalId = (id: string) => `type-rename-refusal-${id}`
 const recolorRefusalId = (id: string) => `type-recolor-refusal-${id}`
+const reminderSelectId = (id: string) => `type-reminder-${id}`
+const reminderRefusalId = (id: string) => `type-reminder-refusal-${id}`
+
+/** The type's default reminder, one select under its palette. A pick is sent at once; the select
+ *  shows it until a fresh list carries it. */
+const reminderPickerView = (
+  type: Type,
+  reminding: typeof Reminding.Type,
+  isRefused: boolean,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const maybeSaved = defaultLeadOf(type)
+  const maybeShown =
+    (Reminding.guards.Saving(reminding) || Reminding.guards.Saved(reminding)) &&
+    reminding.id === type.id
+      ? reminding.maybeMinutesBefore
+      : maybeSaved
+  const selectId = reminderSelectId(type.id)
+  return h.div(
+    [h.Class('flex items-center gap-2 py-1 pr-1 pl-8')],
+    [
+      h.label(
+        [h.For(selectId), h.Class('text-xs text-muted-foreground')],
+        ['Reminder'],
+      ),
+      nativeSelectView<Message, string>(
+        {
+          id: selectId,
+          choices: [
+            { value: 'none', label: 'No reminder' },
+            ...Array.map(typeLeadChoices(maybeSaved), lead => ({
+              value: `${lead}`,
+              label: describeLead(lead),
+            })),
+          ],
+          chosen: Option.match(maybeShown, {
+            onNone: () => 'none',
+            onSome: minutesBefore => `${minutesBefore}`,
+          }),
+          onChoose: value =>
+            Message.SelectedTypeReminder({
+              id: type.id,
+              maybeMinutesBefore:
+                value === 'none' ? Option.none() : Option.some(Number(value)),
+            }),
+          className: 'h-7 pr-6 pl-2 text-xs',
+          attributes: isRefused
+            ? [h.AriaDescribedBy(reminderRefusalId(type.id))]
+            : [],
+        },
+        h,
+      ),
+    ],
+  )
+}
 
 const colorButtonView = (
   type: Type,
@@ -240,10 +325,12 @@ const colorButtonView = (
       className: 'hover:bg-transparent',
       attributes: [
         h.Id(colorButtonId(type.id)),
-        h.AriaLabel(`Change colour of ${type.name}`),
-        h.AriaDescription(String.capitalize(type.color)),
+        h.AriaLabel(`Colour and reminder of ${type.name}`),
+        h.AriaDescription(
+          `${String.capitalize(type.color)}, ${describeDefault(defaultLeadOf(type)).toLowerCase()}`,
+        ),
         h.AriaExpanded(isChoosingColor),
-        ...(isChoosingColor ? [h.AriaControls(paletteId(type.id))] : []),
+        ...(isChoosingColor ? [h.AriaControls(typeSettingsId(type.id))] : []),
         ...(isRefused ? [h.AriaDescribedBy(recolorRefusalId(type.id))] : []),
       ],
     },

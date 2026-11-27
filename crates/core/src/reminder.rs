@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::num::IntErrorKind;
 
 use jiff::civil::Time;
 use jiff::tz::TimeZone;
@@ -26,6 +27,9 @@ pub struct Reminder {
 pub enum ReminderError {
     #[error("a reminder comes at most {days} days before the event")]
     TooEarly { days: u32 },
+    /// How long before was typed as something other than a whole number.
+    #[error("how long before a reminder comes is a whole number")]
+    NotWhole,
 }
 
 impl Reminder {
@@ -73,8 +77,9 @@ impl ReminderSetting {
     }
 }
 
-/// [`ReminderSetting`] as the frontend sends it, before its rules are checked. Same wire shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+/// [`ReminderSetting`] as the frontend sends it, before its rules are checked. Same wire shape, plus
+/// `before`: how long before as typed in the panel, read here.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -83,7 +88,33 @@ impl ReminderSetting {
 pub enum ReminderSettingInput {
     TypeDefault,
     None,
-    At { minutes_before: u32 },
+    At {
+        minutes_before: u32,
+    },
+    /// `amount` of `unit`s before the start, `amount` as typed.
+    Before {
+        amount: String,
+        unit: LeadUnit,
+    },
+}
+
+/// The unit the panel's "how long before" is typed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LeadUnit {
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl LeadUnit {
+    const fn minutes(self) -> u32 {
+        match self {
+            Self::Minutes => 1,
+            Self::Hours => 60,
+            Self::Days => 24 * 60,
+        }
+    }
 }
 
 impl ReminderSettingInput {
@@ -92,8 +123,26 @@ impl ReminderSettingInput {
             Self::TypeDefault => ReminderSetting::TypeDefault,
             Self::None => ReminderSetting::None,
             Self::At { minutes_before } => ReminderSetting::At(Reminder::new(minutes_before)?),
+            Self::Before { amount, unit } => {
+                ReminderSetting::At(Reminder::new(lead_minutes(&amount, unit)?)?)
+            }
         })
     }
+}
+
+/// Minutes in `amount` (a whole number, as typed) of `unit`. One too large to count is too early.
+fn lead_minutes(amount: &str, unit: LeadUnit) -> Result<u32, ReminderError> {
+    let too_early = ReminderError::TooEarly {
+        days: Reminder::MAX_DAYS_BEFORE,
+    };
+    let count = amount.trim().parse::<u32>().map_err(|error| {
+        if *error.kind() == IntErrorKind::PosOverflow {
+            too_early
+        } else {
+            ReminderError::NotWhole
+        }
+    })?;
+    count.checked_mul(unit.minutes()).ok_or(too_early)
 }
 
 /// The id a reminder's notification is scheduled and cancelled under: an `i32` because Android's are,

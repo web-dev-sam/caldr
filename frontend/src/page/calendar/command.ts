@@ -5,6 +5,7 @@ import { afterCommit, afterPaint } from 'foldkit/render'
 
 import {
   Color,
+  DefaultReminderInput,
   EventPatch,
   Occurrence,
   Scope,
@@ -17,6 +18,7 @@ import {
   occurrences,
   recolorType,
   renameType,
+  setTypeDefaultReminder,
   uncompleteOccurrence,
   updateEvent,
 } from '../../backend'
@@ -348,6 +350,22 @@ export const RecolorType = Command.define('RecolorType', {
       Effect.as(Message.SucceededRecolorType()),
       Effect.catch(reason =>
         Effect.succeed(Message.FailedRecolorType({ id, reason })),
+      ),
+    ),
+})
+
+export const SetTypeReminder = Command.define('SetTypeReminder', {
+  args: {
+    id: Schema.String,
+    defaultReminder: DefaultReminderInput,
+    request: Schema.Number,
+  },
+  messages: [Message.SucceededSetTypeReminder, Message.FailedSetTypeReminder],
+  execute: ({ id, defaultReminder, request }) =>
+    setTypeDefaultReminder(id, defaultReminder).pipe(
+      Effect.as(Message.SucceededSetTypeReminder({ id, request })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetTypeReminder({ id, request, reason })),
       ),
     ),
 })

@@ -21,8 +21,8 @@ pub use place::{
     LatLon, PastPlace, Place, PlaceSource, PlaceSuggestion, merge_places, wants_search,
 };
 pub use reminder::{
-    DueReminder, NotificationId, Reminder, ReminderError, ReminderOccurrence, ReminderSetting,
-    ReminderSettingInput, next_reminders, occurrence_range, reminder_start,
+    DueReminder, LeadUnit, NotificationId, Reminder, ReminderError, ReminderOccurrence,
+    ReminderSetting, ReminderSettingInput, next_reminders, occurrence_range, reminder_start,
 };
 pub use repeat::{
     ByWeekday, End, Freq, OccurrenceKey, Repeat, RepeatError, Rule, SeriesSplit, Weekday,

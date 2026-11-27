@@ -13,6 +13,7 @@ import {
   ListTypes,
   RecolorType,
   RenameType,
+  SetTypeReminder,
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
@@ -26,6 +27,7 @@ import {
   Editing,
   type Model,
   Recoloring,
+  Reminding,
   RenameTrigger,
   Renaming,
   TypesData,
@@ -39,6 +41,8 @@ const loaded = (newName = ''): Model => ({
   editing: Editing.Nothing(),
   renaming: Renaming.Idle(),
   recoloring: Recoloring.Idle(),
+  reminding: Reminding.Idle(),
+  reminderRequests: {},
   ...gridAtRest,
 })
 
@@ -490,6 +494,205 @@ describe('update', () => {
       model(model => {
         expect(model.recoloring).toEqual(
           Recoloring.Failed({
+            id: work.id,
+            reason: 'That type no longer exists.',
+          }),
+        )
+      }),
+    )
+  })
+
+  test('a default reminder picked shows at once and until a fresh list carries it', () => {
+    story(
+      update,
+      given(loaded()),
+      message(
+        Message.SelectedTypeReminder({
+          id: work.id,
+          maybeMinutesBefore: Option.some(30),
+        }),
+      ),
+      Command.expectExact(
+        SetTypeReminder({
+          id: work.id,
+          defaultReminder: { kind: 'at', minutesBefore: 30 },
+          request: 1,
+        }),
+      ),
+      model(model => {
+        expect(model.reminding).toEqual(
+          Reminding.Saving({
+            id: work.id,
+            maybeMinutesBefore: Option.some(30),
+          }),
+        )
+      }),
+      Command.resolve(
+        SetTypeReminder,
+        Message.SucceededSetTypeReminder({ id: work.id, request: 1 }),
+      ),
+      model(model => {
+        expect(model.reminding).toEqual(
+          Reminding.Saved({ id: work.id, maybeMinutesBefore: Option.some(30) }),
+        )
+      }),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({
+          result: Result.succeed([
+            home,
+            { ...work, defaultReminder: { minutesBefore: 30 } },
+          ]),
+        }),
+      ),
+      model(model => {
+        expect(model.reminding).toEqual(Reminding.Idle())
+      }),
+    )
+  })
+
+  test('only the answer to the latest pick lands: an earlier one, saved or refused, is dropped', () => {
+    story(
+      update,
+      given(
+        modifyFields(loaded(), {
+          reminderRequests: () => ({ [work.id]: 2 }),
+          reminding: () =>
+            Reminding.Saving({
+              id: work.id,
+              maybeMinutesBefore: Option.some(10),
+            }),
+        }),
+      ),
+      message(
+        Message.FailedSetTypeReminder({
+          id: work.id,
+          request: 1,
+          reason: 'stopped',
+        }),
+      ),
+      Command.expectNone(),
+      model(model => {
+        expect(model.reminding).toEqual(
+          Reminding.Saving({
+            id: work.id,
+            maybeMinutesBefore: Option.some(10),
+          }),
+        )
+      }),
+      message(Message.SucceededSetTypeReminder({ id: work.id, request: 1 })),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+      model(model => {
+        expect(model.reminding).toEqual(
+          Reminding.Saving({
+            id: work.id,
+            maybeMinutesBefore: Option.some(10),
+          }),
+        )
+      }),
+      message(Message.SucceededSetTypeReminder({ id: work.id, request: 2 })),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({
+          result: Result.succeed([
+            home,
+            { ...work, defaultReminder: { minutesBefore: 10 } },
+          ]),
+        }),
+      ),
+      model(model => {
+        expect(model.reminding).toEqual(Reminding.Idle())
+      }),
+    )
+  })
+
+  test('No reminder removes the default; reopening the palette clears a refusal shown', () => {
+    story(
+      update,
+      given(
+        modifyFields(loaded(), {
+          reminding: () =>
+            Reminding.Failed({
+              id: work.id,
+              reason: 'That type no longer exists.',
+            }),
+        }),
+      ),
+      message(Message.ClickedTypeColor({ id: work.id })),
+      model(model => {
+        expect(model.reminding).toEqual(Reminding.Idle())
+      }),
+      message(
+        Message.SelectedTypeReminder({
+          id: work.id,
+          maybeMinutesBefore: Option.none(),
+        }),
+      ),
+      Command.expectExact(
+        SetTypeReminder({
+          id: work.id,
+          defaultReminder: { kind: 'none' },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        SetTypeReminder,
+        Message.SucceededSetTypeReminder({ id: work.id, request: 1 }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+    )
+  })
+
+  test("a refusal for one type still lands after another type's default was picked", () => {
+    story(
+      update,
+      given(
+        modifyFields(loaded(), {
+          reminderRequests: () => ({ [work.id]: 1 }),
+          reminding: () =>
+            Reminding.Saving({
+              id: work.id,
+              maybeMinutesBefore: Option.some(5),
+            }),
+        }),
+      ),
+      message(
+        Message.SelectedTypeReminder({
+          id: home.id,
+          maybeMinutesBefore: Option.some(15),
+        }),
+      ),
+      Command.expectExact(
+        SetTypeReminder({
+          id: home.id,
+          defaultReminder: { kind: 'at', minutesBefore: 15 },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        SetTypeReminder,
+        Message.SucceededSetTypeReminder({ id: home.id, request: 1 }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+      message(
+        Message.FailedSetTypeReminder({
+          id: work.id,
+          request: 1,
+          reason: 'That type no longer exists.',
+        }),
+      ),
+      model(model => {
+        expect(model.reminding).toEqual(
+          Reminding.Failed({
             id: work.id,
             reason: 'That type no longer exists.',
           }),

@@ -65,6 +65,17 @@ export const Message = defineMessageUnion({
   CompletedFocusTypeControl: {},
   SucceededRecolorType: {},
   FailedRecolorType: { id: Schema.String, reason: Schema.String },
+  /** The default picked: `None` for no reminder, else minutes before the start. */
+  SelectedTypeReminder: {
+    id: Schema.String,
+    maybeMinutesBefore: Schema.Option(Schema.Number),
+  },
+  SucceededSetTypeReminder: { id: Schema.String, request: Schema.Number },
+  FailedSetTypeReminder: {
+    id: Schema.String,
+    request: Schema.Number,
+    reason: Schema.String,
+  },
 
   /** Escape anywhere in the sidebar: puts away the rename field or the palette, else the drawer. */
   PressedSidebarEscape: {},

@@ -98,6 +98,7 @@ const occurrenceOn = (
     when: { kind: 'timed', start, zone: 'Europe/Amsterdam', duration: 20 },
     location: null,
     description: '',
+    reminder: { kind: 'typeDefault' },
     start,
     end: addMinutes(start, 20),
     seriesStart: '2026-11-26T10:10:00',

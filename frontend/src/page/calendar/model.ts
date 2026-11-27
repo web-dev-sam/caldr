@@ -24,7 +24,8 @@ export const Adding = defineTaggedUnion({
   Failed: { reason: Schema.String },
 })
 
-/** What is open for editing: one type's name in a field, or its colour in the palette. */
+/** What is open for editing: one type's name in a field, or its colour and default reminder under
+ *  it (`Color`). */
 export const Editing = defineTaggedUnion({
   Nothing: {},
   Name: { id: Schema.String, original: Schema.String, value: Schema.String },
@@ -53,6 +54,21 @@ export const Renaming = defineTaggedUnion({
 
 export const Recoloring = defineTaggedUnion({
   Idle: {},
+  Failed: { id: Schema.String, reason: Schema.String },
+})
+
+/** A type's default reminder on its way to Rust (`None` for no reminder). The picker shows the pick
+ *  until a fresh list carries it (`Saved`); only the answer to the latest pick lands. */
+export const Reminding = defineTaggedUnion({
+  Idle: {},
+  Saving: {
+    id: Schema.String,
+    maybeMinutesBefore: Schema.Option(Schema.Number),
+  },
+  Saved: {
+    id: Schema.String,
+    maybeMinutesBefore: Schema.Option(Schema.Number),
+  },
   Failed: { id: Schema.String, reason: Schema.String },
 })
 
@@ -281,6 +297,10 @@ export const Model = Schema.Struct({
   editing: Editing,
   renaming: Renaming,
   recoloring: Recoloring,
+  reminding: Reminding,
+  /** The latest default reminder sent, numbered per type id: an answer overtaken by a later pick for
+   *  the same type is dropped, one for another type is not. */
+  reminderRequests: Schema.Record(Schema.String, Schema.Number),
   /** `None` at `/`, until the page has chosen the view and date to open. Prev, Next, Today and the
    *  view switch set it as they ask for the new address, so a second press steps from there. */
   maybePlace: Schema.Option(Place),

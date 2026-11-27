@@ -200,6 +200,8 @@ export const LatLonSchema = Schema.Struct({
 	lon: Schema.NullOr(Schema.Finite)
 });
 
+export const LeadUnitSchema = Schema.Union([Schema.Literal("minutes"), Schema.Literal("hours"), Schema.Literal("days")]);
+
 export const MinutesSchema = Schema.Int;
 
 export const NameErrorSchema = Schema.Union([Schema.Struct({
@@ -224,6 +226,7 @@ export const OccurrenceSchema = Schema.Struct({
 	missed: Schema.Boolean,
 	location: Schema.NullOr(Schema.suspend(() => PlaceSchema)),
 	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	reminder: Schema.suspend(() => ReminderSettingSchema),
 	start: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	end: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 });
@@ -251,10 +254,12 @@ export const ReminderSchema = Schema.Struct({
 	minutesBefore: Schema.Int
 });
 
-export const ReminderErrorSchema = Schema.Struct({
+export const ReminderErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("tooEarly"),
 	days: Schema.Int
-});
+}), Schema.Struct({
+	kind: Schema.Literal("notWhole")
+})]);
 
 export const ReminderSettingSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("typeDefault")
@@ -272,6 +277,10 @@ export const ReminderSettingInputSchema = Schema.Union([Schema.Struct({
 }), Schema.Struct({
 	kind: Schema.Literal("at"),
 	minutesBefore: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("before"),
+	amount: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	unit: Schema.suspend(() => LeadUnitSchema)
 })]);
 
 export const RepeatSchema = Schema.Union([Schema.Struct({

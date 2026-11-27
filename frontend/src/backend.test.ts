@@ -145,6 +145,28 @@ describe('backend', () => {
         ),
       ),
     ).resolves.toBe('A reminder comes at most 28 days before the event.')
+    mockIPC(() => {
+      throw {
+        kind: 'invalidEvent',
+        reason: { kind: 'invalidReminder', reason: { kind: 'notWhole' } },
+      }
+    })
+    await expect(
+      Effect.runPromise(
+        Effect.flip(
+          updateEvent('e1', {
+            typeId: null,
+            title: null,
+            when: null,
+            location: null,
+            description: null,
+            reminder: { kind: 'before', amount: 'soon', unit: 'hours' },
+          }),
+        ),
+      ),
+    ).resolves.toBe(
+      'Type how long before the reminder comes as a whole number.',
+    )
   })
 
   test('asking to show notifications answers whether caldr may', async () => {
@@ -217,6 +239,7 @@ describe('backend', () => {
       missed: true,
       location: null,
       description: '',
+      reminder: { kind: 'at', minutesBefore: 15 },
       start: '2026-11-26T09:00:00',
       end: '2026-11-26T09:30:00',
     }

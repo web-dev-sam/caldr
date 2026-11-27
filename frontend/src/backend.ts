@@ -16,6 +16,7 @@ import {
   GridViewSchema,
   ImportReportSchema,
   LatLonSchema,
+  LeadUnitSchema,
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
@@ -123,9 +124,13 @@ export type Reminder = typeof Reminder.Type
 /** An event's reminder: its type's default (`typeDefault`), `none`, or its own (`at`). */
 export const ReminderSetting = ReminderSettingSchema
 export type ReminderSetting = typeof ReminderSetting.Type
-/** The same, as sent in `EventInput.reminder` / `EventPatch.reminder`; checked by Rust. */
+/** The same, as sent in `EventInput.reminder` / `EventPatch.reminder`; checked by Rust. `before` is
+ *  how long before as typed in the panel, in a `LeadUnit`. */
 export const ReminderSettingInput = ReminderSettingInputSchema
 export type ReminderSettingInput = typeof ReminderSettingInput.Type
+
+export const LeadUnit = LeadUnitSchema
+export type LeadUnit = typeof LeadUnit.Type
 
 /** A type's default reminder as sent: `none`, or `at` some minutes before. */
 export const DefaultReminderInput = DefaultReminderInputSchema
@@ -137,6 +142,8 @@ const describeReminderError = (reason: typeof ReminderErrorSchema.Type) =>
     Match.discriminatorsExhaustive('kind')({
       tooEarly: ({ days }) =>
         `A reminder comes at most ${days} days before the event.`,
+      notWhole: () =>
+        'Type how long before the reminder comes as a whole number.',
     }),
   )
 

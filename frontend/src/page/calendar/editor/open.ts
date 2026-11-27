@@ -19,6 +19,7 @@ import {
   Target,
 } from './model'
 import { askPreview, previewInputOf } from './preview'
+import { followType, reminderFieldsOf } from './reminder'
 import { noRepeat, repeatFieldsOf } from './repeat'
 
 /** New events last 20 minutes. */
@@ -94,6 +95,7 @@ export const openNew = (
       description: '',
       completable: false,
       repeat: noRepeat,
+      reminder: followType,
       maybeSeriesStart: Option.none(),
     },
     saving: Saving.Idle(),
@@ -111,6 +113,7 @@ const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
     maybeLatLon: Option.fromNullishOr(occurrence.location?.latLon),
     description: occurrence.description,
     completable: occurrence.completable,
+    reminder: reminderFieldsOf(occurrence.reminder),
     repeat: repeatFieldsOf(
       occurrence.repeat,
       occurrence.repeatEnd,

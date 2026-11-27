@@ -15,6 +15,7 @@ import {
   WaitForPlacePause,
 } from './editor/command'
 import { Panel, PlaceList, Saving, Target } from './editor/model'
+import { followType } from './editor/reminder'
 import { noRepeat } from './editor/repeat'
 import { dentist, home, refetchedWeek, week, weekShown, work } from './fixture'
 import { Message } from './message'
@@ -58,6 +59,7 @@ const lunchDraft = {
     completable: false,
     description: '',
     repeat: noRepeat,
+    reminder: followType,
     maybeSeriesStart: Option.none(),
   },
   preview: AsyncData.Idle(),
@@ -443,6 +445,44 @@ describe('editing an event', () => {
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
       model(model => {
         expect(isClosed(model)).toBe(true)
+      }),
+    )
+  })
+})
+
+describe('the reminder', () => {
+  test("each part is kept as typed, and a change puts away Rust's refusal of the old one", () => {
+    story(
+      update,
+      given(
+        withEditor(
+          Panel.Open({
+            ...lunchDraft,
+            saving: Saving.Failed({
+              reason: 'A reminder comes at most 28 days before the event.',
+            }),
+          }),
+          1,
+        ),
+      ),
+      message(
+        editorMessage(Editor.Message.SelectedReminderMode({ mode: 'before' })),
+      ),
+      message(
+        editorMessage(Editor.Message.UpdatedReminderAmount({ value: '3' })),
+      ),
+      message(
+        editorMessage(Editor.Message.SelectedReminderUnit({ unit: 'days' })),
+      ),
+      Command.expectNone(),
+      model(model => {
+        const open = openFields(model)
+        expect(open.fields.reminder).toEqual({
+          mode: 'before',
+          amount: '3',
+          unit: 'days',
+        })
+        expect(open.saving).toEqual(Saving.Idle())
       }),
     )
   })

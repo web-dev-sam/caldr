@@ -70,6 +70,39 @@ fn the_input_is_checked_and_shares_the_wire_shape() {
 }
 
 #[test]
+fn how_long_before_is_read_as_typed_in_its_unit() {
+    let before = |amount: &str, unit: LeadUnit| {
+        ReminderSettingInput::Before {
+            amount: amount.to_owned(),
+            unit,
+        }
+        .check()
+    };
+    let input: ReminderSettingInput =
+        serde_json::from_str(r#"{"kind":"before","amount":" 2 ","unit":"hours"}"#).unwrap();
+    assert_eq!(input.check(), Ok(ReminderSetting::At(minutes(120))));
+    assert_eq!(
+        before("0", LeadUnit::Minutes),
+        Ok(ReminderSetting::At(minutes(0)))
+    );
+    assert_eq!(
+        before("28", LeadUnit::Days),
+        Ok(ReminderSetting::At(minutes(Reminder::MAX_MINUTES_BEFORE)))
+    );
+    for unreadable in ["", "abc", "-5", "1.5"] {
+        assert_eq!(
+            before(unreadable, LeadUnit::Hours),
+            Err(ReminderError::NotWhole),
+            "{unreadable:?}"
+        );
+    }
+    let too_early = Err(ReminderError::TooEarly { days: 28 });
+    assert_eq!(before("29", LeadUnit::Days), too_early);
+    assert_eq!(before("4000000", LeadUnit::Days), too_early);
+    assert_eq!(before("99999999999", LeadUnit::Minutes), too_early);
+}
+
+#[test]
 fn the_events_own_setting_wins_over_the_types_default() {
     let follows = occurrence(1, 12);
     let own = ReminderOccurrence {

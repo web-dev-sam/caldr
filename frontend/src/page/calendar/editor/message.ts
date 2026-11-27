@@ -1,8 +1,9 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
-import { PlaceSuggestions, Scope } from '../../../backend'
+import { LeadUnit, PlaceSuggestions, Scope } from '../../../backend'
 import { Deleted } from '../series'
+import { ReminderMode } from './reminder'
 import { EndMode, Freq, MonthlyOn, RepeatMode, Weekday } from './repeat'
 
 // MESSAGE
@@ -15,6 +16,9 @@ export const Message = defineMessageUnion({
   UpdatedTime: { value: Schema.String },
   UpdatedDuration: { value: Schema.String },
   UpdatedDays: { value: Schema.String },
+  SelectedReminderMode: { mode: ReminderMode },
+  UpdatedReminderAmount: { value: Schema.String },
+  SelectedReminderUnit: { unit: LeadUnit },
   UpdatedLocation: { value: Schema.String },
   PressedPlaceArrow: { direction: Schema.Literals(['down', 'up']) },
   ChosePlace: { index: Schema.Number },

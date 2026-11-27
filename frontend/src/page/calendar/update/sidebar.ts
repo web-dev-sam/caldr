@@ -1,7 +1,8 @@
-import { Option, Result } from 'effect'
+import { Option, Record, Result } from 'effect'
 import { AsyncData } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
+import * as LatestRequest from '../../../domain/latestRequest'
 import {
   AddType,
   CheckWindowFocus,
@@ -11,6 +12,7 @@ import {
   ListTypes,
   RecolorType,
   RenameType,
+  SetTypeReminder,
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
@@ -23,6 +25,7 @@ import {
   Editing,
   type Model,
   Recoloring,
+  Reminding,
   RenameTrigger,
   Renaming,
 } from '../model'
@@ -30,6 +33,18 @@ import { type Cases, type UpdateReturn } from './cases'
 
 const clearRefusal = (renaming: typeof Renaming.Type): typeof Renaming.Type =>
   Renaming.guards.Failed(renaming) ? Renaming.Idle() : renaming
+
+const clearReminderRefusal = (
+  reminding: typeof Reminding.Type,
+): typeof Reminding.Type =>
+  Reminding.guards.Failed(reminding) ? Reminding.Idle() : reminding
+
+/** The number of the latest default reminder sent for type `id`. */
+const latestReminderRequest = (model: Model, id: string): number =>
+  Option.getOrElse(
+    Record.get(model.reminderRequests, id),
+    () => LatestRequest.none,
+  )
 
 /** Puts the field away unsaved (Escape or the Cancel button) and gives focus back to the type's name. */
 const cancelRename = (model: Model): UpdateReturn =>
@@ -155,6 +170,10 @@ export const sidebarCases = (model: Model) =>
           Result.isSuccess(result) && Renaming.guards.Saved(renaming)
             ? Renaming.Idle()
             : renaming,
+        reminding: reminding =>
+          Result.isSuccess(result) && Reminding.guards.Saved(reminding)
+            ? Reminding.Idle()
+            : reminding,
       }),
     }),
 
@@ -250,6 +269,7 @@ export const sidebarCases = (model: Model) =>
             ? Editing.Nothing()
             : Editing.Color({ id }),
         recoloring: () => Recoloring.Idle(),
+        reminding: clearReminderRefusal,
       }),
     }),
 
@@ -257,6 +277,7 @@ export const sidebarCases = (model: Model) =>
       model: modifyFields(model, {
         editing: () => Editing.Nothing(),
         recoloring: () => Recoloring.Idle(),
+        reminding: clearReminderRefusal,
       }),
       commands: [
         RecolorType({ id, color }),
@@ -273,6 +294,54 @@ export const sidebarCases = (model: Model) =>
         recoloring: () => Recoloring.Failed({ id, reason }),
       }),
     }),
+
+    // NOTE: the picker shows the pick until a fresh list carries it, so it never jumps back.
+    SelectedTypeReminder: ({ id, maybeMinutesBefore }) => {
+      const request = LatestRequest.next(latestReminderRequest(model, id))
+      return {
+        model: modifyFields(model, {
+          reminderRequests: Record.set(id, request),
+          reminding: () => Reminding.Saving({ id, maybeMinutesBefore }),
+        }),
+        commands: [
+          SetTypeReminder({
+            id,
+            defaultReminder: Option.match(maybeMinutesBefore, {
+              onNone: () => ({ kind: 'none' }) as const,
+              onSome: minutesBefore => ({ kind: 'at', minutesBefore }) as const,
+            }),
+            request,
+          }),
+        ],
+      }
+    },
+
+    // NOTE: an answer overtaken by a later pick still changed the type, so the list is asked for again.
+    SucceededSetTypeReminder: ({ id, request }) =>
+      reloadTypes(
+        modifyFields(model, {
+          reminding: reminding =>
+            Reminding.guards.Saving(reminding) &&
+            reminding.id === id &&
+            LatestRequest.isLatest(latestReminderRequest(model, id), request)
+              ? Reminding.Saved({
+                  id: reminding.id,
+                  maybeMinutesBefore: reminding.maybeMinutesBefore,
+                })
+              : reminding,
+        }),
+      ),
+
+    // NOTE: a refusal lands unless that same type was picked again since; a pick on another type
+    // does not hide it.
+    FailedSetTypeReminder: ({ id, request, reason }) =>
+      LatestRequest.isLatest(latestReminderRequest(model, id), request)
+        ? {
+            model: modifyFields(model, {
+              reminding: () => Reminding.Failed({ id, reason }),
+            }),
+          }
+        : { model },
 
     PressedSidebarEscape: () =>
       Editing.match(model.editing, {

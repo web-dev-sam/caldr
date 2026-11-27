@@ -102,7 +102,8 @@ export const cancelChoice = (model: Model): UpdateReturn =>
 
 /** A draft is added; an edit sends only the fields that differ from what the panel opened with, and an
  *  edit that changed nothing just closes the panel. An occurrence of a series first asks which
- *  occurrences the change is for. */
+ *  occurrences the change is for, unless only the reminder changed: a series has one reminder, so that
+ *  goes to the whole series at once. */
 const save = (model: Model, open: Open): UpdateReturn => {
   if (isBusy(open)) {
     return { model }
@@ -114,18 +115,26 @@ const save = (model: Model, open: Open): UpdateReturn => {
       ]),
     Existing: ({ occurrence, original }) => {
       const patch = patchOf(original, open.fields)
-      return isEmptyPatch(patch)
-        ? close(model)
-        : occurrence.series
-          ? choose(
-              model,
-              open,
-              'save',
-              scopesOf(occurrence, Option.some(patch)),
-            )
-          : send(model, open, request => [
-              UpdateEvent({ id: occurrence.eventId, patch, request }),
-            ])
+      const { reminder: _reminder, ...withoutReminder } = patch
+      if (isEmptyPatch(patch)) {
+        return close(model)
+      }
+      if (!occurrence.series) {
+        return send(model, open, request => [
+          UpdateEvent({ id: occurrence.eventId, patch, request }),
+        ])
+      }
+      return isEmptyPatch(withoutReminder)
+        ? send(model, open, request => [
+            EditOccurrence({
+              id: occurrence.eventId,
+              key: occurrence.key,
+              scope: 'all',
+              patch,
+              request,
+            }),
+          ])
+        : choose(model, open, 'save', scopesOf(occurrence, Option.some(patch)))
     },
   })
 }
