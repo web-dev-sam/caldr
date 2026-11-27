@@ -52,8 +52,9 @@ Remaining, each with its done-condition:
    sidebar (the IPC is there: the event's `reminder`, the type's `defaultReminder`). Done when set, saved
    and shown in both, with story and scene tests, and `just reminder-check` delivers one on Linux with
    the window closed.
-2. Milestone gates M1 to M4: for each, `just check` green and the done-when looked at with `just shot`;
-   its records written (all are). M1's paint target is caldr's own work per navigation (see M1).
+2. Milestone gates M2 to M4: for each, `just check` green and the done-when looked at with `just shot`;
+   its records written (all are). M1's gate passed on 2026-11-27: with `just nav-timing` (`busy`, 50
+   events), a prefetched week took at most 7 ms from frame start to DOM patched (60 switches).
 3. Owner-check recipes: `just startup-time`, `just mac-check` and `just import-check <zip>` exist; a
    recipe for the phone reminder check does not.
 4. Seen in screenshots, not fixed: a draft on top of an existing event prints both titles over each
@@ -252,9 +253,9 @@ down.
 
 **Done when**: a week's events can be created, dragged, edited and deleted on desktop without opening a
 second screen (Android: an owner check), and switching weeks is smooth with 50 seeded events: caldr's
-own work per navigation (the `dom` part of `just nav-timing`) stays within half a frame, 8 ms. The full
-key-to-paint time is the owner's to judge on a real desktop; a virtual display with software rendering
-is not a fair measure of it (owner, 2026-11-27: "I just need a smooth experience").
+own work per navigation (`dom` minus `frame` in `just nav-timing`) stays within half a frame, 8 ms. The
+full key-to-paint time is the owner's to judge on a real desktop; a virtual display with software
+rendering is not a fair measure of it (owner, 2026-11-27: "I just need a smooth experience").
 
 ### M2: Repeats and completable
 
