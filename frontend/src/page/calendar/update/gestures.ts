@@ -150,7 +150,7 @@ export const gestureCases = (model: Model) =>
         : { model: modifyFields(model, { gesture: () => cancelled }) }
     },
 
-    PressedGestureEscape: () => ({
+    CancelledGesture: () => ({
       model: modifyFields(model, { gesture: cancel }),
     }),
 

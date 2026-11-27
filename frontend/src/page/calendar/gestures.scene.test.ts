@@ -150,7 +150,7 @@ describe('gestures on the time grid', () => {
       pointerDown(selector('#time-grid-slots-2026-11-23'), { clientY: 100 }),
       located(0, 2 * 60),
       expect(role('alert')).toBeAbsent(),
-      Subscription.emit(Message.PressedGestureEscape()),
+      Subscription.emit(Message.CancelledGesture()),
     )
   })
 

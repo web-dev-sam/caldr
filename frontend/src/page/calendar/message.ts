@@ -158,7 +158,8 @@ export const Message = defineMessageUnion({
   },
   /** The browser took the pointer over, to scroll. */
   CancelledPointer: { pointerId: Schema.Number },
-  PressedGestureEscape: {},
+  /** Escape was pressed, or the window lost focus, while a gesture was under way. */
+  CancelledGesture: {},
   CompletedTickHaptic: {},
   SucceededSaveDrop: { request: Schema.Number },
   FailedSaveDrop: { request: Schema.Number, reason: Schema.String },

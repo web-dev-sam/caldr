@@ -26,6 +26,9 @@ import {
 
 // SUBSCRIPTION
 
+// NOTE: a hand-rolled table rather than `Dom.streamFromKeyBindings`. The helper matches Shift exactly,
+// so Shift+K (or a letter with Shift held) would no longer navigate, and a held arrow would stop
+// repeating unless every binding opted in.
 const shortcuts: Readonly<Record<string, Shortcut>> = {
   ArrowLeft: 'previous',
   k: 'previous',
@@ -94,16 +97,120 @@ const scrollNearEdge = (clientY: number): boolean => {
   return scroller.scrollTop !== before
 }
 
+type ReadGestureDependencies = () => Readonly<{
+  maybePointerId: Option.Option<number>
+  isUnderWay: boolean
+  isScrollHeld: boolean
+  isContextMenuHeld: boolean
+}>
+
+/** The moves of the pointer a gesture tracks, with where on the time grid it is. */
+const pointerMoves = (
+  readDependencies: ReadGestureDependencies,
+): Stream.Stream<Message> =>
+  Dom.streamFromEventFilterMap({
+    target: document,
+    type: 'pointermove',
+    filterMapEvent: (event): Option.Option<Message> => {
+      if (
+        !Option.contains(readDependencies().maybePointerId, event.pointerId)
+      ) {
+        return Option.none()
+      }
+      // NOTE: a mouse or pen moving with no button down was let go where no pointerup
+      // reached the page (outside the window, say).
+      return event.pointerType !== 'touch' && event.buttons === 0
+        ? Option.some(Message.CancelledPointer({ pointerId: event.pointerId }))
+        : Option.some(
+            Message.MovedPointer({
+              pointerId: event.pointerId,
+              clientX: event.clientX,
+              clientY: event.clientY,
+              maybePoint: locateGridPoint(event.clientX, event.clientY),
+            }),
+          )
+    },
+  })
+
+/** Every pointer let go, or taken over by the browser. */
+const pointerReleases = (): Stream.Stream<Message> =>
+  Stream.merge(
+    Dom.streamFromEventFilterMap({
+      target: document,
+      type: 'pointerup',
+      filterMapEvent: event =>
+        Option.some(
+          Message.ReleasedPointer({
+            pointerId: event.pointerId,
+            clientX: event.clientX,
+            clientY: event.clientY,
+          }),
+        ),
+    }),
+    Dom.streamFromEventFilterMap({
+      target: document,
+      type: 'pointercancel',
+      filterMapEvent: event =>
+        Option.some(Message.CancelledPointer({ pointerId: event.pointerId })),
+    }),
+  )
+
+/** Escape, or the window losing focus, while a gesture is under way. */
+const gestureCancels = (
+  readDependencies: ReadGestureDependencies,
+): Stream.Stream<Message> =>
+  Stream.merge(
+    Dom.streamFromEventFilterMapPreventDefault({
+      target: document,
+      type: 'keydown',
+      filterMapEvent: event =>
+        event.key === 'Escape' && readDependencies().isUnderWay
+          ? Option.some(Message.CancelledGesture())
+          : Option.none(),
+    }),
+    Dom.streamFromEventFilterMap({
+      target: window,
+      type: 'blur',
+      filterMapEvent: () =>
+        readDependencies().isUnderWay
+          ? Option.some(Message.CancelledGesture())
+          : Option.none(),
+    }),
+  )
+
+/** The browser's own touch scrolling and long-press menu, kept away while a finger holds them. Emits
+ *  nothing. */
+const heldDefaults = (
+  readDependencies: ReadGestureDependencies,
+): Stream.Stream<never> =>
+  Stream.merge(
+    Dom.streamFromEventFilterMapPreventDefault({
+      target: document,
+      type: 'touchmove',
+      filterMapEvent: event =>
+        readDependencies().isScrollHeld ? Option.some(event) : Option.none(),
+    }),
+    Dom.streamFromEventFilterMapPreventDefault({
+      target: document,
+      type: 'contextmenu',
+      filterMapEvent: event =>
+        readDependencies().isContextMenuHeld
+          ? Option.some(event)
+          : Option.none(),
+    }),
+  ).pipe(Stream.drain)
+
 /** The keyboard shortcuts, a desktop extra beside the buttons: listened to while the panel and the
  *  types drawer are closed. The press time is read as the key arrives, for the dev timing log. Ctrl+Z
  *  (Cmd+Z) while a delete can be undone, outside fields, whose own undo it is; Escape while the grid
  *  asks which occurrences of a series a change is for.
  *
  *  Gestures on the grid: while a grid is on screen, every pointer let go or taken over by the browser,
- *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape while a
- *  gesture is under way. The listeners stay for as long as a grid is on screen, so a quick click is
- *  not let go before they listen. A finger dragging a lifted event keeps the grid from scrolling, and
- *  a finger down keeps the long-press menu away. While dragging, the grid scrolls near its edges.
+ *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape or the
+ *  window losing focus while a gesture is under way. The listeners stay for as long as a grid is on
+ *  screen, so a quick click is not let go before they listen. A finger dragging a lifted event keeps
+ *  the grid from scrolling, and a finger down keeps the long-press menu away. While dragging, the grid
+ *  scrolls near its edges.
  *
  *  The window's width: whether it is phone-narrow, as the calendar shows and whenever a resize crosses
  *  the line, so `/` opens on the day view there and an event opened there focuses its bottom sheet. */
@@ -228,91 +335,10 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
         Stream.when(
           Stream.mergeAll(
             [
-              Dom.streamFromEventFilterMap({
-                target: document,
-                type: 'pointermove',
-                filterMapEvent: event => {
-                  if (
-                    !Option.contains(
-                      readDependencies().maybePointerId,
-                      event.pointerId,
-                    )
-                  ) {
-                    return Option.none()
-                  }
-                  // NOTE: a mouse or pen moving with no button down was let go where no pointerup
-                  // reached the page (outside the window, say).
-                  return event.pointerType !== 'touch' && event.buttons === 0
-                    ? Option.some(
-                        Message.CancelledPointer({
-                          pointerId: event.pointerId,
-                        }),
-                      )
-                    : Option.some(
-                        Message.MovedPointer({
-                          pointerId: event.pointerId,
-                          clientX: event.clientX,
-                          clientY: event.clientY,
-                          maybePoint: locateGridPoint(
-                            event.clientX,
-                            event.clientY,
-                          ),
-                        }),
-                      )
-                },
-              }),
-              Dom.streamFromEventFilterMap({
-                target: document,
-                type: 'pointerup',
-                filterMapEvent: event =>
-                  Option.some(
-                    Message.ReleasedPointer({
-                      pointerId: event.pointerId,
-                      clientX: event.clientX,
-                      clientY: event.clientY,
-                    }),
-                  ),
-              }),
-              Dom.streamFromEventFilterMap({
-                target: document,
-                type: 'pointercancel',
-                filterMapEvent: event =>
-                  Option.some(
-                    Message.CancelledPointer({ pointerId: event.pointerId }),
-                  ),
-              }),
-              Dom.streamFromEventFilterMapPreventDefault({
-                target: document,
-                type: 'keydown',
-                filterMapEvent: event =>
-                  event.key === 'Escape' && readDependencies().isUnderWay
-                    ? Option.some(Message.PressedGestureEscape())
-                    : Option.none(),
-              }),
-              Dom.streamFromEventFilterMap({
-                target: window,
-                type: 'blur',
-                filterMapEvent: () =>
-                  readDependencies().isUnderWay
-                    ? Option.some(Message.PressedGestureEscape())
-                    : Option.none(),
-              }),
-              Dom.streamFromEventFilterMapPreventDefault({
-                target: document,
-                type: 'touchmove',
-                filterMapEvent: event =>
-                  readDependencies().isScrollHeld
-                    ? Option.some(event)
-                    : Option.none(),
-              }).pipe(Stream.drain),
-              Dom.streamFromEventFilterMapPreventDefault({
-                target: document,
-                type: 'contextmenu',
-                filterMapEvent: event =>
-                  readDependencies().isContextMenuHeld
-                    ? Option.some(event)
-                    : Option.none(),
-              }).pipe(Stream.drain),
+              pointerMoves(readDependencies),
+              pointerReleases(),
+              gestureCancels(readDependencies),
+              heldDefaults(readDependencies),
             ],
             { concurrency: 'unbounded' },
           ),

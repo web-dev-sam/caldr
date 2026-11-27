@@ -14,7 +14,15 @@ import {
   type GridPoint,
   PressTarget,
 } from './model'
-import { minutesPerDay, shortestBlockMinutes } from './time'
+import {
+  clampMinute,
+  createTo,
+  dragTo,
+  isOnBottomEdge,
+  snapDown,
+  snapMinutes,
+} from './snap'
+import { minutesPerDay } from './time'
 
 /** Pressing, dragging, long-pressing and swiping on the grid, as pure steps from one `Gesture` to the
  *  next. The page carries out what a step asks for beyond the gesture itself (`Follow`). */
@@ -61,15 +69,6 @@ const touchSlop = 8
 
 /** Pixels sideways a swipe travels to change the place. */
 const swipeDistance = 60
-
-/** Drags snap to 10 minutes. */
-const snapMinutes = 10
-
-const clampMinute = (minute: number): number =>
-  Math.min(Math.max(minute, 0), minutesPerDay)
-
-const snapDown = (minute: number): number =>
-  Math.floor(minute / snapMinutes) * snapMinutes
 
 const travelled = (origin: ClientPoint, pointer: ClientPoint): number =>
   Math.hypot(pointer.x - origin.x, pointer.y - origin.y)
@@ -220,76 +219,57 @@ export const locate = (
     other => other,
   )
 
-/** How far up from a block's bottom a press takes its end: 0.375rem (6 px) of a grid 3rem an hour. */
-const edgeMinutes = 7.5
+/** A new event dragged out to the pointer, over `maybePoint`. */
+const trackCreating = (
+  creating: typeof Gesture.Creating.Type,
+  pointer: ClientPoint,
+  maybePoint: Option.Option<GridPoint>,
+): GestureStep =>
+  Option.match(maybePoint, {
+    onNone: () => stepTo(creating),
+    onSome: point => {
+      const range = createTo(creating.anchor, point.minute)
+      return stepTo(
+        modifyFields(creating, {
+          start: () => range.start,
+          end: () => range.end,
+          pointer: () => pointer,
+        }),
+      )
+    },
+  })
 
-/** Whether `point` is on the bottom edge of the block holding `grabbed`'s end, drawn at least
- *  `shortestBlockMinutes` tall. */
-const isOnBottomEdge = (grabbed: Grabbed, point: GridPoint): boolean => {
-  const bottom = Math.max(grabbed.end, grabbed.start + shortestBlockMinutes)
-  const at = point.day * minutesPerDay + point.minute
-  return at >= bottom - edgeMinutes && at <= bottom
-}
-
-/** Where a dragged event lands with the pointer at `point`, the grid holding `days` day columns. The
- *  start (or, by the edge, the end) snaps to 10 minutes once the pointer has moved half a step, so an
- *  event set at 09:05 stays there until it is really moved. A move keeps the length and at least 10
- *  minutes of the event on the grid; a resize stays in the day it was grabbed and keeps 10 minutes. */
-const dragTo = (
-  grabbed: Grabbed,
-  part: EventPart,
-  grabPoint: GridPoint,
-  point: GridPoint,
+/** A dragged event carried to the pointer, over `maybePoint`; a finger ticks on every step. */
+const trackDragging = (
+  dragging: typeof Gesture.Dragging.Type,
+  pointer: ClientPoint,
+  maybePoint: Option.Option<GridPoint>,
   days: number,
-): Readonly<{ start: number; end: number }> => {
-  const snapped = (from: number, by: number): number =>
-    Math.abs(by) < snapMinutes / 2
-      ? from
-      : Math.round((from + by) / snapMinutes) * snapMinutes
-  const minutes = clampMinute(point.minute) - grabPoint.minute
-  if (part === 'edge') {
-    return {
-      start: grabbed.start,
-      end: Math.min(
-        Math.max(snapped(grabbed.end, minutes), grabbed.start + snapMinutes),
-        days * minutesPerDay,
-      ),
-    }
-  }
-  const day = Math.min(Math.max(point.day, 0), days - 1)
-  const length = grabbed.end - grabbed.start
-  const start = Math.min(
-    Math.max(
-      snapped(grabbed.start, (day - grabPoint.day) * minutesPerDay + minutes),
-      snapMinutes - length,
-    ),
-    days * minutesPerDay - snapMinutes,
-  )
-  return { start, end: start + length }
-}
+): GestureStep =>
+  Option.match(maybePoint, {
+    onNone: () => stepTo(dragging),
+    onSome: point => {
+      const landing = dragTo(
+        dragging.grabbed,
+        dragging.part,
+        dragging.grabPoint,
+        point,
+        days,
+      )
+      const moved = modifyFields(dragging, {
+        start: () => landing.start,
+        end: () => landing.end,
+        pointer: () => pointer,
+      })
+      const isTouchStep =
+        dragging.kind === 'touch' &&
+        (landing.start !== dragging.start || landing.end !== dragging.end)
+      return stepTo(moved, isTouchStep ? [TickHaptic()] : [])
+    },
+  })
 
-/** A new event dragged out from the slot `anchor` to `minute`, in either direction. */
-const createTo = (
-  anchor: number,
-  minute: number,
-): Readonly<{ start: number; end: number }> => {
-  const clamped = clampMinute(minute)
-  return clamped >= anchor
-    ? {
-        start: anchor,
-        end: Math.min(
-          Math.max(
-            anchor + snapMinutes,
-            Math.ceil(clamped / snapMinutes) * snapMinutes,
-          ),
-          minutesPerDay,
-        ),
-      }
-    : { start: snapDown(clamped), end: anchor + snapMinutes }
-}
-
-/** A drag follows the pointer to `maybePoint`; a finger dragging an event ticks on every step. */
-const follow = (
+/** A drag tracks the pointer to `maybePoint`; other gestures stay as they are. */
+const trackPointer = (
   gesture: Gesture,
   pointer: ClientPoint,
   maybePoint: Option.Option<GridPoint>,
@@ -298,45 +278,52 @@ const follow = (
   Gesture.matchOrElse(
     gesture,
     {
-      Creating: (creating): GestureStep =>
-        Option.match(maybePoint, {
-          onNone: () => stepTo(creating),
-          onSome: point => {
-            const range = createTo(creating.anchor, point.minute)
-            return stepTo(
-              modifyFields(creating, {
-                start: () => range.start,
-                end: () => range.end,
-                pointer: () => pointer,
-              }),
-            )
-          },
-        }),
-      Dragging: (dragging): GestureStep =>
-        Option.match(maybePoint, {
-          onNone: () => stepTo(dragging),
-          onSome: point => {
-            const landing = dragTo(
-              dragging.grabbed,
-              dragging.part,
-              dragging.grabPoint,
-              point,
-              days,
-            )
-            const moved = modifyFields(dragging, {
-              start: () => landing.start,
-              end: () => landing.end,
-              pointer: () => pointer,
-            })
-            const isTouchStep =
-              dragging.kind === 'touch' &&
-              (landing.start !== dragging.start || landing.end !== dragging.end)
-            return stepTo(moved, isTouchStep ? [TickHaptic()] : [])
-          },
-        }),
+      Creating: creating => trackCreating(creating, pointer, maybePoint),
+      Dragging: dragging => trackDragging(dragging, pointer, maybePoint, days),
     },
     other => stepTo(other),
   )
+
+/** A press on a slot in column `day` that became a drag: a new event from the press's 10 minutes. */
+const startCreating = (
+  pressing: typeof Gesture.Pressing.Type,
+  day: number,
+  pressPoint: GridPoint,
+  pointer: ClientPoint,
+): typeof Gesture.Creating.Type => {
+  const anchor = Math.min(
+    snapDown(clampMinute(pressPoint.minute)),
+    minutesPerDay - snapMinutes,
+  )
+  return Gesture.Creating({
+    pointerId: pressing.pointerId,
+    day,
+    anchor,
+    start: anchor,
+    end: anchor + snapMinutes,
+    pointer,
+  })
+}
+
+/** A press on an event that became a drag: the event, grabbed at `pressPoint`. */
+const startDragging = (
+  pressing: typeof Gesture.Pressing.Type,
+  grabbed: Grabbed,
+  part: EventPart,
+  pressPoint: GridPoint,
+  pointer: ClientPoint,
+): typeof Gesture.Dragging.Type =>
+  Gesture.Dragging({
+    pointerId: pressing.pointerId,
+    kind: pressing.kind,
+    grabbed,
+    part,
+    grabPoint: pressPoint,
+    start: grabbed.start,
+    end: grabbed.end,
+    origin: pressing.origin,
+    pointer,
+  })
 
 /** A press that moved past the drag threshold: it creates from a slot, or drags an event. */
 const startDrag = (
@@ -352,38 +339,15 @@ const startDrag = (
     onNone: () => stepTo(pressing),
     onSome: pressPoint =>
       PressTarget.match(pressing.target, {
-        Slot: ({ day }) => {
-          const anchor = Math.min(
-            snapDown(clampMinute(pressPoint.minute)),
-            minutesPerDay - snapMinutes,
-          )
-          return follow(
-            Gesture.Creating({
-              pointerId: pressing.pointerId,
-              day,
-              anchor,
-              start: anchor,
-              end: anchor + snapMinutes,
-              pointer,
-            }),
+        Slot: ({ day }) =>
+          trackCreating(
+            startCreating(pressing, day, pressPoint, pointer),
             pointer,
             maybePoint,
-            days,
-          )
-        },
+          ),
         Event: ({ grabbed, part }) =>
-          follow(
-            Gesture.Dragging({
-              pointerId: pressing.pointerId,
-              kind: pressing.kind,
-              grabbed,
-              part,
-              grabPoint: pressPoint,
-              start: grabbed.start,
-              end: grabbed.end,
-              origin: pressing.origin,
-              pointer,
-            }),
+          trackDragging(
+            startDragging(pressing, grabbed, part, pressPoint, pointer),
             pointer,
             maybePoint,
             days,
@@ -429,7 +393,7 @@ export const move = (
       Pressing: pressing => startDrag(pressing, pointer, maybePoint, days),
       Holding: holding => drift(holding, pointer),
     },
-    other => follow(other, pointer, maybePoint, days),
+    other => trackPointer(other, pointer, maybePoint, days),
   )
 }
 
@@ -441,8 +405,63 @@ export const scroll = (
 ): GestureStep =>
   Option.match(draggingPointer(gesture), {
     onNone: () => stepTo(gesture),
-    onSome: pointer => follow(gesture, pointer, maybePoint, days),
+    onSome: pointer => trackPointer(gesture, pointer, maybePoint, days),
   })
+
+/** A press let go before it dragged: on a slot it makes a draft there; a finger lifts an event. */
+const releasePressing = ({
+  kind,
+  target,
+  maybePoint,
+}: typeof Gesture.Pressing.Type): GestureStep =>
+  PressTarget.match<GestureStep>(target, {
+    Slot: ({ day }) =>
+      Option.match(maybePoint, {
+        onNone: () => stepTo(Gesture.Idle()),
+        onSome: point => following(Gesture.Idle(), draftAt(day, point.minute)),
+      }),
+    Event: ({ grabbed }) =>
+      stepTo(kind === 'touch' ? Gesture.Lifted({ grabbed }) : Gesture.Idle()),
+    Month: () => stepTo(Gesture.Idle()),
+  })
+
+/** A swipe let go at `pointer`: far enough sideways, it changes the place. */
+const releaseSwiping = (
+  { origin }: typeof Gesture.Swiping.Type,
+  pointer: ClientPoint,
+): GestureStep => {
+  const sideways = pointer.x - origin.x
+  const isSwipe =
+    Math.abs(sideways) > swipeDistance &&
+    Math.abs(sideways) > Math.abs(pointer.y - origin.y)
+  return isSwipe
+    ? following(
+        Gesture.Idle(),
+        Follow.Swipe({ direction: sideways < 0 ? 1 : -1 }),
+      )
+    : stepTo(Gesture.Idle())
+}
+
+/** A dragged event let go: dropped if it moved; a finger keeps it lifted where it is. */
+const releaseDragging = ({
+  kind,
+  grabbed,
+  start,
+  end,
+}: typeof Gesture.Dragging.Type): GestureStep => {
+  const next =
+    kind === 'touch'
+      ? Gesture.Lifted({
+          grabbed: modifyFields(grabbed, {
+            start: () => start,
+            end: () => end,
+          }),
+        })
+      : Gesture.Idle()
+  return start === grabbed.start && end === grabbed.end
+    ? stepTo(next)
+    : following(next, Follow.Drop({ grabbed, start, end }))
+}
 
 /** A pointer let go at `pointer`. A click on a slot makes a draft there; a drag lets its new event or
  *  its event go; a far enough swipe changes the place. A finger lets a dragged event go and keeps it
@@ -461,52 +480,15 @@ export const release = (
   return Gesture.match<GestureStep>(gesture, {
     Idle: idle => stepTo(idle),
     Lifted: lifted => stepTo(lifted),
-    Pressing: ({ kind, target, maybePoint }) =>
-      PressTarget.match<GestureStep>(target, {
-        Slot: ({ day }) =>
-          Option.match(maybePoint, {
-            onNone: () => stepTo(Gesture.Idle()),
-            onSome: point =>
-              following(Gesture.Idle(), draftAt(day, point.minute)),
-          }),
-        Event: ({ grabbed }) =>
-          stepTo(
-            kind === 'touch' ? Gesture.Lifted({ grabbed }) : Gesture.Idle(),
-          ),
-        Month: () => stepTo(Gesture.Idle()),
-      }),
+    Pressing: releasePressing,
     Holding: () => stepTo(Gesture.Idle()),
-    Swiping: ({ origin }) => {
-      const sideways = pointer.x - origin.x
-      const isSwipe =
-        Math.abs(sideways) > swipeDistance &&
-        Math.abs(sideways) > Math.abs(pointer.y - origin.y)
-      return isSwipe
-        ? following(
-            Gesture.Idle(),
-            Follow.Swipe({ direction: sideways < 0 ? 1 : -1 }),
-          )
-        : stepTo(Gesture.Idle())
-    },
+    Swiping: swiping => releaseSwiping(swiping, pointer),
     Creating: ({ day, start, end }) =>
       following(
         Gesture.Idle(),
         Follow.OpenDraft({ day, start, minutes: end - start }),
       ),
-    Dragging: ({ kind, grabbed, start, end }) => {
-      const next =
-        kind === 'touch'
-          ? Gesture.Lifted({
-              grabbed: modifyFields(grabbed, {
-                start: () => start,
-                end: () => end,
-              }),
-            })
-          : Gesture.Idle()
-      return start === grabbed.start && end === grabbed.end
-        ? stepTo(next)
-        : following(next, Follow.Drop({ grabbed, start, end }))
-    },
+    Dragging: releaseDragging,
   })
 }
 

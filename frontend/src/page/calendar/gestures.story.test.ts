@@ -160,7 +160,7 @@ describe('creating with a mouse', () => {
           end: 16 * 60 + 30,
         })
       }),
-      message(Message.PressedGestureEscape()),
+      message(Message.CancelledGesture()),
       Command.expectNone(),
     )
   })
@@ -172,7 +172,7 @@ describe('creating with a mouse', () => {
       message(Message.PressedSlot({ press: mouse(5, 600, 400), day: 4 })),
       located(5, 4, 14 * 60 + 14),
       moveTo(mouseId, 600, 450, 4, 15 * 60),
-      message(Message.PressedGestureEscape()),
+      message(Message.CancelledGesture()),
       releaseAt(mouseId, 600, 450),
       Command.expectNone(),
       model(model => {
