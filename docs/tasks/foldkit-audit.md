@@ -22,8 +22,31 @@ changes.
 
 ## Status
 
-Nothing done yet. Lint (`pnpm run lint`) passed with the Foldkit oxlint plugin active at the time of the
-audit.
+Finished 2026-11-27. All seven slices done, each reviewed, `just check` and `just check-head` green:
+
+|Slice|Commit|
+|---|---|
+|1. Root and transfer page|`f165384`|
+|2. Calendar update threading|`c5c97e2`|
+|3. Gestures and the calendar subscription|`401193a`|
+|4. Calendar views (drawer: three window widths, inert page)|`76d79bf`|
+|5. Editor|`69b54c6`|
+|6. Tests that are not story or scene|`668fe58`|
+|7. Names across the page|`b0eb1f9`|
+
+Where the run differed from the items:
+
+- Slice 2: the minute clock never ends, so its stories end on the one pending `WaitForNextMinute` by expecting
+  `story`'s unresolved-Command error (Foldkit's own `story.test.ts` does the same).
+- Slice 3: the shortcut table stays hand-rolled (record `2026-11-27-calendar-shortcuts-keep-a-hand-rolled-key-table`):
+  `Dom.streamFromKeyBindings` matches Shift exactly and drops repeats per binding.
+- Slice 4: the drawer fix grew into three window widths from two media queries; an open drawer overlays at
+  any width and closes whenever the sidebar fits beside the grid (record
+  `2026-11-27-the-window-has-three-widths-and-the-drawer-is-open`). Type deletion keeps focus on the grid.
+- Slice 6: Foldkit's `message` refuses to run while a plain Command is pending, so a stale reply arrives after
+  the newer request lands; the stories check the whole editor model is unchanged by it.
+- Slice 7: `timeGridOf` became `pageTimeGridView` (`timeGridView` was taken); `isCivilDate` now lives in
+  `domain/civilDate.ts`, so routes accept years 0000–0099 as the editor already did.
 
 ## Slices
 
