@@ -51,16 +51,6 @@ export const WaitForNextMinute = Command.define('WaitForNextMinute', {
     ),
 })
 
-/** Phone-narrow: below Tailwind's `sm` breakpoint, where the panel becomes a bottom sheet. */
-export const MeasureScreen = Command.define('MeasureScreen', {
-  messages: [Message.CompletedMeasureScreen],
-  execute: Effect.sync(() =>
-    Message.CompletedMeasureScreen({
-      isNarrow: window.matchMedia('(max-width: 639px)').matches,
-    }),
-  ),
-})
-
 export const LoadGrid = Command.define('LoadGrid', {
   args: { place: Place, generation: Schema.Number },
   messages: [Message.SettledLoadGrid],

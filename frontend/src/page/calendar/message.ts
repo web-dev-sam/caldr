@@ -98,7 +98,8 @@ export const Message = defineMessageUnion({
 
   SettledLoadClock: { result: Schema.Result(Clock, Schema.String) },
   CompletedWaitForNextMinute: {},
-  CompletedMeasureScreen: { isNarrow: Schema.Boolean },
+  /** Whether the window is phone-narrow, as the calendar starts listening and whenever that changes. */
+  ChangedScreen: { isNarrow: Schema.Boolean },
   /** `generation`: the save count when it was asked for (see `Model.generation`). */
   SettledLoadGrid: {
     place: Place,

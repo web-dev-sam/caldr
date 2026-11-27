@@ -54,12 +54,11 @@ const renamingWork = (value: string): Model =>
   })
 
 describe('update', () => {
-  test('the page asks Rust for the types, the clock and the screen width as it opens', () => {
+  test('the page asks Rust for the types and the clock as it opens', () => {
     const opened = init(Option.none())
     expect(opened.commands?.map(command => command.name)).toEqual([
       'ListTypes',
       'LoadClock',
-      'MeasureScreen',
     ])
     story(
       update,

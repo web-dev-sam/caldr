@@ -59,6 +59,9 @@ const shortcutOf = (event: KeyboardEvent): Option.Option<Shortcut> =>
         shortcuts[event.key.length === 1 ? event.key.toLowerCase() : event.key],
       )
 
+/** Phone-narrow: below Tailwind's `sm` breakpoint, where the panel becomes a bottom sheet. */
+const narrowScreenQuery = '(max-width: 639px)'
+
 /** Pixels from the time grid's top (below its sticky headers) or bottom edge where a drag scrolls it. */
 const edgePixels = 40
 
@@ -100,7 +103,10 @@ const scrollNearEdge = (clientY: number): boolean => {
  *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape while a
  *  gesture is under way. The listeners stay for as long as a grid is on screen, so a quick click is
  *  not let go before they listen. A finger dragging a lifted event keeps the grid from scrolling, and
- *  a finger down keeps the long-press menu away. While dragging, the grid scrolls near its edges. */
+ *  a finger down keeps the long-press menu away. While dragging, the grid scrolls near its edges.
+ *
+ *  The window's width: whether it is phone-narrow, as the calendar shows and whenever a resize crosses
+ *  the line, so `/` opens on the day view there and an event opened there focuses its bottom sheet. */
 export const subscriptions = Subscription.make<Model, Message>()(entry => ({
   shortcuts: entry(
     { isListening: Schema.Boolean },
@@ -401,6 +407,13 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
           ),
         ),
     },
+  ),
+
+  screen: Subscription.persistentEntry(
+    Dom.streamFromMediaQuery({
+      query: narrowScreenQuery,
+      mapMatches: isNarrow => Message.ChangedScreen({ isNarrow }),
+    }),
   ),
 
   // NOTE: listening takes Back over from the WebView, so only while something is open to put away;

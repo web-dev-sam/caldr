@@ -43,6 +43,10 @@ const movedWhen = (
   }
 }
 
+/** A timed occurrence dropped on the grid, where it lands: its new start and end on the grid's clock,
+ *  its new time in its own zone, and the occurrences of a series it is for. */
+type Landing = Omit<typeof Dropped.Saving.Type, '_tag' | 'request'>
+
 /** Saves an occurrence dragged to `start`–`end` (minutes from the first shown day's midnight), for
  *  the occurrences `maybeScope` names of a series, and draws it there meanwhile, in place of an
  *  earlier drop of the same occurrence. */
@@ -60,45 +64,51 @@ export const dropEvent = (
   }
   return Option.match(shownFirstDay(model), {
     onNone: () => ({ model }),
-    onSome: firstDay => {
-      const request = LatestRequest.next(model.lastDropRequest)
-      const moved = movedWhen(grabbed, when, start, end)
-      return {
-        model: modifyFields(model, {
-          lastDropRequest: () => request,
-          drops: drops => [
-            ...Array.filter(
-              drops,
-              dropped => !isSameOccurrence(dropped.occurrence, occurrence),
-            ),
-            Dropped.Saving({
-              request,
-              occurrence,
-              start: dateTimeAt(firstDay, start),
-              end: dateTimeAt(firstDay, end),
-              when: moved,
-              maybeScope,
-            }),
-          ],
-        }),
-        commands: [
-          SaveDrop({
-            id: occurrence.eventId,
-            key: occurrence.key,
-            maybeScope,
-            patch: {
-              typeId: null,
-              title: null,
-              when: moved,
-              location: null,
-              description: null,
-            },
-            request,
-          }),
-        ],
-      }
-    },
+    onSome: firstDay =>
+      saveDrop(model, {
+        occurrence,
+        start: dateTimeAt(firstDay, start),
+        end: dateTimeAt(firstDay, end),
+        when: movedWhen(grabbed, when, start, end),
+        maybeScope,
+      }),
   })
+}
+
+/** Draws `landing` where it was dropped, in place of an earlier drop of the same occurrence, and asks
+ *  Rust to save its new time. */
+const saveDrop = (
+  model: Model,
+  landing: Landing,
+): Update.Return<Model, Message> => {
+  const request = LatestRequest.next(model.lastDropRequest)
+  return {
+    model: modifyFields(model, {
+      lastDropRequest: () => request,
+      drops: drops => [
+        ...Array.filter(
+          drops,
+          dropped => !isSameOccurrence(dropped.occurrence, landing.occurrence),
+        ),
+        Dropped.Saving({ request, ...landing }),
+      ],
+    }),
+    commands: [
+      SaveDrop({
+        id: landing.occurrence.eventId,
+        key: landing.occurrence.key,
+        maybeScope: landing.maybeScope,
+        patch: {
+          typeId: null,
+          title: null,
+          when: landing.when,
+          location: null,
+          description: null,
+        },
+        request,
+      }),
+    ],
+  }
 }
 
 /** The drop whose save is numbered `request`, while it is on its way. */
@@ -142,45 +152,50 @@ export const settleDrop =
     })
   }
 
+// NOTE: the dropped event stays drawn where it was dropped until a grid read after the save shows it;
+// the panel, if it shows that event, takes the new time as saved.
+/** The save numbered `request` went through: the grids are read again, and the drop waits for them. */
+const holdSavedDrop = (
+  model: Model,
+  request: number,
+): Update.Return<Model, Message> => {
+  const maybeSaving = savingOf(model.drops, request)
+  return Update.combine(model, [
+    refetch,
+    stepModel => ({
+      model: modifyFields(stepModel, {
+        drops: Array.map(dropped =>
+          Dropped.guards.Saving(dropped) && dropped.request === request
+            ? Dropped.Saved({
+                generation: stepModel.generation,
+                occurrence: dropped.occurrence,
+                start: dropped.start,
+                end: dropped.end,
+              })
+            : dropped,
+        ),
+        editor: editor =>
+          Option.match(Option.filter(maybeSaving, isForThisOccurrence), {
+            onNone: () => editor,
+            onSome: saving =>
+              Editor.followDrop(editor, saving.occurrence, saving.when),
+          }),
+      }),
+    }),
+  ])
+}
+
+/** A drop saved for its own occurrence only: an event, or one occurrence of a series. */
+const isForThisOccurrence = (saving: typeof Dropped.Saving.Type): boolean =>
+  Option.match(saving.maybeScope, {
+    onNone: () => true,
+    onSome: scope => scope === 'this',
+  })
+
 /** The answers to a dropped event's save. */
 export const dropCases = (model: Model) =>
   ({
-    // NOTE: the dropped event stays drawn where it was dropped until a grid read after the save shows
-    // it; the panel, if it shows that event, takes the new time as saved.
-    SucceededSaveDrop: ({ request }) => {
-      const maybeSaving = savingOf(model.drops, request)
-      return Update.combine(model, [
-        refetch,
-        stepModel => ({
-          model: modifyFields(stepModel, {
-            drops: Array.map(dropped =>
-              Dropped.guards.Saving(dropped) && dropped.request === request
-                ? Dropped.Saved({
-                    generation: stepModel.generation,
-                    occurrence: dropped.occurrence,
-                    start: dropped.start,
-                    end: dropped.end,
-                  })
-                : dropped,
-            ),
-            editor: editor =>
-              Option.match(
-                Option.filter(maybeSaving, saving =>
-                  Option.match(saving.maybeScope, {
-                    onNone: () => true,
-                    onSome: scope => scope === 'this',
-                  }),
-                ),
-                {
-                  onNone: () => editor,
-                  onSome: saving =>
-                    Editor.followDrop(editor, saving.occurrence, saving.when),
-                },
-              ),
-          }),
-        }),
-      ])
-    },
+    SucceededSaveDrop: ({ request }) => holdSavedDrop(model, request),
 
     // NOTE: the event goes back where it was, and is put down if it rests lifted. A refusal shows even
     // when a later drop of the same event has replaced this one.

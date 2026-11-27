@@ -1,5 +1,5 @@
 import { Array, Option } from 'effect'
-import { AsyncData } from 'foldkit'
+import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
 import {
@@ -17,25 +17,18 @@ import { showDeleted } from './toast'
 
 /** A type deleted with its events: the list is read again, the drawer goes so the toast shows, and
  *  the toast offers to undo it. */
-// NOTE: threaded by hand: `reloadTypes` has the page's OutMessage-carrying return type, which
-// `Update.combine`'s steps refuse, though it never sends one.
-const deleted = (model: Model, id: string, name: string): UpdateReturn => {
-  const reloaded = reloadTypes(
+const deleted = (model: Model, id: string, name: string): UpdateReturn =>
+  Update.combine(
     modifyFields(model, {
       typeDeleting: () => TypeDeleting.Idle(),
       editing: () => Editing.Nothing(),
       drawer: () => Drawer.Closed(),
     }),
+    [
+      reloadTypes,
+      showDeleted({ title: name, undo: Undo.RestoreType({ typeId: id }) }),
+    ],
   )
-  const shown = showDeleted({
-    title: name,
-    undo: Undo.RestoreType({ typeId: id }),
-  })(reloaded.model)
-  return {
-    model: shown.model,
-    commands: [...(reloaded.commands ?? []), ...(shown.commands ?? [])],
-  }
-}
 
 /** Deleting a type, asked first: Rust counts its events, the question names them, then the delete
  *  goes out and its toast offers Undo. Only the answer for the type still in question lands. */

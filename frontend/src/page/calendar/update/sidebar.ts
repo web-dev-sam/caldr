@@ -1,5 +1,5 @@
 import { Option, Record, Result } from 'effect'
-import { AsyncData } from 'foldkit'
+import { AsyncData, type Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
 import * as LatestRequest from '../../../domain/latestRequest'
@@ -134,7 +134,7 @@ const reopenRefusedRename = (
 
 /** Asks Rust for the list again. A request already out may have read the document before the change
  *  that prompts this one, so it is cancelled and asked again (see `CompletedCancelListTypes`). */
-export const reloadTypes = (model: Model): UpdateReturn =>
+export const reloadTypes = (model: Model): Update.Return<Model, Message> =>
   Option.match(AsyncData.revalidateOrLoad(model.types), {
     onNone: () => ({
       model,

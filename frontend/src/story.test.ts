@@ -164,9 +164,7 @@ describe('update', () => {
         }),
       ),
       message(
-        calendarMessage(
-          Calendar.Message.CompletedMeasureScreen({ isNarrow: true }),
-        ),
+        calendarMessage(Calendar.Message.ChangedScreen({ isNarrow: true })),
       ),
       Command.expectExact(
         RedirectInternal({ url: placeRouter(day('2026-11-26')) }),
@@ -339,9 +337,7 @@ describe('update', () => {
       message(Message.ChangedUrl({ url: url('/week/2026-02-30') })),
       Command.expectNone(),
       message(
-        calendarMessage(
-          Calendar.Message.CompletedMeasureScreen({ isNarrow: true }),
-        ),
+        calendarMessage(Calendar.Message.ChangedScreen({ isNarrow: true })),
       ),
       Command.expectExact(
         RedirectInternal({ url: placeRouter(day('2026-11-26')) }),

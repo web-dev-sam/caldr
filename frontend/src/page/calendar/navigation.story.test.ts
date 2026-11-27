@@ -36,7 +36,7 @@ import {
   weekShown,
 } from './fixture'
 import { Message, OutMessage } from './message'
-import { GridData, type Model, type Place, Screen } from './model'
+import { ClockData, GridData, type Model, type Place, Screen } from './model'
 import { changedPlace, init, update } from './update'
 
 const nextWeek: Place = { view: 'week', date: '2026-12-03' }
@@ -73,7 +73,6 @@ describe('loading the grid', () => {
     expect(opened.commands?.map(({ name }) => name)).toEqual([
       'ListTypes',
       'LoadClock',
-      'MeasureScreen',
       'LoadGrid',
       'LoadGrid',
       'LoadGrid',
@@ -232,9 +231,10 @@ describe('loading the grid', () => {
   })
 
   test('the place already there asks for nothing', () => {
-    expect(changedPlace(weekShown, Option.some(thursday))).toEqual({
-      model: weekShown,
-    })
+    const unchanged = changedPlace(weekShown, Option.some(thursday))
+    expect(unchanged.model).toEqual(weekShown)
+    expect(unchanged.commands).toEqual([])
+    expect(unchanged.outMessage).toBeUndefined()
     story(
       update,
       given(weekShown),
@@ -380,12 +380,13 @@ describe('the month view', () => {
   })
 
   test("the month's address names no day, so it keeps the day it was opened from", () => {
-    expect(
-      changedPlace(
-        monthShown,
-        Option.some({ view: 'month', date: '2026-11-01' }),
-      ),
-    ).toEqual({ model: monthShown })
+    const unchanged = changedPlace(
+      monthShown,
+      Option.some({ view: 'month', date: '2026-11-01' }),
+    )
+    expect(unchanged.model).toEqual(monthShown)
+    expect(unchanged.commands).toEqual([])
+    expect(unchanged.outMessage).toBeUndefined()
   })
 
   test('back to the week, the time grid opens scrolled to the morning', () => {
@@ -568,6 +569,16 @@ describe('keyboard shortcuts', () => {
   })
 })
 
+/** The minute clock never stops: every read, answered or failed, arms the next wait. A story about it
+ *  ends with that wait pending, which `story` refuses; the refusal naming that wait alone is the end
+ *  such a story expects. */
+const expectClockRunning = (seconds: number, clockStory: () => void) =>
+  expect(clockStory).toThrow(
+    new RegExp(
+      `without resolvers:\\s+WaitForNextMinute \\{"seconds":${seconds}\\}\\s+Every Command`,
+    ),
+  )
+
 describe('the clock and the window', () => {
   test('at / the page chooses today, in the day view on a narrow window', () => {
     story(
@@ -578,47 +589,91 @@ describe('the clock and the window', () => {
           screen: () => Screen.Unmeasured(),
         }),
       ),
-      message(Message.CompletedMeasureScreen({ isNarrow: true })),
+      message(Message.ChangedScreen({ isNarrow: true })),
       expectOutMessage(
         OutMessage.ChoseHome({ place: { view: 'day', date: '2026-11-26' } }),
       ),
     )
   })
 
-  test('the clock is read again when the minute turns', () => {
+  test('a resize across the phone-narrow line changes the window kept, and nothing moves', () => {
     story(
       update,
       given(weekShown),
-      message(Message.SettledLoadClock({ result: Result.succeed(clock) })),
-      Command.expectExact(WaitForNextMinute({ seconds: 30 })),
-      Command.resolve(WaitForNextMinute, Message.CompletedWaitForNextMinute()),
-      Command.expectExact(LoadClock()),
-      Command.resolve(
-        LoadClock,
-        Message.SettledLoadClock({ result: Result.fail('stopped') }),
+      message(Message.ChangedScreen({ isNarrow: true })),
+      expectNoOutMessage(),
+      Command.expectNone(),
+      model(model => {
+        expect(model.screen).toEqual(Screen.Narrow())
+      }),
+      message(Message.ChangedScreen({ isNarrow: false })),
+      model(model => {
+        expect(model.screen).toEqual(Screen.Wide())
+      }),
+    )
+  })
+
+  test('the clock is read again when the minute turns', () => {
+    expectClockRunning(30, () =>
+      story(
+        update,
+        given(weekShown),
+        message(Message.SettledLoadClock({ result: Result.succeed(clock) })),
+        Command.expectExact(WaitForNextMinute({ seconds: 30 })),
+        Command.resolve(
+          WaitForNextMinute,
+          Message.CompletedWaitForNextMinute(),
+        ),
+        Command.expectExact(LoadClock()),
+        Command.resolve(
+          LoadClock,
+          Message.SettledLoadClock({ result: Result.succeed(clock) }),
+        ),
+        Command.expectExact(WaitForNextMinute({ seconds: 30 })),
+      ),
+    )
+  })
+
+  test('a failed read is tried again a minute later, so the clock keeps going', () => {
+    expectClockRunning(30, () =>
+      story(
+        update,
+        given(weekShown),
+        message(Message.SettledLoadClock({ result: Result.fail('stopped') })),
+        Command.expectExact(WaitForNextMinute({ seconds: 0 })),
+        Command.resolve(
+          WaitForNextMinute,
+          Message.CompletedWaitForNextMinute(),
+        ),
+        Command.expectExact(LoadClock()),
+        Command.resolve(
+          LoadClock,
+          Message.SettledLoadClock({ result: Result.succeed(clock) }),
+        ),
+        model(model => {
+          expect(model.clock).toEqual(ClockData.Success({ data: clock }))
+        }),
+        Command.expectExact(WaitForNextMinute({ seconds: 30 })),
       ),
     )
   })
 
   test('a new home zone asks for the grids again', () => {
-    story(
-      update,
-      given(weekShown),
-      message(
-        Message.SettledLoadClock({
-          result: Result.succeed({ ...clock, zone: 'America/New_York' }),
-        }),
+    expectClockRunning(30, () =>
+      story(
+        update,
+        given(weekShown),
+        message(
+          Message.SettledLoadClock({
+            result: Result.succeed({ ...clock, zone: 'America/New_York' }),
+          }),
+        ),
+        Command.expectExact(
+          WaitForNextMinute({ seconds: 30 }),
+          ...refetchedWeek.map(([command]) => command),
+        ),
+        Command.resolveAll(...refetchedWeek),
       ),
-      Command.expectExact(
-        WaitForNextMinute({ seconds: 30 }),
-        ...refetchedWeek.map(([command]) => command),
-      ),
-      Command.resolve(WaitForNextMinute, Message.CompletedWaitForNextMinute()),
-      Command.resolve(
-        LoadClock,
-        Message.SettledLoadClock({ result: Result.fail('stopped') }),
-      ),
-      Command.resolveAll(...refetchedWeek),
     )
   })
 })

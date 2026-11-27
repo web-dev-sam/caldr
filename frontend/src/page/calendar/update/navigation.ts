@@ -23,7 +23,7 @@ import { dropElsewhereCheck, settleElsewhere } from './elsewhere'
 import {
   around,
   awaitingGrid,
-  fetch,
+  fetchGrids,
   isSameDay,
   isSamePlace,
   isShown,
@@ -48,7 +48,7 @@ const goTo = (model: Model, place: Place): Update.Return<Model, Message> =>
       scopePrompt: () => ScopePrompt.None(),
       maybeFailure: () => Option.none(),
     }),
-    [show, fetch(around(place))],
+    [show, fetchGrids(around(place))],
   )
 
 /** Goes to `place` and the address follows (`RequestedPlace`), so a press that comes before the new
@@ -138,11 +138,13 @@ const timeNavigation = (
             }),
         }),
       )
-      return {
-        ...pressed,
-        model: timed.model,
-        commands: [...(pressed.commands ?? []), ...(timed.commands ?? [])],
-      }
+      return Update.withOutMessage(
+        {
+          model: timed.model,
+          commands: [...(pressed.commands ?? []), ...(timed.commands ?? [])],
+        },
+        pressed.outMessage,
+      )
     },
   })
 }
@@ -209,12 +211,20 @@ export const changedPlace = (
 export const navigationCases = (model: Model) =>
   ({
     // NOTE: the grids are laid out on the home zone's clock, so a new zone (a trip) asks for them again.
+    // A failed read is tried again a minute later, so one failure does not stop the clock.
     SettledLoadClock: ({ result }) => {
       const home = chooseHome(
         modifyFields(model, { clock: AsyncData.settle(result) }),
       )
       return Result.match(result, {
-        onFailure: () => home,
+        onFailure: () =>
+          Update.withOutMessage(
+            {
+              model: home.model,
+              commands: [WaitForNextMinute({ seconds: 0 })],
+            },
+            home.outMessage,
+          ),
         onSuccess: clock => {
           const isNewZone = Option.exists(
             AsyncData.getData(model.clock),
@@ -239,7 +249,7 @@ export const navigationCases = (model: Model) =>
 
     CompletedWaitForNextMinute: () => ({ model, commands: [LoadClock()] }),
 
-    CompletedMeasureScreen: ({ isNarrow }) =>
+    ChangedScreen: ({ isNarrow }) =>
       chooseHome(
         modifyFields(model, {
           screen: () => (isNarrow ? Screen.Narrow() : Screen.Wide()),
@@ -289,7 +299,9 @@ export const navigationCases = (model: Model) =>
       Option.match(model.maybePlace, {
         onNone: () => ({ model }),
         onSome: place =>
-          fetch(around(place))(modifyFields(model, { grid: awaitingGrid })),
+          fetchGrids(around(place))(
+            modifyFields(model, { grid: awaitingGrid }),
+          ),
       }),
 
     CompletedScrollToMorning: () => ({ model }),

@@ -53,7 +53,7 @@ export const showFailure =
 /** Takes back the delete the toast offers to undo; `focus` moves focus off the Undo going away. */
 const undo = (
   model: Model,
-  focus: NonNullable<UpdateReturn['commands']>[number],
+  focus: Update.Commands<Message>[number],
 ): UpdateReturn =>
   Toast.guards.Deleted(model.toast)
     ? {
@@ -82,17 +82,10 @@ export const toastCases = (model: Model) =>
     PressedUndoShortcut: () =>
       undo(model, FocusGridFromUndo({ elementId: gridElementId(model) })),
 
-    SucceededUndoDelete: ({ undo: undone }) => {
-      const refetched = refetch(model)
-      if (!Undo.guards.RestoreType(undone)) {
-        return refetched
-      }
-      const reloaded = reloadTypes(refetched.model)
-      return {
-        model: reloaded.model,
-        commands: [...(refetched.commands ?? []), ...(reloaded.commands ?? [])],
-      }
-    },
+    SucceededUndoDelete: ({ undo: undone }) =>
+      Undo.guards.RestoreType(undone)
+        ? Update.combine(model, [refetch, reloadTypes])
+        : refetch(model),
 
     FailedUndoDelete: ({ reason }) =>
       showFailure(`Couldn't undo: ${reason}`)(model),

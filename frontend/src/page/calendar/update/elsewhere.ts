@@ -96,8 +96,6 @@ export const dropElsewhereCheck = (model: Model, place: Place): Model =>
 /** Another device changed the calendar: the types and the days around the place on screen are asked
  *  for again, keeping an open panel, a draft and the Undo toast. A saved event open in the panel is
  *  looked for in that place's fresh grid, and asked for by itself when it is not there. */
-// NOTE: threaded by hand: `reloadTypes` has the page's OutMessage-carrying return type, which
-// `Update.combine`'s steps refuse, though it never sends one.
 export const elsewhereCases = (model: Model) =>
   ({
     ChangedCalendarElsewhere: (): UpdateReturn => {
@@ -107,20 +105,16 @@ export const elsewhereCases = (model: Model) =>
           occurrence,
         })),
       )
-      const typesReloaded = reloadTypes(model)
-      const refetched = refetch(
-        modifyFields(typesReloaded.model, {
-          maybeElsewhereCheck: pending =>
-            Option.orElse(maybeCheck, () => pending),
-        }),
-      )
-      return {
-        model: refetched.model,
-        commands: [
-          ...(typesReloaded.commands ?? []),
-          ...(refetched.commands ?? []),
-        ],
-      }
+      return Update.combine(model, [
+        reloadTypes,
+        stepModel =>
+          refetch(
+            modifyFields(stepModel, {
+              maybeElsewhereCheck: pending =>
+                Option.orElse(maybeCheck, () => pending),
+            }),
+          ),
+      ])
     },
 
     // NOTE: a failure to ask leaves the panel as it is: Save then still sends only the edits.

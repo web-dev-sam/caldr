@@ -2,7 +2,7 @@ import { Array, Option } from 'effect'
 import { Update } from 'foldkit'
 
 import * as LatestRequest from '../../../domain/latestRequest'
-import { ListTypes, LoadClock, MeasureScreen } from '../command'
+import { ListTypes, LoadClock } from '../command'
 import * as Editor from '../editor'
 import { type ExpectNone, type HandledTwice } from '../handledOnce'
 import { Message } from '../message'
@@ -34,7 +34,7 @@ import { dropCases } from './drop'
 import { editorCases } from './editor'
 import { elsewhereCases } from './elsewhere'
 import { gestureCases } from './gestures'
-import { around, fetch, refetch } from './grid'
+import { around, fetchGrids, refetch } from './grid'
 import { navigationCases, changedPlace as showPlace } from './navigation'
 import { scopeCases } from './scope'
 import { reloadTypes, sidebarCases } from './sidebar'
@@ -82,14 +82,13 @@ export const init = (
     keyboardInset: 0,
   }
   return Update.combine(model, [
-    opened => ({
-      model: opened,
-      commands: [ListTypes(), LoadClock(), MeasureScreen()],
+    stepModel => ({
+      model: stepModel,
+      commands: [ListTypes(), LoadClock()],
     }),
-    ...Option.match(maybePlace, {
-      onNone: () => [],
-      onSome: place => [fetch(around(place))],
-    }),
+    ...Array.fromOption(
+      Option.map(maybePlace, place => fetchGrids(around(place))),
+    ),
   ])
 }
 
@@ -119,10 +118,10 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 const withDraftLayout = (handled: UpdateReturn): UpdateReturn => {
   const laidOut = askDraftLayout(handled.model)
   return Update.withOutMessage(
-    Array.match([...(handled.commands ?? []), ...(laidOut.commands ?? [])], {
-      onEmpty: () => ({ model: laidOut.model }),
-      onNonEmpty: commands => ({ model: laidOut.model, commands }),
-    }),
+    {
+      model: laidOut.model,
+      commands: [...(handled.commands ?? []), ...(laidOut.commands ?? [])],
+    },
     handled.outMessage,
   )
 }
@@ -155,16 +154,5 @@ type _HandledOnce = ExpectNone<
 
 /** The document changed elsewhere (an import): the types and the days around the place on screen
  *  are asked for again; an open draft and the Undo toast stay. */
-// NOTE: threaded by hand: `reloadTypes` has the page's OutMessage-carrying return type, which
-// `Update.combine`'s steps refuse, though it never sends one.
-export const changedDocument = (model: Model): UpdateReturn => {
-  const typesReloaded = reloadTypes(model)
-  const gridsRefetched = refetch(typesReloaded.model)
-  return withDraftLayout({
-    model: gridsRefetched.model,
-    commands: [
-      ...(typesReloaded.commands ?? []),
-      ...(gridsRefetched.commands ?? []),
-    ],
-  })
-}
+export const changedDocument = (model: Model): UpdateReturn =>
+  withDraftLayout(Update.combine(model, [reloadTypes, refetch]))

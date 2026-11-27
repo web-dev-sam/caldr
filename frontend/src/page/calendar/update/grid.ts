@@ -49,10 +49,13 @@ export const remember = (
   cache: ReadonlyArray<TimeGrid>,
   grid: TimeGrid,
 ): ReadonlyArray<TimeGrid> => [
-  ...Array.filter(
-    cache,
-    cached => cached.view !== grid.view || cached.days[0] !== grid.days[0],
-  ).slice(1 - cacheSize),
+  ...Array.takeRight(
+    Array.filter(
+      cache,
+      cached => cached.view !== grid.view || cached.days[0] !== grid.days[0],
+    ),
+    cacheSize - 1,
+  ),
   grid,
 ]
 
@@ -81,7 +84,7 @@ export const awaitingGrid = (grid: Model['grid']): Model['grid'] =>
   })
 
 /** Asks Rust for the grids of `places` that are neither read nor asked for already. */
-export const fetch =
+export const fetchGrids =
   (places: ReadonlyArray<Place>): Update.Step<Model, Message> =>
   model => {
     const missing = Array.filter(
@@ -134,7 +137,7 @@ export const refetch = (model: Model): Update.Return<Model, Message> => {
   return Option.match(model.maybePlace, {
     onNone: () => ({ model: cleared }),
     onSome: place =>
-      fetch(around(place))(modifyFields(cleared, { grid: awaitingGrid })),
+      fetchGrids(around(place))(modifyFields(cleared, { grid: awaitingGrid })),
   })
 }
 
