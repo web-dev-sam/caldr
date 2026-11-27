@@ -93,6 +93,10 @@ impl Shared {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Every reqwest client needs a rustls crypto provider, and caldr builds reqwest without one.
+    // Place search names ring itself; under `tauri android dev` Tauri builds a client of its own to
+    // reach the dev server, which aborts at start without a process default. Already set is fine.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let commands = commands::specta_builder();
     let builder = tauri::Builder::default();
     // First, so a second launch hands over to the running caldr before anything else starts: two
