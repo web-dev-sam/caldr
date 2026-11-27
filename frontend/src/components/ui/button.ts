@@ -27,7 +27,7 @@ export const buttonVariants: Record<ButtonVariant, string> = {
   secondary:
     'bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]',
   ghost: 'hover:bg-muted aria-expanded:bg-muted',
-  link: 'text-ring underline-offset-4 hover:underline',
+  link: 'cursor-pointer text-ring underline-offset-4 hover:underline',
 }
 
 export type ButtonVariant = (typeof buttonVariantKeys)[number]

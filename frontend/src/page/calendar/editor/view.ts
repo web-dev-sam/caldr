@@ -209,9 +209,10 @@ const linksView = (description: string, h: HtmlBuilder<Message>): Html =>
                   onClick: Message.ClickedLink({ url: link.url }),
                   variant: 'link',
                   size: 'xs',
-                  className: 'h-auto max-w-full px-0 py-0.5 font-normal',
+                  className: 'h-auto max-w-full px-0 pt-0.5 pb-0 font-normal',
                 },
-                h.span([h.Class('truncate')], [link.text]),
+                // Room below the text: `truncate` clips, and the underline sits under the baseline.
+                h.span([h.Class('truncate pb-1')], [link.text]),
                 h,
               ),
             ],
