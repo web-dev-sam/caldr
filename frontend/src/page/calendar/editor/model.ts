@@ -1,6 +1,8 @@
 import { Schema } from 'effect'
 import { defineTaggedUnion } from 'foldkit/schema'
 
+import { Occurrence, Scope } from '../../../backend'
+
 // MODEL
 
 export const Kind = Schema.Literals(['timed', 'allDay'])
@@ -23,18 +25,28 @@ export const Fields = Schema.Struct({
   zone: Schema.String,
   location: Schema.String,
   description: Schema.String,
+  /** "Can be checked off". */
+  completable: Schema.Boolean,
 })
 export type Fields = typeof Fields.Type
 
-/** What the panel edits: a draft not saved yet, or a saved event with the fields it opened with. */
+/** What the panel edits: a draft not saved yet, or a saved event's occurrence with the fields it
+ *  opened with. */
 export const Target = defineTaggedUnion({
   New: {},
-  Existing: { eventId: Schema.String, original: Fields },
+  Existing: { occurrence: Occurrence, original: Fields },
 })
 
-/** A save on its way carries its request number, so only its own answer settles this panel. */
+/** What a series asks "which occurrences?" about: saving the changes, or deleting. */
+export const Action = Schema.Literals(['save', 'delete'])
+export type Action = typeof Action.Type
+
+/** A save or delete on its way carries its request number, so only its own answer settles this
+ *  panel. An occurrence of a series first asks which occurrences it is for (`Choosing`), offering
+ *  the `scopes` Rust takes. */
 export const Saving = defineTaggedUnion({
   Idle: {},
+  Choosing: { action: Action, scopes: Schema.Array(Scope) },
   Saving: { request: Schema.Number },
   Failed: { reason: Schema.String },
 })

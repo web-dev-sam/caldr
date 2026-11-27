@@ -28,6 +28,7 @@ use autosurgeon::{
 use caldr_core::{
     Color, EventError, EventId, Reminder, Type, TypeId, TypeName, Zones, sort_for_display,
 };
+use jiff::Timestamp;
 use uuid::Uuid;
 
 /// The root key holding every type, keyed by id.
@@ -140,10 +141,13 @@ pub struct Store {
 
 impl Store {
     /// Opens the document at `path`; a missing file is an empty document, written on the first change.
-    /// `zones` resolves the zone names events are set in.
+    /// `zones` resolves the zone names events are set in. Events deleted more than 30 days before
+    /// `now` are purged for good in memory; the next change saves that too, so a file that cannot be
+    /// written now does not keep caldr from opening.
     pub fn open(
         path: impl Into<PathBuf>,
         zones: impl Zones + Send + 'static,
+        now: Timestamp,
     ) -> Result<Self, StoreError> {
         let path = path.into();
         let doc = match fs::read(&path) {
@@ -155,12 +159,14 @@ impl Store {
             Err(source) => return Err(StoreError::Read { path, source }),
         };
         let index = events::build_index(&doc, &zones)?;
-        Ok(Self {
+        let mut store = Self {
             path,
             doc,
             zones: Box::new(zones),
             index,
-        })
+        };
+        store.purge_deleted(now)?;
+        Ok(store)
     }
 
     pub fn list_types(&self) -> Result<Vec<Type>, StoreError> {
@@ -340,7 +346,7 @@ mod tests {
     }
 
     pub(crate) fn open(path: impl Into<PathBuf>) -> Store {
-        Store::open(path, TestZones).unwrap()
+        Store::open(path, TestZones, Timestamp::UNIX_EPOCH).unwrap()
     }
 
     fn name(text: &str) -> TypeName {
@@ -493,7 +499,7 @@ mod tests {
         let path = folder.path().join("caldr.automerge");
         fs::write(&path, b"not automerge").unwrap();
         assert!(matches!(
-            Store::open(&path, TestZones),
+            Store::open(&path, TestZones, Timestamp::UNIX_EPOCH),
             Err(StoreError::NotADocument { .. })
         ));
     }
@@ -513,7 +519,7 @@ mod tests {
         for damaged in [flipped, torn] {
             fs::write(&path, &damaged).unwrap();
             assert!(matches!(
-                Store::open(&path, TestZones),
+                Store::open(&path, TestZones, Timestamp::UNIX_EPOCH),
                 Err(StoreError::NotADocument { .. })
             ));
             assert_eq!(fs::read(&path).unwrap(), damaged);

@@ -13,7 +13,15 @@ import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
 import { draggingPointer, isFingerDown, trackedPointer } from './gesture'
 import { Message, type Shortcut } from './message'
-import { ClientPoint, Drawer, Gesture, type Model, PressTarget } from './model'
+import {
+  ClientPoint,
+  Drawer,
+  Gesture,
+  type Model,
+  PressTarget,
+  ScopePrompt,
+  Toast,
+} from './model'
 
 // SUBSCRIPTION
 
@@ -83,7 +91,9 @@ const scrollNearEdge = (clientY: number): boolean => {
 }
 
 /** The keyboard shortcuts, a desktop extra beside the buttons: listened to while the panel and the
- *  types drawer are closed. The press time is read as the key arrives, for the dev timing log.
+ *  types drawer are closed. The press time is read as the key arrives, for the dev timing log. Ctrl+Z
+ *  (Cmd+Z) while a delete can be undone, outside fields, whose own undo it is; Escape while the grid
+ *  asks which occurrences of a series a change is for.
  *
  *  Gestures on the grid: while a grid is on screen, every pointer let go or taken over by the browser,
  *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape while a
@@ -113,6 +123,52 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
               ),
           }),
           Effect.sync(() => isListening),
+        ),
+    },
+  ),
+
+  undoShortcut: entry(
+    { isUndoable: Schema.Boolean },
+    {
+      modelToDependencies: model => ({
+        isUndoable: Toast.guards.Deleted(model.toast),
+      }),
+      dependenciesToStream: ({ isUndoable }) =>
+        Stream.when(
+          Dom.streamFromEventFilterMapPreventDefault({
+            target: document,
+            type: 'keydown',
+            filterMapEvent: event =>
+              (event.ctrlKey || event.metaKey) &&
+              !event.altKey &&
+              !event.shiftKey &&
+              event.key.toLowerCase() === 'z' &&
+              !isTypingTarget(event.target)
+                ? Option.some(Message.PressedUndoShortcut())
+                : Option.none(),
+          }),
+          Effect.sync(() => isUndoable),
+        ),
+    },
+  ),
+
+  scopeEscape: entry(
+    { isAsking: Schema.Boolean },
+    {
+      modelToDependencies: model => ({
+        isAsking: !ScopePrompt.guards.None(model.scopePrompt),
+      }),
+      dependenciesToStream: ({ isAsking }) =>
+        Stream.when(
+          Dom.streamFromEventFilterMapPreventDefault({
+            target: document,
+            type: 'keydown',
+            filterMapEvent: event =>
+              event.key === 'Escape'
+                ? Option.some(Message.PressedScopeEscape())
+                : Option.none(),
+          }),
+          Effect.sync(() => isAsking),
         ),
     },
   ),

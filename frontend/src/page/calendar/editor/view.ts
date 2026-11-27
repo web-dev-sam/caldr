@@ -12,7 +12,13 @@ import {
 import { cn } from '@/lib/utils'
 
 import { type Type } from '../../../backend'
-import { titleInputId } from './command'
+import { scopeChoiceView } from '../view/scopeChoice'
+import {
+  deleteButtonId,
+  saveButtonId,
+  scopeChoiceId,
+  titleInputId,
+} from './command'
 import { Message } from './message'
 import {
   type Fields,
@@ -100,6 +106,7 @@ const panelView = (
           ),
           typesView(fields, inputs.types, h),
           timingView(fields, inputs.homeZone, h),
+          completableView(open, h),
           input(
             {
               id: 'event-location',
@@ -138,26 +145,107 @@ const panelView = (
                 [reason],
               ),
           }),
-          h.div(
-            [h.Class('flex gap-2')],
-            [
-              button(
+          Saving.guards.Choosing(open.saving)
+            ? scopeChoiceView(
                 {
-                  type: 'submit',
-                  isDisabled: Saving.guards.Saving(open.saving),
+                  idPrefix: scopeChoiceId,
+                  question:
+                    open.saving.action === 'save'
+                      ? 'This event repeats. Save the changes for:'
+                      : 'This event repeats. Delete:',
+                  scopes: open.saving.scopes,
+                  onChoose: scope => Message.ChoseScope({ scope }),
+                  onCancel: Message.ClickedCancelScope(),
                 },
-                'Save',
                 h,
-              ),
-              button(
-                { onClick: Message.ClickedDiscard(), variant: 'ghost' },
-                isNew ? 'Discard' : 'Cancel',
-                h,
-              ),
-            ],
-          ),
+              )
+            : actionsView(open, h),
         ],
       ),
+    ],
+  )
+}
+
+/** Save and Cancel (Discard for a draft), and Delete for a saved event. */
+const actionsView = (open: Open, h: HtmlBuilder<Message>): Html => {
+  const isNew = Target.guards.New(open.target)
+  const isSaving = Saving.guards.Saving(open.saving)
+  return h.div(
+    [h.Class('flex gap-2')],
+    [
+      button(
+        {
+          type: 'submit',
+          isDisabled: isSaving,
+          attributes: [h.Id(saveButtonId)],
+        },
+        'Save',
+        h,
+      ),
+      button(
+        { onClick: Message.ClickedDiscard(), variant: 'ghost' },
+        isNew ? 'Discard' : 'Cancel',
+        h,
+      ),
+      isNew
+        ? h.empty
+        : button(
+            {
+              onClick: Message.ClickedDelete(),
+              isDisabled: isSaving,
+              variant: 'destructive',
+              className: 'ml-auto',
+              attributes: [h.Id(deleteButtonId)],
+            },
+            'Delete',
+            h,
+          ),
+    ],
+  )
+}
+
+/** The "Can be checked off" toggle. A series repeating after each check-off is always checked off,
+ *  so for one of those it shows checked and cannot be changed. */
+const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
+  const isAfterCompleted =
+    Target.guards.Existing(open.target) &&
+    open.target.occurrence.repeat.kind === 'afterCompleted'
+  return h.div(
+    [h.Class('flex flex-col gap-1')],
+    [
+      h.label(
+        [
+          h.For('event-completable'),
+          h.Class(
+            cn(
+              'flex w-fit items-center gap-2 text-sm',
+              isAfterCompleted && 'text-muted-foreground',
+            ),
+          ),
+        ],
+        [
+          h.input([
+            h.Id('event-completable'),
+            h.Type('checkbox'),
+            h.Checked(isAfterCompleted || open.fields.completable),
+            h.Disabled(isAfterCompleted),
+            h.Class('size-4 accent-primary disabled:opacity-60'),
+            ...(isAfterCompleted
+              ? [h.AriaDescribedBy('event-completable-note')]
+              : [h.OnClick(Message.ToggledCompletable())]),
+          ]),
+          'Can be checked off',
+        ],
+      ),
+      isAfterCompleted
+        ? h.p(
+            [
+              h.Id('event-completable-note'),
+              h.Class('text-xs text-muted-foreground'),
+            ],
+            ['It repeats after each check-off.'],
+          )
+        : h.empty,
     ],
   )
 }

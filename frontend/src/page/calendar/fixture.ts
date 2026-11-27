@@ -23,10 +23,12 @@ import {
   type Place,
   Recoloring,
   Renaming,
+  ScopePrompt,
   Screen,
+  Toast,
   TypesData,
 } from './model'
-import { addDays } from './time'
+import { addDays, addMinutes, minuteOf } from './time'
 
 export const work: Type = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -56,6 +58,12 @@ export const gridAtRest = {
   drops: [],
   dropNote: DropNote.None(),
   lastDropRequest: 0,
+  scopePrompt: ScopePrompt.None(),
+  toast: Toast.None(),
+  lastToast: 0,
+  maybeFailure: Option.none(),
+  checkOffs: [],
+  lastCheckOffRequest: 0,
 }
 
 /** A grid of `view` with no events, its `count` days from `first`, as Rust lays it out. */
@@ -254,3 +262,131 @@ export const refetchedWeek = [
   answer({ view: 'week', date: '2026-12-03' }, weekOf('2026-11-30'), 1),
   answer({ view: 'week', date: '2026-11-19' }, weekOf('2026-11-16'), 1),
 ] as const
+
+/** Every day, Monday weeks: the series in these tests. */
+const daily = {
+  kind: 'rule',
+  freq: 'day',
+  interval: 1,
+  byWeekday: [],
+  byMonthDay: [],
+  byMonth: [],
+  bySetPos: [],
+  weekStart: 'monday',
+} as const
+
+/** An occurrence of a daily series in Amsterdam, `minutes` long from `start`. */
+const dailyAt = (
+  eventId: string,
+  title: string,
+  start: string,
+  minutes: number,
+  state: Readonly<{
+    completable: boolean
+    completed: boolean
+    missed: boolean
+  }>,
+): Occurrence => ({
+  eventId,
+  key: start,
+  typeId: home.id,
+  title,
+  when: { kind: 'timed', start, zone: 'Europe/Amsterdam', duration: minutes },
+  location: null,
+  description: '',
+  start,
+  end: addMinutes(start, minutes),
+  series: true,
+  repeat: daily,
+  repeatEnd: { kind: 'until', date: '2027-03-01' },
+  ...state,
+})
+
+const pillsId = '00000000-0000-4000-8000-0000000000f1'
+const standupId = '00000000-0000-4000-8000-0000000000f2'
+
+/** Pills every morning, to be checked off: Wednesday's checked off, Thursday's missed (it is 10:04),
+ *  Friday's still to come. */
+export const pillsWednesday = dailyAt(
+  pillsId,
+  'Pills',
+  '2026-11-25T08:00:00',
+  20,
+  { completable: true, completed: true, missed: false },
+)
+export const pillsThursday = dailyAt(
+  pillsId,
+  'Pills',
+  '2026-11-26T08:00:00',
+  20,
+  { completable: true, completed: false, missed: true },
+)
+export const pillsFriday = dailyAt(
+  pillsId,
+  'Pills',
+  '2026-11-27T08:00:00',
+  20,
+  { completable: true, completed: false, missed: false },
+)
+
+/** A standup every day at 11:00, Thursday's shown. */
+export const standup = dailyAt(
+  standupId,
+  'Standup',
+  '2026-11-26T11:00:00',
+  20,
+  {
+    completable: false,
+    completed: false,
+    missed: false,
+  },
+)
+
+/** Watering the plants 3 days after it was last checked off: its one pending occurrence, Friday. */
+export const watering: Occurrence = {
+  ...dailyAt(
+    '00000000-0000-4000-8000-0000000000f3',
+    'Water plants',
+    '2026-11-27T18:00:00',
+    15,
+    { completable: true, completed: false, missed: false },
+  ),
+  repeat: { kind: 'afterCompleted', days: 3 },
+  repeatEnd: { kind: 'never' },
+}
+
+const blockOf = (occurrence: Occurrence, day: number) => ({
+  occurrence,
+  day,
+  startMinute: minuteOf(occurrence.start),
+  endMinute: minuteOf(occurrence.end),
+  column: 0,
+  columns: 1,
+})
+
+/** Thursday's week with the dentist, the pills on three mornings and Thursday's standup. */
+export const seriesWeek: TimeGrid = {
+  ...week,
+  timed: [
+    ...week.timed,
+    blockOf(pillsWednesday, 2),
+    blockOf(pillsThursday, 3),
+    blockOf(pillsFriday, 4),
+    blockOf(standup, 3),
+  ],
+}
+
+/** `weekShown` with the series week on screen. */
+export const seriesShown: Model = {
+  ...weekShown,
+  grid: GridData.Success({ data: seriesWeek }),
+  cache: [seriesWeek],
+}
+
+/** `weekShown` with the plants to water on Friday. */
+export const wateringShown: Model = {
+  ...weekShown,
+  grid: GridData.Success({
+    data: { ...week, timed: [...week.timed, blockOf(watering, 4)] },
+  }),
+}

@@ -120,6 +120,8 @@ const saveDentist = (
 ) =>
   SaveDrop({
     id: dentist.eventId,
+    key: dentist.key,
+    maybeScope: Option.none(),
     patch: {
       typeId: null,
       title: null,
@@ -294,6 +296,8 @@ describe('moving and resizing with a mouse', () => {
       Command.expectExact(
         SaveDrop({
           id: dentist.eventId,
+          key: dentist.key,
+          maybeScope: Option.none(),
           patch: {
             typeId: null,
             title: null,
@@ -348,6 +352,7 @@ describe('moving and resizing with a mouse', () => {
               zone: 'Europe/Amsterdam',
               duration: 30,
             },
+            maybeScope: Option.none(),
           }),
         ])
       }),
@@ -425,6 +430,7 @@ describe('moving and resizing with a mouse', () => {
               zone: 'Europe/Amsterdam',
               duration: 45,
             },
+            completable: null,
             location: null,
             description: null,
           },
@@ -521,6 +527,7 @@ describe('moving and resizing with a mouse', () => {
           zone: 'Europe/Amsterdam',
           duration: 30,
         },
+        maybeScope: Option.none(),
       })
     const firstOnItsWay = modifyFields(weekShown, {
       lastDropRequest: () => 1,

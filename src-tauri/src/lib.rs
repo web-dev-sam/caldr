@@ -111,7 +111,11 @@ pub fn run() {
             }
             let device = settings::DeviceState::new(device);
             app.manage(device.clone());
-            let store = Store::open(folder.join(DOCUMENT_FILE), zones::SystemZones)?;
+            let store = Store::open(
+                folder.join(DOCUMENT_FILE),
+                zones::SystemZones,
+                jiff::Timestamp::now(),
+            )?;
             let shared = Shared::new(store);
             app.manage(shared.clone());
             // Its first pass reads the document just opened; later ones follow every change.

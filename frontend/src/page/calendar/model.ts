@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Array, Option, Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
@@ -6,11 +6,13 @@ import {
   Clock,
   GridView,
   Occurrence,
+  Scope,
   TimeGrid,
   Types,
   WhenInput,
 } from '../../backend'
 import * as Editor from './editor'
+import { Deleted } from './series'
 
 // MODEL
 
@@ -177,9 +179,9 @@ export const Gesture = defineTaggedUnion({
 })
 export type Gesture = typeof Gesture.Type
 
-/** A move or resize let go of, at most one per event: drawn where it was dropped (`start`–`end`,
- *  home clock date-times) while Rust saves it (`when`, as sent) and until a grid read after the save
- *  (`generation`) shows it there. */
+/** A move or resize let go of, at most one per occurrence: drawn where it was dropped (`start`–`end`,
+ *  home clock date-times) while Rust saves it (`when`, as sent, for the occurrences `maybeScope`
+ *  names of a series) and until a grid read after the save (`generation`) shows it there. */
 export const Dropped = defineTaggedUnion({
   Saving: {
     request: Schema.Number,
@@ -187,6 +189,7 @@ export const Dropped = defineTaggedUnion({
     start: Schema.String,
     end: Schema.String,
     when: WhenInput,
+    maybeScope: Schema.Option(Scope),
   },
   Saved: {
     generation: Schema.Number,
@@ -209,6 +212,67 @@ export const DropNote = defineTaggedUnion({
   Refused: { reason: Schema.String },
 })
 export type DropNote = typeof DropNote.Type
+
+/** An occurrence of a series moved or deleted on the grid asks which occurrences it is for, offering
+ *  the `scopes` Rust takes. A move waits drawn where it was dropped; `elementId` is the block focus
+ *  goes back to if the delete is cancelled. */
+export const ScopePrompt = defineTaggedUnion({
+  None: {},
+  Moving: {
+    grabbed: Grabbed,
+    start: Schema.Number,
+    end: Schema.Number,
+    scopes: Schema.Array(Scope),
+  },
+  Deleting: {
+    occurrence: Occurrence,
+    elementId: Schema.String,
+    scopes: Schema.Array(Scope),
+  },
+})
+export type ScopePrompt = typeof ScopePrompt.Type
+
+/** The toast at the foot of the grid: a delete that can be undone for a while (`id` names it, for
+ *  its timer). */
+export const Toast = defineTaggedUnion({
+  None: {},
+  Deleted: { id: Schema.Number, deleted: Deleted },
+})
+export type Toast = typeof Toast.Type
+
+/** An occurrence checked off or unchecked (`completed`), drawn so while Rust saves it and until a
+ *  grid read after the save (`generation`) shows it. */
+export const CheckOff = defineTaggedUnion({
+  Saving: {
+    request: Schema.Number,
+    occurrence: Occurrence,
+    completed: Schema.Boolean,
+  },
+  Saved: {
+    generation: Schema.Number,
+    occurrence: Occurrence,
+    completed: Schema.Boolean,
+  },
+})
+export type CheckOff = typeof CheckOff.Type
+
+/** Whether `checkOff` is about `occurrence`. */
+export const isCheckOffOf =
+  (occurrence: Occurrence) =>
+  (checkOff: CheckOff): boolean =>
+    checkOff.occurrence.eventId === occurrence.eventId &&
+    checkOff.occurrence.key === occurrence.key
+
+/** Whether `occurrence` shows checked off: as a check-off on its way or just saved has it, else as
+ *  Rust last said. */
+export const isShownCompleted = (
+  checkOffs: ReadonlyArray<CheckOff>,
+  occurrence: Occurrence,
+): boolean =>
+  Option.match(Array.findLast(checkOffs, isCheckOffOf(occurrence)), {
+    onNone: () => occurrence.completed,
+    onSome: checkOff => checkOff.completed,
+  })
 
 export const Model = Schema.Struct({
   types: TypesData.schema,
@@ -238,5 +302,14 @@ export const Model = Schema.Struct({
   dropNote: DropNote,
   /** Numbers the saves of drops, so each answer finds its own drop. */
   lastDropRequest: Schema.Number,
+  scopePrompt: ScopePrompt,
+  toast: Toast,
+  /** Numbers the toasts, so a timer started for one leaves a later one alone. */
+  lastToast: Schema.Number,
+  /** Why a delete, its undo or a check-off failed, said beside a live Undo until the next press. */
+  maybeFailure: Schema.Option(Schema.String),
+  checkOffs: Schema.Array(CheckOff),
+  /** Numbers the saves of check-offs, so each answer finds its own. */
+  lastCheckOffRequest: Schema.Number,
 })
 export type Model = typeof Model.Type

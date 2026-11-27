@@ -1,6 +1,9 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
+import { Scope } from '../../../backend'
+import { Deleted } from '../series'
+
 // MESSAGE
 
 export const Message = defineMessageUnion({
@@ -13,13 +16,19 @@ export const Message = defineMessageUnion({
   UpdatedDays: { value: Schema.String },
   UpdatedLocation: { value: Schema.String },
   UpdatedDescription: { value: Schema.String },
+  ToggledCompletable: {},
   SubmittedEvent: {},
+  ClickedDelete: {},
+  ChoseScope: { scope: Scope },
+  ClickedCancelScope: {},
   PressedEscape: {},
   ClickedDiscard: {},
   SucceededSaveEvent: { request: Schema.Number },
   FailedSaveEvent: { request: Schema.Number, reason: Schema.String },
+  SucceededDeleteEvent: { request: Schema.Number, deleted: Deleted },
   CompletedFocusTitle: {},
   CompletedFocusOpener: {},
+  CompletedFocusPanelControl: {},
 })
 export type Message = typeof Message.Type
 
@@ -27,5 +36,7 @@ export type Message = typeof Message.Type
 
 export const OutMessage = defineMessageUnion({
   SavedEvent: {},
+  /** The panel's event, or occurrences of it, deleted: the page offers to undo it. */
+  DeletedEvent: { deleted: Deleted },
 })
 export type OutMessage = typeof OutMessage.Type

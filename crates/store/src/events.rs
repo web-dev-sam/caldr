@@ -26,7 +26,6 @@ use caldr_core::{
     settle_series,
 };
 use jiff::civil::Date;
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
@@ -60,6 +59,9 @@ const DURATION: &str = "duration";
 const DAYS: &str = "days";
 const TIMED: &str = "timed";
 const ALL_DAY: &str = "allDay";
+
+/// How long a deleted event stays in the document, so its delete can be undone and synced.
+const PURGE_AFTER: SignedDuration = SignedDuration::from_hours(30 * 24);
 
 /// What the index keeps of an event: its timing fields (`when`, `repeat`, `end`, whether it is
 /// completable, the overrides' cancelled flags and moves, the completions), resolved once.
@@ -448,6 +450,31 @@ impl Store {
         self.save()
     }
 
+    /// Removes for good every event deleted more than [`PURGE_AFTER`] before `now`, each by its own
+    /// key, without saving: the next change saves it with that change. An event deleted at a time
+    /// this build cannot read is kept.
+    pub(crate) fn purge_deleted(&mut self, now: Timestamp) -> Result<(), StoreError> {
+        let Some(events) = events_map(&self.doc)? else {
+            return Ok(());
+        };
+        let Ok(cutoff) = now.checked_sub(PURGE_AFTER) else {
+            return Ok(());
+        };
+        let doc = &self.doc;
+        let purged: Vec<String> = doc
+            .map_range(&events, ..)
+            .filter(|item| {
+                matches!(item.value, ValueRef::Object(ObjType::Map))
+                    && deleted_at(doc, &item.id()).is_some_and(|at| at < cutoff)
+            })
+            .map(|item| item.key.into_owned())
+            .collect();
+        for key in &purged {
+            self.doc.delete(&events, key.as_str())?;
+        }
+        Ok(())
+    }
+
     fn reindex(&mut self, events: &ObjId, id: EventId) -> Result<(), StoreError> {
         let entry = map_at(&self.doc, events, &id.to_string())?
             .and_then(|event| index_entry(&self.doc, &event, self.zones.as_ref()));
@@ -480,6 +507,17 @@ fn map_at(doc: &AutoCommit, parent: &ObjId, key: &str) -> Result<Option<ObjId>, 
         Some((Value::Object(ObjType::Map), map)) => Some(map),
         _ => None,
     })
+}
+
+/// When `event` was deleted; `None` for one that is not, or whose time this build cannot read.
+fn deleted_at(doc: &AutoCommit, event: &ObjId) -> Option<Timestamp> {
+    match doc.get(event, DELETED_AT).ok()?? {
+        (Value::Scalar(scalar), _) => match scalar.as_ref() {
+            ScalarValue::Str(at) => at.parse().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn delete_key(doc: &mut AutoCommit, map: &ObjId, key: &str) -> Result<(), StoreError> {
@@ -1287,16 +1325,61 @@ mod tests {
         assert_eq!(titles(&open(&path), week), ["Dentist"]);
     }
 
+    /// Opening purges what was deleted more than 30 days before, by its own key: the other events,
+    /// the types and a recent delete stay as they were.
+    #[test]
+    fn opening_purges_events_deleted_more_than_30_days_before() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let week = week_of(date(2026, 11, 23));
+        let event = |store: &mut Store, title: &str| {
+            store
+                .add_event(input(
+                    work.id,
+                    title,
+                    at(date(2026, 11, 26).at(9, 0, 0, 0), 20),
+                ))
+                .unwrap()
+        };
+        let old = event(&mut store, "Old");
+        let recent = event(&mut store, "Recent");
+        event(&mut store, "Kept");
+        let now: Timestamp = "2026-12-31T12:00:00Z".parse().unwrap();
+        store
+            .delete_event(old.id, now - SignedDuration::from_hours(31 * 24))
+            .unwrap();
+        store
+            .delete_event(recent.id, now - SignedDuration::from_hours(29 * 24))
+            .unwrap();
+        drop(store);
+        let saved = fs::read(&path).unwrap();
+
+        let mut purged = Store::open(&path, TestZones, now).unwrap();
+        let events = events_map(&purged.doc).unwrap().unwrap();
         assert!(
             map_at(&purged.doc, &events, &old.id.to_string())
                 .unwrap()
                 .is_none()
         );
+        assert!(stored(&purged, recent.id, &[DELETED_AT]).is_some());
+        assert_eq!(titles(&purged, week), ["Kept"]);
+        assert_eq!(purged.list_types().unwrap(), [work]);
+        assert_eq!(fs::read(&path).unwrap(), saved, "opening writes nothing");
+
+        purged.add_type(TypeName::parse("Home").unwrap()).unwrap();
+        drop(purged);
+        let reopened = open(&path);
+        let events = events_map(&reopened.doc).unwrap().unwrap();
         assert!(
             map_at(&reopened.doc, &events, &old.id.to_string())
                 .unwrap()
                 .is_none()
         );
+        assert!(stored(&reopened, recent.id, &[DELETED_AT]).is_some());
+    }
+
     /// A rename on one device and a resize plus typing in the description on another all survive the
     /// merge. Were `update_event` to rewrite unchanged fields, the side with the higher actor id would
     /// win them and the other side's edits would be lost.

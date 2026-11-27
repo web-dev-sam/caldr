@@ -19,6 +19,7 @@ import {
 } from '../command'
 import { Message } from '../message'
 import { type EventPart } from '../model'
+import { isSameOccurrence, occurrenceName } from '../series'
 import {
   clockTime,
   dayOfMonth,
@@ -27,6 +28,12 @@ import {
   minutesPerDay,
   weekdayName,
 } from '../time'
+import {
+  checkBoxView,
+  checkStateLabels,
+  checkStateLooks,
+  checkStateOf,
+} from './checkOff'
 import { pressOf } from './press'
 
 // VIEW
@@ -53,12 +60,14 @@ export type Floating = Readonly<{
 export type TimeGridInputs = Readonly<{
   grid: TimeGrid
   colorOf: (typeId: string) => Color
+  /** Whether an occurrence shows checked off, a check-off on its way included. */
+  isCompleted: (occurrence: Occurrence) => boolean
   maybeToday: Option.Option<string>
   /** Minutes since midnight on the home clock, drawn as the now-line in today's column. */
   nowMinute: number
   maybeDraft: Option.Option<Draft>
-  /** The event open in the panel, marked on the grid. */
-  maybeOpenEventId: Option.Option<string>
+  /** The occurrence open in the panel, marked on the grid. */
+  maybeOpenOccurrence: Option.Option<Occurrence>
   floating: ReadonlyArray<Floating>
   /** The pointer while a mouse or pen drags: moving an event, or setting a time. */
   maybeDragCursor: Option.Option<'grabbing' | 'resize'>
@@ -212,12 +221,15 @@ const allDayBarView = (
   bar: AllDayBar,
   inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
-): Html =>
-  h.keyed('div')(
-    bar.occurrence.eventId,
+): Html => {
+  const { occurrence } = bar
+  const isCompleted = inputs.isCompleted(occurrence)
+  const looks = checkStateLooks[checkStateOf(occurrence, isCompleted)]
+  return h.keyed('div')(
+    occurrenceName(occurrence),
     [
       h.Role('listitem'),
-      h.Class('min-w-0 px-0.5'),
+      h.Class(cn('relative flex min-w-0 px-0.5', looks.event)),
       h.Style({
         gridColumn: `${bar.firstDay + 1} / span ${bar.days}`,
         gridRow: String(bar.row + 1),
@@ -225,17 +237,32 @@ const allDayBarView = (
     ],
     [
       eventButtonView(
-        bar.occurrence,
-        eventElementId(bar.occurrence.eventId, Option.none()),
-        `${bar.occurrence.title}, all day`,
+        occurrence,
+        eventElementId(occurrence, Option.none()),
+        `${occurrence.title}, all day`,
         'h-full w-full truncate px-1.5',
-        [h.span([h.Class('truncate font-medium')], [bar.occurrence.title])],
+        [
+          h.span(
+            [h.Class(cn('truncate font-medium', looks.title))],
+            [occurrence.title],
+          ),
+        ],
         false,
         inputs,
         h,
       ),
+      occurrence.completable
+        ? checkBoxView(
+            occurrence,
+            isCompleted,
+            inputs.colorOf(occurrence.typeId),
+            'inset-y-0 left-2 my-auto size-3',
+            h,
+          )
+        : h.empty,
     ],
   )
+}
 
 const hourLabelsView = (h: HtmlBuilder<Message>): Html =>
   h.div(
@@ -338,6 +365,7 @@ const blockContentView = (
   startMinute: number,
   endMinute: number,
   isOneLine: boolean,
+  titleLook: string,
   h: HtmlBuilder<Message>,
 ): ReadonlyArray<Html> => {
   const start = clockTime(startMinute)
@@ -346,7 +374,7 @@ const blockContentView = (
         h.span(
           [h.Class('truncate')],
           [
-            h.span([h.Class('font-medium')], [title]),
+            h.span([h.Class(cn('font-medium', titleLook))], [title]),
             h.span(
               [h.Class('tabular-nums text-foreground/70')],
               [` · ${start}`],
@@ -355,9 +383,14 @@ const blockContentView = (
         ),
       ]
     : [
-        h.span([h.Class('truncate font-medium')], [title]),
         h.span(
-          [h.Class('tabular-nums text-foreground/70')],
+          [h.Class(cn('max-w-full truncate font-medium', titleLook))],
+          [title],
+        ),
+        // NOTE: the times stay one piece: where they don't fit beside the title they go under it
+        // whole, never broken at the dash.
+        h.span(
+          [h.Class('max-w-full truncate tabular-nums text-foreground/70')],
           [`${start}–${clockTime(endMinute)}`],
         ),
       ]
@@ -407,6 +440,7 @@ const isTouch = (pointerType: string): boolean => pointerType === 'touch'
 
 // NOTE: a block that is drawn away (see `Floating`) stays, see-through and out of the pointer's way,
 // so the finger that lifted it keeps its target and a screen reader still finds the event in the list.
+// An event that runs over several days has its checkbox on its first piece shown.
 const timedBlockView = (
   block: TimedBlock,
   inputs: TimeGridInputs,
@@ -423,16 +457,24 @@ const timedBlockView = (
       minutesFrom(firstDay, occurrence.end) ===
       block.day * minutesPerDay + block.endMinute,
   )
+  const holdsFirstPiece = Option.exists(
+    Array.head(inputs.grid.days),
+    firstDay =>
+      Math.max(minutesFrom(firstDay, occurrence.start), 0) ===
+      block.day * minutesPerDay + block.startMinute,
+  )
+  const isCompleted = inputs.isCompleted(occurrence)
+  const looks = checkStateLooks[checkStateOf(occurrence, isCompleted)]
   return h.keyed('div')(
-    `${occurrence.eventId}-${block.day}`,
+    `${occurrenceName(occurrence)}-${block.day}`,
     [
       h.Role('listitem'),
       h.Class(
         cn(
           'group pointer-events-auto absolute px-px pb-px',
-          Array.some(
-            inputs.floating,
-            floating => floating.occurrence.eventId === occurrence.eventId,
+          looks.event,
+          Array.some(inputs.floating, floating =>
+            isSameOccurrence(floating.occurrence, occurrence),
           ) && 'pointer-events-none opacity-0',
         ),
       ),
@@ -446,7 +488,7 @@ const timedBlockView = (
     [
       eventButtonView(
         occurrence,
-        eventElementId(occurrence.eventId, Option.some(block.day)),
+        eventElementId(occurrence, Option.some(block.day)),
         `${occurrence.title}, ${times}`,
         blockLayout(isOneLine),
         blockContentView(
@@ -454,12 +496,22 @@ const timedBlockView = (
           minuteOf(occurrence.start),
           minuteOf(occurrence.end),
           isOneLine,
+          looks.title,
           h,
         ),
         true,
         inputs,
         h,
       ),
+      occurrence.completable && holdsFirstPiece
+        ? checkBoxView(
+            occurrence,
+            isCompleted,
+            inputs.colorOf(occurrence.typeId),
+            'top-1 left-1.5 size-3',
+            h,
+          )
+        : h.empty,
       holdsEnd ? hoverEdgeView(occurrence, h) : h.empty,
     ],
   )
@@ -485,8 +537,8 @@ const hoverEdgeView = (occurrence: Occurrence, h: HtmlBuilder<Message>): Html =>
     ],
   )
 
-/** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel.
- *  A timed event's block (`isMovable`) also starts a drag. */
+/** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel,
+ *  and Backspace or Delete on it deletes it. A timed event's block (`isMovable`) also starts a drag. */
 const eventButtonView = (
   occurrence: Occurrence,
   elementId: string,
@@ -496,18 +548,22 @@ const eventButtonView = (
   isMovable: boolean,
   inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
-): Html =>
-  h.button(
+): Html => {
+  const state = checkStateOf(occurrence, inputs.isCompleted(occurrence))
+  return h.button(
     [
       h.Id(elementId),
       h.Type('button'),
-      h.AriaLabel(label),
+      h.AriaLabel(`${label}${checkStateLabels[state]}`),
       h.Class(
         cn(
           'rounded-md text-left text-xs leading-tight text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',
-          Option.contains(inputs.maybeOpenEventId, occurrence.eventId) &&
-            'ring-2 ring-primary',
+          checkStateLooks[state].fill,
+          Option.exists(inputs.maybeOpenOccurrence, open =>
+            isSameOccurrence(open, occurrence),
+          ) && 'ring-2 ring-primary',
           className,
+          occurrence.completable && 'pl-5',
         ),
       ),
       h.Style({
@@ -515,9 +571,15 @@ const eventButtonView = (
       }),
       pressEvent(occurrence, 'body', () => isMovable, h),
       h.OnClick(Message.ClickedEvent({ occurrence, elementId })),
+      h.OnKeyDownPreventDefault(key =>
+        key === 'Backspace' || key === 'Delete'
+          ? Option.some(Message.PressedEventDelete({ occurrence, elementId }))
+          : Option.none(),
+      ),
     ],
     content,
   )
+}
 
 /** The new event a press or a drag is making, with its times. */
 const draftView = (draft: Draft, h: HtmlBuilder<Message>): Html =>
@@ -608,8 +670,10 @@ const floatingBlockView = (
   const isLifted = look === 'lifted'
   const holdsEnd =
     segment.day * minutesPerDay + segment.endMinute === floating.end
+  const looks =
+    checkStateLooks[checkStateOf(occurrence, inputs.isCompleted(occurrence))]
   return h.keyed('div')(
-    `${occurrence.eventId}-floating-${index}`,
+    `${occurrenceName(occurrence)}-floating-${index}`,
     [
       h.Class(
         cn(
@@ -633,6 +697,9 @@ const floatingBlockView = (
               'rounded-md text-xs leading-tight text-foreground',
               blockLayout(isOneLine),
               floatingLooks[look],
+              looks.event,
+              looks.fill,
+              occurrence.completable && 'pl-5',
             ),
           ),
           h.Style({
@@ -644,6 +711,7 @@ const floatingBlockView = (
           minuteOfDay(floating.start),
           minuteOfDay(floating.end),
           isOneLine,
+          looks.title,
           h,
         ),
       ),

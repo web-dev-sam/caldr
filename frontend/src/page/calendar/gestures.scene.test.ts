@@ -55,6 +55,8 @@ const releaseAt = (clientY: number) =>
 
 const dentistToFriday = SaveDrop({
   id: dentist.eventId,
+  key: dentist.key,
+  maybeScope: Option.none(),
   patch: {
     typeId: null,
     title: null,

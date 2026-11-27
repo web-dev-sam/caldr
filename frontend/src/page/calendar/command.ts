@@ -6,17 +6,23 @@ import { afterCommit, afterPaint } from 'foldkit/render'
 import {
   Color,
   EventPatch,
+  Occurrence,
+  Scope,
   addType,
+  completeOccurrence,
+  editOccurrence,
   listTypes,
   logNavTiming,
   nowAndZone,
   occurrences,
   recolorType,
   renameType,
+  uncompleteOccurrence,
   updateEvent,
 } from '../../backend'
 import { Message } from './message'
 import { type GridPoint, NavTiming, Place } from './model'
+import { Undo, deleteFor, occurrenceName, undoDelete } from './series'
 import { minutesPerDay } from './time'
 
 // COMMAND
@@ -188,17 +194,116 @@ export const TickHaptic = Command.define('TickHaptic', {
   }),
 })
 
-/** Saves an event dragged to a new time or length. */
+/** Saves an event dragged to a new time or length; of a series, for the occurrences `maybeScope`
+ *  names, from the occurrence `key`. */
 export const SaveDrop = Command.define('SaveDrop', {
-  args: { id: Schema.String, patch: EventPatch, request: Schema.Number },
+  args: {
+    id: Schema.String,
+    key: Schema.String,
+    maybeScope: Schema.Option(Scope),
+    patch: EventPatch,
+    request: Schema.Number,
+  },
   messages: [Message.SucceededSaveDrop, Message.FailedSaveDrop],
-  execute: ({ id, patch, request }) =>
-    updateEvent(id, patch).pipe(
+  execute: ({ id, key, maybeScope, patch, request }) =>
+    Option.match(maybeScope, {
+      onNone: () => updateEvent(id, patch),
+      onSome: scope => editOccurrence(id, key, scope, patch),
+    }).pipe(
       Effect.as(Message.SucceededSaveDrop({ request })),
       Effect.catch(reason =>
         Effect.succeed(Message.FailedSaveDrop({ request, reason })),
       ),
     ),
+})
+
+/** Checks off the occurrence `key` of event `id` (`completed`), or unchecks it. */
+export const SaveCheckOff = Command.define('SaveCheckOff', {
+  args: {
+    id: Schema.String,
+    key: Schema.String,
+    completed: Schema.Boolean,
+    request: Schema.Number,
+  },
+  messages: [Message.SucceededSaveCheckOff, Message.FailedSaveCheckOff],
+  execute: ({ id, key, completed, request }) =>
+    (completed
+      ? completeOccurrence(id, key)
+      : uncompleteOccurrence(id, key)
+    ).pipe(
+      Effect.as(Message.SucceededSaveCheckOff({ request })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSaveCheckOff({ request, reason })),
+      ),
+    ),
+})
+
+/** Deletes an event from the grid at once (`maybeScope` is `None`), or the occurrences of its series
+ *  `scope` names. */
+export const DeleteOnGrid = Command.define('DeleteOnGrid', {
+  args: { occurrence: Occurrence, maybeScope: Schema.Option(Scope) },
+  messages: [Message.SucceededDeleteOnGrid, Message.FailedDeleteOnGrid],
+  execute: ({ occurrence, maybeScope }) =>
+    deleteFor(occurrence, maybeScope).pipe(
+      Effect.map(deleted => Message.SucceededDeleteOnGrid({ deleted })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedDeleteOnGrid({ reason })),
+      ),
+    ),
+})
+
+export const UndoDelete = Command.define('UndoDelete', {
+  args: { undo: Undo },
+  messages: [Message.SucceededUndoDelete, Message.FailedUndoDelete],
+  execute: ({ undo }) =>
+    undoDelete(undo).pipe(
+      Effect.as(Message.SucceededUndoDelete()),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedUndoDelete({ reason })),
+      ),
+    ),
+})
+
+/** How long a delete can be undone from its toast. */
+const undoSeconds = 6
+
+/** Sleeps while the delete toast `toast` names offers its undo. */
+export const WaitForToastTimeout = Command.define('WaitForToastTimeout', {
+  args: { toast: Schema.Number },
+  messages: [Message.CompletedWaitForToastTimeout],
+  execute: ({ toast }) =>
+    Effect.sleep(Duration.seconds(undoSeconds)).pipe(
+      Effect.as(Message.CompletedWaitForToastTimeout({ toast })),
+    ),
+})
+
+export const undoButtonId = 'grid-undo'
+/** Starts the ids of the grid's "which occurrences?" buttons. */
+export const scopeChoiceId = 'grid-scope'
+
+/** Moves focus on the grid: into the "which occurrences?" choice as it appears, back to the event it
+ *  asked about when cancelled, and to the grid once an event is deleted. */
+export const FocusGridControl = Command.define('FocusGridControl', {
+  args: { elementId: Schema.String },
+  messages: [Message.CompletedFocusGridControl],
+  execute: ({ elementId }) =>
+    Dom.focus(`#${elementId}`, { makeFocusable: true }).pipe(
+      Effect.ignore,
+      Effect.as(Message.CompletedFocusGridControl()),
+    ),
+})
+
+/** Moves focus to the grid, but only from the toast's Undo as the toast goes: focus elsewhere stays
+ *  where it is. */
+export const FocusGridFromUndo = Command.define('FocusGridFromUndo', {
+  args: { elementId: Schema.String },
+  messages: [Message.CompletedFocusGridControl],
+  execute: ({ elementId }) =>
+    Effect.suspend(() =>
+      document.activeElement?.id === undoButtonId
+        ? Dom.focus(`#${elementId}`, { makeFocusable: true })
+        : Effect.void,
+    ).pipe(Effect.ignore, Effect.as(Message.CompletedFocusGridControl())),
 })
 
 // NOTE: interruptible so a save that lands while a list request is out can cancel it and ask again: that
@@ -275,20 +380,20 @@ export const drawerButtonId = 'types-drawer-button'
 export const drawerCloseId = 'types-drawer-close'
 export const newEventButtonId = 'new-event-button'
 
-/** An event's block in day column `maybeDay`, or its bar in the all-day lane (`None`). */
+/** An occurrence's block in day column `maybeDay`, or its bar in the all-day lane (`None`). */
 export const eventElementId = (
-  eventId: string,
+  occurrence: Occurrence,
   maybeDay: Option.Option<number>,
 ) =>
   Option.match(maybeDay, {
-    onNone: () => `event-${eventId}-all-day`,
-    onSome: day => `event-${eventId}-${day}`,
+    onNone: () => `event-${occurrenceName(occurrence)}-all-day`,
+    onSome: day => `event-${occurrenceName(occurrence)}-${day}`,
   })
 
-/** An event's bar in the month view, in the week that holds day `firstDay`: a bar that runs into the
- *  next week has a piece in each. */
-export const monthBarElementId = (eventId: string, firstDay: number) =>
-  `event-${eventId}-from-${firstDay}`
+/** An occurrence's bar in the month view, in the week that holds day `firstDay`: a bar that runs
+ *  into the next week has a piece in each. */
+export const monthBarElementId = (occurrence: Occurrence, firstDay: number) =>
+  `event-${occurrenceName(occurrence)}-from-${firstDay}`
 
 /** Moves focus into the drawer as it opens, and back to the button that opened it as it closes. */
 export const FocusDrawerControl = Command.define('FocusDrawerControl', {

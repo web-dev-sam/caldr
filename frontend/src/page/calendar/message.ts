@@ -7,11 +7,13 @@ import {
   Color,
   GridView,
   Occurrence,
+  Scope,
   TimeGrid,
   Types,
 } from '../../backend'
 import * as Editor from './editor'
 import { EventPart, GridPoint, Place, PointerKind } from './model'
+import { Deleted } from './series'
 
 // MESSAGE
 
@@ -129,6 +131,25 @@ export const Message = defineMessageUnion({
   FailedSaveDrop: { request: Schema.Number, reason: Schema.String },
   /** `elementId`: the event's block or bar, where focus returns when the panel closes. */
   ClickedEvent: { occurrence: Occurrence, elementId: Schema.String },
+  /** An occurrence's checkbox: checks it off, or unchecks it. */
+  ToggledCheckOff: { occurrence: Occurrence },
+  SucceededSaveCheckOff: { request: Schema.Number },
+  FailedSaveCheckOff: { request: Schema.Number, reason: Schema.String },
+  /** Backspace or Delete on an event's block, bar or chip (`elementId`). */
+  PressedEventDelete: { occurrence: Occurrence, elementId: Schema.String },
+  ChoseScope: { scope: Scope },
+  ClickedCancelScope: {},
+  PressedScopeEscape: {},
+  SucceededDeleteOnGrid: { deleted: Deleted },
+  FailedDeleteOnGrid: { reason: Schema.String },
+  /** The time to undo the delete toast `toast` names has run out. */
+  CompletedWaitForToastTimeout: { toast: Schema.Number },
+  ClickedUndo: {},
+  /** Ctrl+Z, or Cmd+Z on a Mac, while a delete can be undone. */
+  PressedUndoShortcut: {},
+  SucceededUndoDelete: {},
+  FailedUndoDelete: { reason: Schema.String },
+  CompletedFocusGridControl: {},
   GotEditorMessage: { message: Editor.Message },
 })
 export type Message = typeof Message.Type

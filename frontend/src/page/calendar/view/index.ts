@@ -4,10 +4,25 @@ import { Html, HtmlBuilder } from 'foldkit/html'
 
 import { button } from '@/components/ui/button'
 
-import { type Color, type TimeGrid } from '../../../backend'
+import {
+  type Color,
+  type Occurrence,
+  type Scope,
+  type TimeGrid,
+} from '../../../backend'
+import { scopeChoiceId, undoButtonId } from '../command'
 import * as Editor from '../editor'
 import { Message } from '../message'
-import { DropNote, Gesture, type Model, PressTarget } from '../model'
+import {
+  DropNote,
+  Gesture,
+  type Model,
+  PressTarget,
+  ScopePrompt,
+  Toast,
+  isShownCompleted,
+} from '../model'
+import { type Deleted, isSameOccurrence } from '../series'
 import {
   clockTime,
   dateOf,
@@ -20,6 +35,7 @@ import {
   weekdayName,
 } from '../time'
 import { type MonthDraft, monthGridView } from './monthGrid'
+import { scopeChoiceView } from './scopeChoice'
 import { drawerBackdropView, sidebarView } from './sidebar'
 import { type Draft, type Floating, timeGridView } from './timeGrid'
 import { topBarView } from './topBar'
@@ -44,11 +60,12 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
         sidebarView(model, settingsHref, h),
         drawerBackdropView(model, h),
         h.main(
-          [h.Class('flex min-w-0 flex-1 flex-col')],
+          [h.Class('relative flex min-w-0 flex-1 flex-col')],
           [
             topBarView(model, h),
             gridAreaView(model, h),
             dropStatusView(model, h),
+            noticesView(model, h),
           ],
         ),
         h.submodel({
@@ -104,11 +121,13 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
             },
           ),
         maybeToday: Option.map(maybeClock, today),
-        maybeOpenEventId: Editor.Panel.match(model.editor.panel, {
+        isCompleted: (occurrence: Occurrence) =>
+          isShownCompleted(model.checkOffs, occurrence),
+        maybeOpenOccurrence: Editor.Panel.match(model.editor.panel, {
           Closed: () => Option.none(),
           Open: ({ target }) =>
             Editor.Target.guards.Existing(target)
-              ? Option.some(target.eventId)
+              ? Option.some(target.occurrence)
               : Option.none(),
         }),
       }
@@ -207,7 +226,8 @@ const dragCursorOf = (gesture: Gesture): Option.Option<'grabbing' | 'resize'> =>
   )
 
 /** Events drawn away from their blocks: the one a gesture holds (a lifted one stays raised while a
- *  finger presses it again), and the dropped ones on their way to Rust. */
+ *  finger presses it again), one dropped while it asks which occurrences the move is for, and the
+ *  dropped ones on their way to Rust. */
 const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
   const held: ReadonlyArray<Floating> = Gesture.matchOrElse(
     model.gesture,
@@ -228,7 +248,17 @@ const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
           ? [{ ...target.grabbed, look: 'lifted' }]
           : [],
     },
-    (): ReadonlyArray<Floating> => [],
+    (): ReadonlyArray<Floating> =>
+      ScopePrompt.guards.Moving(model.scopePrompt)
+        ? [
+            {
+              occurrence: model.scopePrompt.grabbed.occurrence,
+              start: model.scopePrompt.start,
+              end: model.scopePrompt.end,
+              look: 'dropped',
+            },
+          ]
+        : [],
   )
   const dropped: ReadonlyArray<Floating> = Option.match(Array.head(grid.days), {
     onNone: () => [],
@@ -244,9 +274,8 @@ const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
     ...Array.filter(
       dropped,
       drop =>
-        !Array.some(
-          held,
-          floating => floating.occurrence.eventId === drop.occurrence.eventId,
+        !Array.some(held, floating =>
+          isSameOccurrence(floating.occurrence, drop.occurrence),
         ),
     ),
     ...held,
@@ -310,5 +339,101 @@ const dropStatusView = (model: Model, h: HtmlBuilder<Message>): Html =>
             [`Couldn't save the event: ${model.dropNote.reason}`],
           )
         : h.empty,
+    ],
+  )
+
+/** The foot of the grid: the question which occurrences of a series a move or a delete is for, the
+ *  toast that says a delete went through, with its Undo, and why something failed. The toast's
+ *  status region is always there, so what comes into it is read out. */
+const noticesView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [
+      h.Class(
+        'pointer-events-none absolute inset-x-0 bottom-4 z-40 flex flex-col items-center gap-2 px-4',
+      ),
+    ],
+    [
+      ScopePrompt.match(model.scopePrompt, {
+        None: () => h.empty,
+        Moving: ({ grabbed, scopes }) =>
+          scopePromptView(
+            `${grabbed.occurrence.title} repeats. Move:`,
+            scopes,
+            h,
+          ),
+        Deleting: ({ occurrence, scopes }) =>
+          scopePromptView(`${occurrence.title} repeats. Delete:`, scopes, h),
+      }),
+      Option.match(model.maybeFailure, {
+        onNone: () => h.empty,
+        onSome: text =>
+          h.p(
+            [
+              h.Role('alert'),
+              h.Class(
+                'pointer-events-auto rounded-lg border border-border bg-popover px-3 py-2 text-sm text-destructive shadow-lg',
+              ),
+            ],
+            [text],
+          ),
+      }),
+      h.div(
+        [h.Role('status'), h.Class('flex justify-center')],
+        Toast.guards.Deleted(model.toast)
+          ? [deletedToastView(model.toast.deleted, h)]
+          : [],
+      ),
+    ],
+  )
+
+const scopePromptView = (
+  question: string,
+  scopes: ReadonlyArray<Scope>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [
+      h.Class(
+        'pointer-events-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg',
+      ),
+    ],
+    [
+      scopeChoiceView(
+        {
+          idPrefix: scopeChoiceId,
+          question,
+          scopes,
+          onChoose: scope => Message.ChoseScope({ scope }),
+          onCancel: Message.ClickedCancelScope(),
+        },
+        h,
+      ),
+    ],
+  )
+
+const deletedToastView = (deleted: Deleted, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [
+      h.Class(
+        'pointer-events-auto flex items-center gap-3 rounded-lg bg-foreground py-1.5 pr-1.5 pl-3 text-sm text-background shadow-lg',
+      ),
+    ],
+    [
+      h.span([h.Class('truncate')], [`Deleted ${deleted.title}`]),
+      button(
+        {
+          onClick: Message.ClickedUndo(),
+          variant: 'ghost',
+          size: 'sm',
+          className: 'text-background hover:bg-background/15',
+          attributes: [
+            h.Id(undoButtonId),
+            h.Title('Undo (Ctrl+Z)'),
+            h.AriaKeyshortcuts('Control+Z Meta+Z'),
+          ],
+        },
+        'Undo',
+        h,
+      ),
     ],
   )

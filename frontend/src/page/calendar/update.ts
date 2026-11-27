@@ -6,13 +6,17 @@ import {
   type Clock,
   type GridView,
   type Occurrence,
+  type Scope,
   type TimeGrid,
   type WhenInput,
 } from '../../backend'
 import {
   AddType,
   CheckWindowFocus,
+  DeleteOnGrid,
   FocusDrawerControl,
+  FocusGridControl,
+  FocusGridFromUndo,
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
@@ -22,9 +26,12 @@ import {
   MeasureScreen,
   RecolorType,
   RenameType,
+  SaveCheckOff,
   SaveDrop,
   ScrollToMorning,
+  UndoDelete,
   WaitForNextMinute,
+  WaitForToastTimeout,
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
@@ -32,6 +39,7 @@ import {
   monthGridId,
   nameButtonId,
   newEventButtonId,
+  scopeChoiceId,
 } from './command'
 import * as Editor from './editor'
 import {
@@ -49,6 +57,7 @@ import {
 import { Message, OutMessage, type Press, type Shortcut } from './message'
 import {
   Adding,
+  CheckOff,
   ClockData,
   Drawer,
   DropNote,
@@ -64,9 +73,14 @@ import {
   Recoloring,
   RenameTrigger,
   Renaming,
+  ScopePrompt,
   Screen,
+  Toast,
   TypesData,
+  isCheckOffOf,
+  isShownCompleted,
 } from './model'
+import { type Deleted, isSameOccurrence, scopesOf } from './series'
 import {
   addDays,
   addMinutes,
@@ -81,6 +95,7 @@ import {
   shownMonth,
   today,
 } from './time'
+import { scopeButtonId } from './view/scopeChoice'
 
 export type UpdateReturn = Update.ReturnWithOutMessage<
   Model,
@@ -115,6 +130,12 @@ export const init = (
     drops: [],
     dropNote: DropNote.None(),
     lastDropRequest: 0,
+    scopePrompt: ScopePrompt.None(),
+    toast: Toast.None(),
+    maybeFailure: Option.none(),
+    lastToast: 0,
+    checkOffs: [],
+    lastCheckOffRequest: 0,
   }
   return Update.combine(model, [
     opened => ({
@@ -356,7 +377,12 @@ export const update = (model: Model, message: Message) =>
         onSuccess: grid =>
           Update.combine(
             modifyFields(settled, { cache: cache => remember(cache, grid) }),
-            [show, logTimingIfShown, settleDrop(place, generation)],
+            [
+              show,
+              logTimingIfShown,
+              settleDrop(place, generation),
+              settleCheckOffs(place, generation),
+            ],
           ),
       })
     },
@@ -458,15 +484,19 @@ export const update = (model: Model, message: Message) =>
                 : dropped,
             ),
             editor: editor =>
-              Option.match(maybeSaving, {
-                onNone: () => editor,
-                onSome: saving =>
-                  Editor.followDrop(
-                    editor,
-                    saving.occurrence.eventId,
-                    saving.when,
-                  ),
-              }),
+              Option.match(
+                Option.filter(maybeSaving, saving =>
+                  Option.match(saving.maybeScope, {
+                    onNone: () => true,
+                    onSome: scope => scope === 'this',
+                  }),
+                ),
+                {
+                  onNone: () => editor,
+                  onSome: saving =>
+                    Editor.followDrop(editor, saving.occurrence, saving.when),
+                },
+              ),
           }),
         }),
       ])
@@ -485,11 +515,8 @@ export const update = (model: Model, message: Message) =>
           dropNote: () => DropNote.Refused({ reason }),
           gesture: gesture =>
             Gesture.guards.Lifted(gesture) &&
-            Option.exists(
-              maybeSaving,
-              saving =>
-                saving.occurrence.eventId ===
-                gesture.grabbed.occurrence.eventId,
+            Option.exists(maybeSaving, saving =>
+              isSameOccurrence(saving.occurrence, gesture.grabbed.occurrence),
             )
               ? Gesture.Idle()
               : gesture,
@@ -515,9 +542,89 @@ export const update = (model: Model, message: Message) =>
     // NOTE: a lifted event is put down by a tap elsewhere; a click on it is the end of its long press.
     ClickedEvent: ({ occurrence, elementId }) =>
       Gesture.guards.Lifted(model.gesture) &&
-      model.gesture.grabbed.occurrence.eventId === occurrence.eventId
+      isSameOccurrence(model.gesture.grabbed.occurrence, occurrence)
         ? { model }
         : openEvent(model, occurrence, elementId),
+
+    ToggledCheckOff: ({ occurrence }) => toggleCheckOff(model, occurrence),
+
+    // NOTE: the check-off stays drawn until a grid read after the save shows it.
+    SucceededSaveCheckOff: ({ request }) =>
+      Update.combine(model, [
+        refetch,
+        stepModel => ({
+          model: modifyFields(stepModel, {
+            checkOffs: Array.map(checkOff =>
+              isCheckOffSaving(request)(checkOff)
+                ? CheckOff.Saved({
+                    generation: stepModel.generation,
+                    occurrence: checkOff.occurrence,
+                    completed: checkOff.completed,
+                  })
+                : checkOff,
+            ),
+          }),
+        }),
+      ]),
+
+    FailedSaveCheckOff: ({ request, reason }) =>
+      showFailure(
+        Option.match(
+          Array.findFirst(model.checkOffs, isCheckOffSaving(request)),
+          {
+            onNone: () => `Couldn't check it off: ${reason}`,
+            onSome: ({ occurrence, completed }) =>
+              `Couldn't ${completed ? 'check off' : 'uncheck'} ${occurrence.title}: ${reason}`,
+          },
+        ),
+      )(
+        modifyFields(model, {
+          checkOffs: Array.filter(
+            checkOff => !isCheckOffSaving(request)(checkOff),
+          ),
+        }),
+      ),
+
+    PressedEventDelete: ({ occurrence, elementId }) =>
+      deleteOnGrid(model, occurrence, elementId),
+
+    ChoseScope: ({ scope }) => chooseScope(model, scope),
+
+    ClickedCancelScope: () => cancelScope(model),
+
+    PressedScopeEscape: () => cancelScope(model),
+
+    SucceededDeleteOnGrid: ({ deleted }) => showDeleted(deleted)(model),
+
+    FailedDeleteOnGrid: ({ reason }) =>
+      Update.combine(model, [
+        showFailure(`Couldn't delete the event: ${reason}`),
+        stepModel => ({
+          model: stepModel,
+          commands: [FocusGridControl({ elementId: gridElementId(stepModel) })],
+        }),
+      ]),
+
+    CompletedWaitForToastTimeout: ({ toast }) =>
+      Toast.guards.Deleted(model.toast) && model.toast.id === toast
+        ? {
+            model: modifyFields(model, { toast: () => Toast.None() }),
+            commands: [FocusGridFromUndo({ elementId: gridElementId(model) })],
+          }
+        : { model },
+
+    ClickedUndo: () =>
+      undo(model, FocusGridControl({ elementId: gridElementId(model) })),
+
+    PressedUndoShortcut: () =>
+      undo(model, FocusGridFromUndo({ elementId: gridElementId(model) })),
+
+    SucceededUndoDelete: () => refetch(model),
+
+    FailedUndoDelete: ({ reason }) =>
+      showFailure(`Couldn't undo: ${reason}`)(model),
+
+    CompletedFocusGridControl: () => ({ model }),
 
     GotEditorMessage: ({ message }) => foldEditor(model, message),
   })
@@ -652,7 +759,9 @@ const show = (model: Model): Update.Return<Model, Message> =>
   )
 
 /** Shows `place`: from the cache at once when it was read before, else as soon as Rust answers. Its
- *  neighbours are asked for behind it. A gesture under way stops; a drop's refusal goes. */
+ *  neighbours are asked for behind it. A gesture under way stops, and so does a question about one;
+ *  a drop's refusal goes.
+ */
 const goTo = (model: Model, place: Place): Update.Return<Model, Message> =>
   Update.combine(
     modifyFields(model, {
@@ -661,6 +770,8 @@ const goTo = (model: Model, place: Place): Update.Return<Model, Message> =>
       maybeNavTiming: () => Option.none(),
       gesture: () => Gesture.Idle(),
       dropNote: dismissDropNote,
+      scopePrompt: () => ScopePrompt.None(),
+      maybeFailure: () => Option.none(),
     }),
     [show, fetch(around(place))],
   )
@@ -899,6 +1010,7 @@ const foldEditor = Update.foldChild({
   toParentMessage: message => Message.GotEditorMessage({ message }),
   foldOutMessage: Editor.OutMessage.match<Update.Step<Model, Message>>({
     SavedEvent: () => refetch,
+    DeletedEvent: ({ deleted }) => showDeleted(deleted),
   }),
 })
 
@@ -913,14 +1025,19 @@ const shownDays = (model: Model): number =>
 /** A drop's refusal, or the new time of one that landed, goes as the next thing is tried. */
 const dismissDropNote = (): DropNote => DropNote.None()
 
-/** A press on the grid. */
+/** A press on the grid. It puts away a "which occurrences?" question, so a move asking it goes
+ *  back. */
 const pressGrid = (
   model: Model,
   pressed: Press,
   target: PressTarget,
 ): UpdateReturn =>
   followGesture(
-    modifyFields(model, { dropNote: dismissDropNote }),
+    modifyFields(model, {
+      dropNote: dismissDropNote,
+      maybeFailure: () => Option.none(),
+      scopePrompt: () => ScopePrompt.None(),
+    }),
     press(model.gesture, pressed, target),
   )
 
@@ -975,7 +1092,7 @@ const followGesture = (
           openDraftAt(stepped, day, start, minutes),
         Swipe: ({ direction }) => step(stepped, direction),
         Drop: ({ grabbed, start, end }) =>
-          dropEvent(stepped, grabbed, start, end),
+          dropOrAsk(stepped, grabbed, start, end),
       }),
   })
   return Update.withOutMessage(
@@ -1034,14 +1151,16 @@ const movedWhen = (
   }
 }
 
-/** Saves an event dragged to `start`–`end` (minutes from the first shown day's midnight) and draws it
- *  there meanwhile, in place of an earlier drop of the same event. */
+/** Saves an occurrence dragged to `start`–`end` (minutes from the first shown day's midnight), for
+ *  the occurrences `maybeScope` names of a series, and draws it there meanwhile, in place of an
+ *  earlier drop of the same occurrence. */
 const dropEvent = (
   model: Model,
   grabbed: Grabbed,
   start: number,
   end: number,
-): UpdateReturn => {
+  maybeScope: Option.Option<Scope>,
+): Update.Return<Model, Message> => {
   const { occurrence } = grabbed
   const { when } = occurrence
   if (when.kind !== 'timed') {
@@ -1058,7 +1177,7 @@ const dropEvent = (
           drops: drops => [
             ...Array.filter(
               drops,
-              dropped => dropped.occurrence.eventId !== occurrence.eventId,
+              dropped => !isSameOccurrence(dropped.occurrence, occurrence),
             ),
             Dropped.Saving({
               request,
@@ -1066,12 +1185,15 @@ const dropEvent = (
               start: dateTimeAt(firstDay, start),
               end: dateTimeAt(firstDay, end),
               when: moved,
+              maybeScope,
             }),
           ],
         }),
         commands: [
           SaveDrop({
             id: occurrence.eventId,
+            key: occurrence.key,
+            maybeScope,
             patch: {
               typeId: null,
               title: null,
@@ -1086,6 +1208,201 @@ const dropEvent = (
     },
   })
 }
+
+/** A one-off is saved where it was dropped; an occurrence of a series waits there, asking which
+ *  occurrences the move is for. */
+const dropOrAsk = (
+  model: Model,
+  grabbed: Grabbed,
+  start: number,
+  end: number,
+): UpdateReturn =>
+  grabbed.occurrence.series
+    ? askScope(
+        modifyFields(model, { gesture: () => Gesture.Idle() }),
+        ScopePrompt.Moving({
+          grabbed,
+          start,
+          end,
+          scopes: scopesOf(grabbed.occurrence, Option.none()),
+        }),
+      )
+    : dropEvent(model, grabbed, start, end, Option.none())
+
+/** Asks `prompt`'s question, with focus on its first choice. */
+const askScope = (
+  model: Model,
+  prompt: typeof ScopePrompt.Moving.Type | typeof ScopePrompt.Deleting.Type,
+): UpdateReturn => ({
+  model: modifyFields(model, { scopePrompt: () => prompt }),
+  commands: Array.match(prompt.scopes, {
+    onEmpty: () => [],
+    onNonEmpty: ([first]) => [
+      FocusGridControl({ elementId: scopeButtonId(scopeChoiceId, first) }),
+    ],
+  }),
+})
+
+/** The grid on screen, where focus goes once the event it was on is gone. */
+const gridElementId = (model: Model): string =>
+  Option.exists(AsyncData.getData(model.grid), grid => grid.view === 'month')
+    ? monthGridId
+    : gridScrollerId
+
+/** The "which occurrences?" question is put away unanswered: a move goes back, and focus returns to
+ *  the event a delete asked about. */
+const cancelScope = (model: Model): UpdateReturn =>
+  ScopePrompt.match(model.scopePrompt, {
+    None: () => ({ model }),
+    Moving: () => ({
+      model: modifyFields(model, { scopePrompt: () => ScopePrompt.None() }),
+      commands: [FocusGridControl({ elementId: gridElementId(model) })],
+    }),
+    Deleting: ({ elementId }) => ({
+      model: modifyFields(model, { scopePrompt: () => ScopePrompt.None() }),
+      commands: [FocusGridControl({ elementId })],
+    }),
+  })
+
+const chooseScope = (model: Model, scope: Scope): UpdateReturn => {
+  const answered: Model = modifyFields(model, {
+    scopePrompt: () => ScopePrompt.None(),
+  })
+  return ScopePrompt.match(model.scopePrompt, {
+    None: () => ({ model }),
+    Moving: ({ grabbed, start, end }) =>
+      Update.combine(answered, [
+        stepModel =>
+          dropEvent(stepModel, grabbed, start, end, Option.some(scope)),
+        stepModel => ({
+          model: stepModel,
+          commands: [FocusGridControl({ elementId: gridElementId(stepModel) })],
+        }),
+      ]),
+    Deleting: ({ occurrence }) => ({
+      model: answered,
+      commands: [DeleteOnGrid({ occurrence, maybeScope: Option.some(scope) })],
+    }),
+  })
+}
+
+/** Backspace or Delete on an event: a one-off goes at once; an occurrence of a series first asks
+ *  which occurrences. */
+const deleteOnGrid = (
+  model: Model,
+  occurrence: Occurrence,
+  elementId: string,
+): UpdateReturn =>
+  occurrence.series
+    ? askScope(
+        model,
+        ScopePrompt.Deleting({
+          occurrence,
+          elementId,
+          scopes: scopesOf(occurrence, Option.none()),
+        }),
+      )
+    : {
+        model,
+        commands: [DeleteOnGrid({ occurrence, maybeScope: Option.none() })],
+      }
+
+/** A delete went through, from the grid or the panel: the grids are read again, focus goes to the
+ *  grid, and a toast offers to undo it for a while. */
+const showDeleted =
+  (deleted: Deleted): Update.Step<Model, Message> =>
+  model => {
+    const toast = model.lastToast + 1
+    return Update.combine(
+      modifyFields(model, {
+        lastToast: () => toast,
+        toast: () => Toast.Deleted({ id: toast, deleted }),
+        maybeFailure: () => Option.none(),
+        editor: editor => Editor.closeDeleted(editor, deleted.undo),
+      }),
+      [
+        refetch,
+        stepModel => ({
+          model: stepModel,
+          commands: [
+            WaitForToastTimeout({ toast }),
+            FocusGridControl({ elementId: gridElementId(stepModel) }),
+          ],
+        }),
+      ],
+    )
+  }
+
+/** Says why something failed, until the next press; a delete's Undo beside it stays its time. */
+const showFailure =
+  (text: string): Update.Step<Model, Message> =>
+  model => ({
+    model: modifyFields(model, { maybeFailure: () => Option.some(text) }),
+  })
+
+/** Takes back the delete the toast offers to undo; `focus` moves focus off the Undo going away. */
+const undo = (
+  model: Model,
+  focus: NonNullable<UpdateReturn['commands']>[number],
+): UpdateReturn =>
+  Toast.guards.Deleted(model.toast)
+    ? {
+        model: modifyFields(model, {
+          toast: () => Toast.None(),
+          maybeFailure: () => Option.none(),
+        }),
+        commands: [UndoDelete({ undo: model.toast.deleted.undo }), focus],
+      }
+    : { model }
+
+/** Checks the occurrence off, or unchecks it, drawn so at once. */
+const toggleCheckOff = (model: Model, occurrence: Occurrence): UpdateReturn => {
+  const request = model.lastCheckOffRequest + 1
+  const completed = !isShownCompleted(model.checkOffs, occurrence)
+  return {
+    model: modifyFields(model, {
+      lastCheckOffRequest: () => request,
+      checkOffs: checkOffs => [
+        ...Array.filter(
+          checkOffs,
+          checkOff => !isCheckOffOf(occurrence)(checkOff),
+        ),
+        CheckOff.Saving({ request, occurrence, completed }),
+      ],
+    }),
+    commands: [
+      SaveCheckOff({
+        id: occurrence.eventId,
+        key: occurrence.key,
+        completed,
+        request,
+      }),
+    ],
+  }
+}
+
+const isCheckOffSaving =
+  (request: number) =>
+  (checkOff: CheckOff): checkOff is typeof CheckOff.Saving.Type =>
+    CheckOff.guards.Saving(checkOff) && checkOff.request === request
+
+/** Check-offs saved are drawn from the grid again once a grid read after their save is on screen. */
+const settleCheckOffs =
+  (place: Place, generation: number): Update.Step<Model, Message> =>
+  model =>
+    Option.exists(model.maybePlace, current => isSamePlace(current, place))
+      ? {
+          model: modifyFields(model, {
+            checkOffs: Array.filter(
+              checkOff =>
+                !(
+                  CheckOff.guards.Saved(checkOff) &&
+                  checkOff.generation <= generation
+                ),
+            ),
+          }),
+        }
+      : { model }
 
 /** The drop whose save is numbered `request`, while it is on its way. */
 const savingOf = (
