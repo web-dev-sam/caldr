@@ -133,6 +133,12 @@ nav-timing data="" rounds="15":
 startup-time runs="5":
     scripts/startup-time "{{ runs }}"
 
+# On the Mac (`just check` cannot cover macOS from Linux): the release app bundle, then launch it.
+mac-check:
+    {{ web }} install --frozen-lockfile
+    cargo tauri build --bundles app
+    open target/release/bundle/macos/caldr.app
+
 # An unattended orchestrator on one task file, following .omp/orchestrator.md; extra arguments go to omp.
 overnight task *omp_args:
     scripts/overnight "{{ task }}" {{ omp_args }}
