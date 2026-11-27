@@ -8,6 +8,7 @@ use crate::rrule::parse_rrule;
 use crate::value::{parse_date, parse_date_time, parse_duration, unescape, utc_timestamp};
 use crate::{
     Calendar, End, Event, Related, SkipReason, Skipped, Status, TimeValue, TimeZone, Trigger,
+    XProperty,
 };
 
 /// Reads one `VCALENDAR` from UTF-8 text, with or without a byte-order mark. Fails only when the
@@ -207,6 +208,10 @@ fn event(component: &Component<'_>) -> Event {
             }),
             "LAST-MODIFIED" => notes.once(&mut ev.last_modified, prop, || utc(prop).map(Some)),
             "DTSTAMP" => notes.once(&mut ev.dtstamp, prop, || utc(prop).map(Some)),
+            name if name.starts_with("X-CALDR-") => ev.caldr.push(XProperty {
+                name: prop.name.clone(),
+                value: unescape(prop.value),
+            }),
             _ => notes.note(prop, SkipReason::NotUsed),
         }
     }

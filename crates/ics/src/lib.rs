@@ -1,12 +1,16 @@
 //! iCalendar (RFC 5545) text and Google Calendar export zips, read into plain structures and
-//! written back.
+//! written back, and those structures mapped to caldr's events and back.
 //!
-//! Syntax only: what a calendar means for caldr (types, repeats, reminders) is decided by the caller.
-//! Reading never drops anything silently: whatever is not kept is listed as [`Skipped`] next to
-//! where it was found, so an import can report it.
+//! The syntax layer ([`parse`], [`write`], [`read_zip`]) decides nothing about caldr. Reading never
+//! drops anything silently: whatever is not kept is listed as [`Skipped`] next to where it was
+//! found. The mapping ([`import_calendar`], [`export_events`]) turns those notes, and whatever
+//! caldr cannot represent, into an import report.
 
 mod archive;
+mod caldr;
 mod error;
+mod export;
+mod import;
 mod lines;
 mod parse;
 mod rrule;
@@ -18,6 +22,8 @@ use jiff::{SpanFieldwise, Timestamp};
 
 pub use archive::{MemberError, ZipError, ZipMember, read_zip};
 pub use error::{ParseError, Problem};
+pub use export::{ExportEvent, caldr_event_id, caldr_uid, export_events};
+pub use import::{CalendarImport, ImportedEvent, ReportLine, import_calendar};
 pub use parse::{parse, parse_bytes};
 pub use write::write;
 
@@ -85,8 +91,19 @@ pub struct Event {
     pub last_modified: Option<Timestamp>,
     /// `DTSTAMP`. RFC 5545 requires it in every event; an export should set it.
     pub dtstamp: Option<Timestamp>,
+    /// caldr's own `X-CALDR-*` properties, in file order: how caldr-only repeats survive an export
+    /// and a re-import. Every other `X-` property is skipped.
+    pub caldr: Vec<XProperty>,
     /// Properties and components of this event that are not kept.
     pub skipped: Vec<Skipped>,
+}
+
+/// An `X-` property kept as TEXT.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct XProperty {
+    /// Upper case, `X-` included.
+    pub name: String,
+    pub value: String,
 }
 
 /// A `DATE` or `DATE-TIME` value, with the zone it is written in.

@@ -332,6 +332,20 @@ impl Schedule {
             .map(OccurrenceKey::new)
     }
 
+    /// The one pending occurrence of a series repeating after completion; `None` for any other
+    /// repeat, or past the calendar's last date.
+    #[must_use]
+    pub fn pending_occurrence(
+        &self,
+        zones: &(impl Zones + ?Sized),
+        home: &TimeZone,
+    ) -> Option<OccurrenceKey> {
+        match self.repeat {
+            Repeat::AfterCompleted { days } => self.pending(days, zones, home),
+            _ => None,
+        }
+    }
+
     /// The occurrence at `key` if it shows in `window`, moved by its override.
     fn slot(
         &self,

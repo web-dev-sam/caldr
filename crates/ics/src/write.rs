@@ -113,6 +113,9 @@ impl Out {
         if let Some(modified) = event.last_modified {
             self.line(&format!("LAST-MODIFIED:{}", format_utc(modified)));
         }
+        for property in &event.caldr {
+            self.text(&property.name, Some(&property.value));
+        }
         if let Some(trigger) = event.reminder {
             self.alarm(trigger);
         }
