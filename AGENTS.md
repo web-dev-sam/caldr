@@ -20,10 +20,13 @@ network, with no server.
 - `just check` is the gate. Run it once, after the last edit. Narrower: `just test`, `just web-test`,
   `just android-check`.
 - `just bindings` after changing any Rust type that crosses IPC (`bindings-check` in the gate catches it).
-- `just dev`, `just android-dev`, `just apk`, `just logcat`; `just screenshot <png>` shows the real app on a
-  virtual display; `just reminder-check` proves a reminder fires on Linux with the window closed (stand-in
-  tray and notification server, about two minutes); `just startup-time` prints the release APK's cold
-  start on the connected phone or emulator.
+- `just dev`, `just android-dev`, `just apk`, `just logcat`; `just reminder-check` proves a reminder fires on
+  Linux with the window closed (stand-in tray and notification server, about two minutes); `just
+  startup-time` prints the release APK's cold start on the connected phone or emulator.
+- The real app in any state, on a 1200x800 virtual display: `just shot [--dark] <png> [scenario | data
+  folder] [route] [steps]` (seeded data, start route, `scripts/drive` input steps; no rebuild when nothing
+  changed); `just seed <scenario> <folder>` writes a scenario alone (`empty`, `week`, `series`, `busy`,
+  `import`, `reminder`). How to reach each state: `.omp/slice-brief.md`, *Looking at the real app*.
 - `just overnight <task file>` starts an unattended orchestrator (`.omp/orchestrator.md`).
 - Once per clone and after a Foldkit upgrade: `just foldkit-source` (Foldkit's source and skills, pinned).
 - A feature crossing Rust and the frontend: read the `ipc-command` skill (`.omp/skills/ipc-command`) first.

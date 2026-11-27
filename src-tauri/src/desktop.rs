@@ -31,6 +31,33 @@ pub fn setup(app: &App, close_to_tray: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Dev builds: `CALDR_DEV_ROUTE=/week/2026-11-23` (or `/month/2026-11`, `/import`, `/settings`) opens
+/// the window at that address instead of `/`, so `just shot` shows any page without clicking its way
+/// there. The app's asset protocol answers every address with `index.html`.
+#[cfg(debug_assertions)]
+pub fn open_route_from_env(app: &App) {
+    let Ok(route) = std::env::var("CALDR_DEV_ROUTE") else {
+        return;
+    };
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let opened = window.url().and_then(|base| {
+        let url = base.join(&route).map_err(tauri::Error::InvalidUrl)?;
+        // `tauri://` is not a special scheme, so `Url::origin` never compares equal: compare the parts.
+        if (url.scheme(), url.host_str(), url.port())
+            != (base.scheme(), base.host_str(), base.port())
+        {
+            eprintln!("caldr: {route} is not an address in the app");
+            return Ok(());
+        }
+        window.navigate(url)
+    });
+    if let Err(error) = opened {
+        eprintln!("caldr: couldn't open {route}: {error}");
+    }
+}
+
 /// Closing the window hides it to the tray while there is one and that setting is on; otherwise the
 /// window closes and caldr quits. A calendar file dropped on it goes to the import page.
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {

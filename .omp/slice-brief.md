@@ -39,9 +39,40 @@ during a run, so never call `ask`: decide with `docs/product.md` and `AGENTS.md`
 
 ## Looking at the real app
 
-<!-- The screenshot tooling slice fills this section: seeding, starting at a route, driving input. -->
-`just screenshot <png> [data folder]` runs the debug app on a virtual display. Look at every PNG you
-take, and fix what looks wrong.
+One command per picture, seconds each when nothing changed (it rebuilds the debug app only when a source
+changed). Never write your own seeder or input script; extend `just seed` or `scripts/drive` instead.
+
+    just shot [--dark] <png> [scenario | data folder] [route] [steps | steps file]
+
+- Scenario, seeded into a fresh folder (default `empty`; `just seed <scenario> <folder>` alone writes one):
+  - `empty`: nothing, the first start.
+  - `week`: this week (Mon to Sun): overlaps, all-day and multi-day, a timed event across midnight,
+    places, descriptions with links, a weekday Standup series. Same layout any day.
+  - `series`: the four M2 repeats (every 5 days, Mon + Thu until March, `YYN` cycle, 3 days after
+    watering), checked off in the past, some missed.
+  - `busy`: 50 events over this week and the next (`just nav-timing` uses it).
+  - `import`: the synthetic Google export imported.
+  - `reminder`: one event a few minutes ahead with a reminder (`just reminder-check`).
+  An existing folder is used as is; the app saves into it, so a second shot continues where one ended.
+- Route: `/week/2026-11-23`, `/day/…`, `/month/2026-11`, `/import`, `/settings` (default `/`, today's
+  week). Debug builds only read it (`CALDR_DEV_ROUTE`).
+- Steps (`scripts/drive`, XTEST on the 1200x800 screen), inline with `;` or a file, one per line: `key
+  <keysym>` (`n`, `Delete`, `Escape`, `ctrl+z`), `type <text>`, `click <x> <y>`, `move <x> <y>`, `drag <x1>
+  <y1> <x2> <y2>`, `wait <ms>`, `shot <png>` (an extra picture on the way). The first step waits until the
+  window has painted; every `shot` waits until the screen is still.
+- `--dark` for the dark theme; light otherwise (the desktop's own GTK settings never leak in).
+
+Find coordinates by taking a plain shot first and reading them off the PNG. Prefer the keyboard where
+there is a path (N new event, M/W/D views, arrows, Delete on a focused event, Escape). In the `week`
+scenario at `/` (stable any day):
+
+- panel on an event: `just shot /tmp/x.png week / 'click 360 520'` (Design review, Mon 14:00);
+- panel with a draft: `just shot /tmp/x.png week / 'key n; type Haircut'`;
+- series prompt: `just shot /tmp/x.png week / 'click 360 252; key Escape; key Delete'` (Standup, Mon);
+- undo toast: `just shot /tmp/x.png week / 'click 360 520; click 1147 697'` (the panel's Delete);
+- month, dark: `just shot --dark /tmp/x.png series / 'key m'`.
+
+Look at every PNG you take, and fix what looks wrong.
 
 Frontend pages: run the `audit-program` skill on the page folder; fix every BLOCKER, list the rest.
 

@@ -131,7 +131,10 @@ pub fn run() {
             reminders::start(app.handle(), shared, device);
             app.manage(places::Photon::new()?);
             #[cfg(all(desktop, debug_assertions))]
-            transfer::drop_from_env(app.handle());
+            {
+                transfer::drop_from_env(app.handle());
+                desktop::open_route_from_env(app);
+            }
             // Dev builds print the frontend's navigation timings (`nav-timing …`) to the terminal.
             #[cfg(debug_assertions)]
             tauri::Listener::listen_any(app, "nav-timing", |event| {

@@ -1,75 +1,53 @@
 #!/usr/bin/env bash
 # Dev only: how long a key press takes to paint the next week, month or day in the debug app built with a
-# dev frontend, on a virtual display: `scripts/nav-timing [data folder] [rounds]`. The app logs a
-# `nav-timing <ms> <view> <date> cache hit|miss` line per press (dev builds only); this presses the keys
-# through XTEST, prints those lines and a summary per view and cache outcome. Software rendering on a
-# virtual display: the figures are a proxy for the desktop, not the desktop.
+# dev frontend, on a virtual display: `scripts/nav-timing [data folder] [rounds]`, from the `busy` seed
+# (`just seed`) unless a data folder is given. The app logs a `nav-timing <ms> <view> <date> cache
+# hit|miss` line per press (dev builds only); this presses the keys through XTEST (`scripts/drive`),
+# prints those lines and a summary per view and cache outcome. Software rendering on a virtual display:
+# the figures are a proxy for the desktop, not the desktop.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-data=$(realpath -m "${1:-$(mktemp -d)}")
 rounds=${2:-15}
-mkdir -p "$data"
+if [[ -n ${1:-} ]]; then
+    data=$(realpath -m "$1")
+    mkdir -p "$data"
+else
+    data=$(mktemp -d)
+    cargo run --quiet -p caldr-store --example seed -- busy "$data"
+fi
 
-log=$(mktemp)
 # A development build (`NODE_ENV=development`) makes `import.meta.env.DEV` true, which turns the log on.
-cargo tauri build --debug --no-bundle \
-    --config '{"build":{"beforeBuildCommand":{"script":"NODE_ENV=development pnpm build --mode development","cwd":"../frontend"}}}' \
-    >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+scripts/app-build dev
 
 # Each key, then a pause long enough for the neighbour behind it to arrive. First → and ← between this week
 # and the next (where a seeded folder has its events), then a walk on and back through the weeks, the
 # months (M) and the days (D), and W back to the week. All but the view switches find their place cached.
-keys=()
-for _ in $(seq "$rounds"); do keys+=(Right Left); done
-for _ in $(seq "$rounds"); do keys+=(Right); done
-for _ in $(seq "$rounds"); do keys+=(Left); done
-keys+=(m)
-for _ in $(seq 5); do keys+=(Right); done
-for _ in $(seq 5); do keys+=(Left); done
-keys+=(d)
-for _ in $(seq 5); do keys+=(Right); done
-keys+=(w)
+# First a click on the top bar title (nothing to press there) gives the page focus.
+steps=$(mktemp)
+keys() { for _ in $(seq "$1"); do printf 'key %s\nwait 400\n' "${@:2}"; done; }
+{
+    printf 'click 420 24\nwait 500\n'
+    keys "$rounds" Right Left
+    keys "$rounds" Right
+    keys "$rounds" Left
+    keys 1 m
+    keys 5 Right
+    keys 5 Left
+    keys 1 d
+    keys 5 Right
+    keys 1 w
+    printf 'wait 1000\n'
+} >"$steps"
 
+# A private session bus (scripts/session-bus.conf): a caldr running on the desktop would take the start.
 out=$(mktemp)
-env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$data" \
-    xvfb-run -a -s "-screen 0 1200x800x24" bash -c '
-        out=$1; shift
-        target/debug/caldr >"$out" 2>&1 & app=$!
-        sleep "${CALDR_NAV_WAIT:-8}"
-        python3 - "$@" <<"PY"
-import ctypes, sys, time
-
-x11 = ctypes.CDLL("libX11.so.6")
-xtst = ctypes.CDLL("libXtst.so.6")
-x11.XOpenDisplay.restype = ctypes.c_void_p
-x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-x11.XStringToKeysym.restype = ctypes.c_ulong
-x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
-x11.XKeysymToKeycode.restype = ctypes.c_ubyte
-x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-x11.XFlush.argtypes = [ctypes.c_void_p]
-xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
-xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
-xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
-
-display = x11.XOpenDisplay(None)
-# The pointer over the top bar title (nothing to press there), and a click to give the page focus.
-xtst.XTestFakeMotionEvent(display, -1, 420, 24, 0)
-xtst.XTestFakeButtonEvent(display, 1, 1, 0)
-xtst.XTestFakeButtonEvent(display, 1, 0, 0)
-x11.XFlush(display)
-time.sleep(0.5)
-for name in sys.argv[1:]:
-    code = x11.XKeysymToKeycode(display, x11.XStringToKeysym(name.encode()))
-    xtst.XTestFakeKeyEvent(display, code, 1, 0)
-    xtst.XTestFakeKeyEvent(display, code, 0, 0)
-    x11.XFlush(display)
-    time.sleep(0.4)
-PY
-        sleep 1
+env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$data" \
+    xvfb-run -a -s "-screen 0 1200x800x24" dbus-run-session --config-file=scripts/session-bus.conf -- bash -c '
+        target/debug/caldr >"$1" 2>&1 & app=$!
+        python3 scripts/drive "$2"
         kill "$app"
-    ' _ "$out" "${keys[@]}"
+    ' _ "$out" "$steps"
 
 if ! grep '^nav-timing' "$out"; then
     echo "nav-timing: the app logged no timings; its output:" >&2

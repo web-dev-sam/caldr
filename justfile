@@ -117,9 +117,17 @@ why target="":
 decision +title:
     scripts/decisions new {{ title }}
 
-# The debug app on a virtual display, from an empty data folder or the one given.
-screenshot out data="":
-    scripts/screenshot "{{ out }}" {{ data }}
+# A screenshot of the real app (debug build, 1200x800 virtual display) in any state: `just shot [--dark] <png>
+# [scenario or data folder] [route] [steps or steps file]`, e.g. `just shot /tmp/a.png week /week/2026-11-23
+# 'click 640 300; wait 300'`. Rebuilds only when a source changed. See scripts/shot and scripts/drive.
+[positional-arguments]
+shot *args:
+    scripts/shot "$@"
+
+# A calendar to look at in a data folder: empty, week, series, busy, import, reminder (see
+# crates/store/examples/seed/main.rs). The folder must hold no calendar yet.
+seed scenario data:
+    cargo run --quiet -p caldr-store --example seed -- "{{ scenario }}" "{{ data }}"
 
 # A reminder fires with the window closed: the debug app hidden in a stand-in tray on a virtual display,
 # a stand-in notification server logging what it receives; seeds an event, waits up to four minutes.
@@ -128,12 +136,12 @@ reminder-check:
 
 # Google export (or any .ics) into a scratch data folder, as the app imports it, without the app: prints what
 # came in, what was not kept, and this week's occurrences to compare with Google. A data folder given is kept,
-# so a second run shows a re-import adds nothing, and `just screenshot <png> <data folder>` shows it.
+# so a second run shows a re-import adds nothing, and `just shot <png> <data folder>` shows it.
 import-check file data="":
     cargo run --quiet -p caldr-store --example import_check -- "{{ file }}" "{{ data }}"
 
-# Dev only: key press to painted grid in the debug app (dev frontend) on a virtual display, from an empty data
-# folder or the one given; prints the app's `nav-timing` lines and a summary. A proxy: software rendering.
+# Dev only: key press to painted grid in the debug app (dev frontend) on a virtual display, from the `busy` seed
+# (or the data folder given); prints the app's `nav-timing` lines and a summary. A proxy: software rendering.
 nav-timing data="" rounds="15":
     scripts/nav-timing "{{ data }}" "{{ rounds }}"
 

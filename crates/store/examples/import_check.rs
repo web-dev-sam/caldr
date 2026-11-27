@@ -1,7 +1,7 @@
 //! `just import-check <file> [data folder]`: imports a Google Calendar export (or any `.ics`) into a
 //! scratch data folder, as the app's import does, and prints what it did and this week's
 //! occurrences, to compare with Google. The folder is laid out like the app's own data folder, so
-//! `just screenshot <png> <data folder>` shows the result; importing again into the same folder
+//! `just shot <png> <data folder>` shows the result; importing again into the same folder
 //! shows that nothing is added twice.
 
 use std::path::PathBuf;
@@ -118,7 +118,7 @@ fn run(file: &std::path::Path, data: &std::path::Path) -> Result<(), Box<dyn std
         println!("  nothing");
     }
     println!(
-        "\nSee it in the app: just screenshot /tmp/import-check.png {}",
+        "\nSee it in the app: just shot /tmp/import-check.png {}",
         data.display()
     );
     Ok(())

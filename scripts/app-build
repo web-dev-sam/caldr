@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# The debug app with its frontend built in, `target/debug/caldr`, built only when it is out of date:
+# `scripts/app-build [dev]`. `dev` builds the frontend in development mode (`import.meta.env.DEV`, which
+# turns on the `nav-timing` log). A stamp beside the binary records the variant, a hash of every source
+# file git sees (tracked or untracked, not ignored) and the binary's own time and size, so a second call
+# with nothing changed returns at once, and a binary another command rebuilt (`cargo build`, which points
+# at the dev server instead) is rebuilt. The build's output goes to the file in `$APP_BUILD_LOG` if set.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+variant=${1:-release-frontend}
+binary=target/debug/caldr
+stamp=target/debug/.caldr-app-build
+
+# Examples (`just seed`) are no part of the app. A tracked file deleted in the work tree is left out
+# (sha256sum complains, xargs exits 123).
+sources() {
+    git ls-files -z --cached --others --exclude-standard -- \
+        Cargo.toml Cargo.lock rust-toolchain.toml crates src-tauri frontend ':!frontend/repos' ':!crates/*/examples/**' |
+        { xargs -0 sha256sum 2>/dev/null || true; } | sha256sum | cut -d' ' -f1
+}
+binary_id() { stat -c '%Y %s' "$binary" 2>/dev/null || echo none; }
+
+wanted="$variant $(sources)"
+if [[ -f $stamp && -x $binary && $(<"$stamp") == "$wanted $(binary_id)" ]]; then
+    exit 0
+fi
+
+config=()
+if [[ $variant == dev ]]; then
+    config=(--config '{"build":{"beforeBuildCommand":{"script":"NODE_ENV=development pnpm build --mode development","cwd":"../frontend"}}}')
+fi
+log=${APP_BUILD_LOG:-$(mktemp)}
+echo "app-build: building the debug app ($variant)" >&2
+cargo tauri build --debug --no-bundle "${config[@]}" >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+echo "$wanted $(binary_id)" >"$stamp"

@@ -9,14 +9,14 @@ cd "$(git rev-parse --show-toplevel)"
 work=$(mktemp -d)
 data="$work/data"
 calls="$work/notify.jsonl"
-mkdir -p "$data/com.webry.caldr"
+mkdir -p "$data"
 : >"$calls"
 
 build_log="$work/build.log"
 # The Rust binary alone: reminders need no frontend, and its window stays hidden (it points at the dev
 # server, which is not running).
 cargo build -p caldr-app --bin caldr >"$build_log" 2>&1 || { tail -30 "$build_log" >&2; exit 1; }
-cargo run --quiet -p caldr-store --example seed-reminder -- "$data/com.webry.caldr/caldr.automerge"
+cargo run --quiet -p caldr-store --example seed -- reminder "$data"
 
 # X11 with software rendering: the virtual display has no GPU and no Wayland.
 env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \

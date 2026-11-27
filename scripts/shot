@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# A screenshot of the real app in any state: `scripts/shot [--dark] <out.png> [scenario | data folder]
+# [route] [steps | steps file]`.
+#
+# - scenario: one of `just seed`'s, seeded into a fresh data folder (default `empty`); a
+#   folder that exists is used as it is, and keeps what the app saves there.
+# - route: the address the app opens at (`/week/2026-11-23`, `/month/2026-11`, `/import`, `/settings`;
+#   default `/`), through `CALDR_DEV_ROUTE`, which only debug builds read.
+# - steps: `scripts/drive` steps, inline and separated by `;` (`click 600 300; key Delete`), or a file of
+#   them, one per line; a `shot <png>` among them saves an extra picture on the way.
+# - `--dark`: the dark theme; light otherwise. The app gets a config folder of its own, so the desktop's
+#   GTK settings (theme, font scale) never reach the picture; `--dark` sets GTK's prefer-dark there, which
+#   the page's `prefers-color-scheme` follows.
+#
+# Builds the debug app only when a source changed (`scripts/app-build`), starts it on a 1200x800 virtual
+# display (X11, software rendering) and a private session bus that starts no services: a caldr already
+# running elsewhere is left alone, and no settings portal answers the window's theme question with the
+# desktop's. Waits for the window to settle, runs the steps and saves the screen to <out.png>.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+dark=false
+if [[ ${1:-} == --dark ]]; then
+    dark=true
+    shift
+fi
+usage="usage: shot [--dark] <out.png> [scenario | data folder] [route] [steps | steps file]"
+out=$(realpath -m "${1:?$usage}")
+source=${2:-empty}
+route=${3:-}
+steps=${4:-}
+mkdir -p "$(dirname "$out")"
+
+work=$(mktemp -d /tmp/caldr-shot.XXXXXX)
+mkdir -p "$work/config/gtk-3.0"
+printf '[Settings]\ngtk-application-prefer-dark-theme=%s\n' "$dark" >"$work/config/gtk-3.0/settings.ini"
+if [[ -d $source ]]; then
+    data=$(realpath "$source")
+else
+    data="$work/data"
+    cargo run --quiet -p caldr-store --example seed -- "$source" "$data"
+fi
+
+: >"$work/steps"
+if [[ -n $steps && -f $steps ]]; then
+    cat "$steps" >>"$work/steps"
+elif [[ -n $steps ]]; then
+    tr ';' '\n' <<<"$steps" >>"$work/steps"
+fi
+echo "shot $out" >>"$work/steps"
+
+APP_BUILD_LOG="$work/build.log" scripts/app-build
+
+# Warnings of the display and the bus go to display.log; the steps' own complaints to messages.
+status=0
+env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GTK_THEME GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \
+    XDG_DATA_HOME="$data" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" \
+    CALDR_DEV_ROUTE="$route" WORK="$work" \
+    xvfb-run -a -s "-screen 0 1200x800x24" dbus-run-session --config-file=scripts/session-bus.conf -- bash -c '
+        [[ -n $CALDR_DEV_ROUTE ]] || unset CALDR_DEV_ROUTE
+        target/debug/caldr >"$WORK/app.log" 2>&1 & app=$!
+        status=0
+        python3 scripts/drive "$WORK/steps" >/dev/null 2>"$WORK/messages" || status=$?
+        if ! kill "$app" 2>/dev/null; then
+            echo "shot: caldr stopped early; its output is in $WORK/app.log" >>"$WORK/messages"
+            exit 1
+        fi
+        exit "$status"
+    ' 2>"$work/display.log" || status=$?
+cat "$work/messages" >&2 2>/dev/null || true
+if ((status)); then
+    echo "shot: failed ($work)" >&2
+    exit "$status"
+fi
+echo "$out (data: $data, app log: $work/app.log)"
