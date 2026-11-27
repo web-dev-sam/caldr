@@ -1,5 +1,6 @@
 //! This device's own state, never synced: `device.json` beside the document. It holds settings that
-//! only make sense on one device (the tray, starting at login) and when reminders were shown up to.
+//! only make sense on one device (the tray, starting at login, the maps it opens places in) and when
+//! reminders were shown up to.
 //!
 //! Fields this build does not know are kept when it rewrites the file, so a newer build's state
 //! survives an older one. A file that does not read whole is refused and left as it is: caldr then runs
@@ -9,6 +10,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use caldr_core::MapsChoice;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -41,6 +43,8 @@ pub struct DeviceSettings {
     pub close_to_tray: bool,
     /// caldr starts, in the tray, when the person logs in (desktop).
     pub start_at_login: bool,
+    /// Where "Open in maps" shows a place.
+    pub maps: MapsChoice,
 }
 
 impl Default for DeviceSettings {
@@ -56,6 +60,10 @@ struct DeviceFile {
     close_to_tray: bool,
     #[serde(default)]
     start_at_login: bool,
+    /// A [`MapsChoice`] as written; a value this build does not know reads as the default and stays in
+    /// the file until this setting is changed here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maps: Option<Value>,
     /// Reminders firing before this instant were shown or skipped (desktop's reminder timer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shown_up_to: Option<Timestamp>,
@@ -74,6 +82,7 @@ impl Default for DeviceFile {
             version: VERSION,
             close_to_tray: true,
             start_at_login: false,
+            maps: None,
             shown_up_to: None,
             rest: Map::new(),
         }
@@ -85,6 +94,11 @@ impl DeviceFile {
         DeviceSettings {
             close_to_tray: self.close_to_tray,
             start_at_login: self.start_at_login,
+            maps: self
+                .maps
+                .as_ref()
+                .and_then(|maps| MapsChoice::deserialize(maps).ok())
+                .unwrap_or_default(),
         }
     }
 }
@@ -135,6 +149,11 @@ impl Device {
 
     pub fn set_start_at_login(&mut self, on: bool) -> Result<(), DeviceError> {
         self.change(|file| file.start_at_login = on)
+    }
+
+    pub fn set_maps(&mut self, maps: MapsChoice) -> Result<(), DeviceError> {
+        let maps = serde_json::to_value(maps).ok();
+        self.change(|file| file.maps = maps)
     }
 
     /// Reminders firing before this instant were already shown or skipped; `None` before the first.

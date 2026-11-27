@@ -16,6 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::Shared;
 use crate::error::AppError;
 use crate::places::{self, Maps, Photon, PlaceSuggestions};
+use crate::settings::DeviceState;
 use crate::zones::{self, SystemZones};
 
 /// The first day of the week; a setting later.
@@ -44,6 +45,7 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::settings::settings,
         crate::settings::set_close_to_tray,
         crate::settings::set_start_at_login,
+        crate::settings::set_maps,
         crate::reminders::ensure_notification_permission,
         crate::transfer::choose_import_file,
         crate::transfer::import_file,
@@ -289,13 +291,18 @@ async fn search_places(
     Ok(places::suggest(photon.inner(), &query, lang, &past).await)
 }
 
-/// Shows `place` in the system's maps: the maps app on Android and macOS, OpenStreetMap in the browser
-/// elsewhere.
+/// Shows `place` in the maps this device's settings choose: the system's (the maps app on Android and
+/// macOS, OpenStreetMap in the browser elsewhere) or Google Maps.
 #[tauri::command]
 #[specta::specta]
-async fn open_place(app: AppHandle, place: Place) -> Result<(), AppError> {
-    let url = Maps::SYSTEM.url(&place);
+async fn open_place(
+    app: AppHandle,
+    device: State<'_, DeviceState>,
+    place: Place,
+) -> Result<(), AppError> {
+    let device = device.inner().clone();
     on_worker(move || {
+        let url = Maps::chosen(device.lock().settings().maps).url(&place);
         app.opener().open_url(url, None::<&str>).map_err(|error| {
             eprintln!("caldr maps: {error}");
             AppError::CouldNotOpenMaps

@@ -31,7 +31,8 @@ src/
   backend.ts (+ backend.test.ts)     the only module that talks to Rust
   domain/                            frontend-only concepts shared by pages, one module each
   page/index.ts                      export * as <Page> from './<page>'
-  components/ui/  lib/               foldcn registry items (`@/` = `src/`), the only shared view code
+  components/ui/  lib/               foldcn registry items (`@/` = `src/`); with components/ (our own
+                                     widgets two pages share, `segmented`) the only shared view code
   page/<page>/                       index.ts barrel, model, message, command, update (init + update),
                                      view (Submodel.defineView), story.test.ts, scene.test.ts; update/
                                      and view/ folders once a page has several concerns (see below)

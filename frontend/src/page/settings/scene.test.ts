@@ -1,32 +1,46 @@
 import { Result } from 'effect'
 import {
   Command,
+  change,
   click,
   expect,
   given,
   role,
   scene,
-  text,
   withViewInputs,
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
 import { Switch } from '@foldkit/ui'
 
-import { LoadSettings, SetCloseToTray, SetStartAtLogin } from './command'
+import {
+  LoadSettings,
+  SetCloseToTray,
+  SetMaps,
+  SetStartAtLogin,
+} from './command'
 import { Message } from './message'
-import { Change, type Model, SettingsData } from './model'
+import { Change, MapsChange, type Model, SettingsData } from './model'
 import { update } from './update'
 import { view } from './view'
 
 const sceneView = withViewInputs(view, { calendarHref: '/' })()
 
-const desktop = { closeToTray: true, startAtLogin: false, desktop: true }
+const desktop = {
+  closeToTray: true,
+  startAtLogin: false,
+  maps: 'system',
+  systemMaps: 'openStreetMap',
+  desktop: true,
+} as const
+
+const phone = { ...desktop, systemMaps: 'geo', desktop: false } as const
 
 const showing = (settings: typeof SettingsData.schema.Type): Model => ({
   settings,
   closeToTray: Change.Idle(),
   startAtLogin: Change.Idle(),
+  maps: MapsChange.Idle(),
 })
 
 const trayName = 'Keep caldr in the tray when the window is closed'
@@ -100,20 +114,51 @@ describe('view', () => {
     )
   })
 
-  test('a phone shows neither switch and says there is nothing to set', () => {
+  test('a phone shows neither switch, only where places open', () => {
     scene(
       { update, view: sceneView },
-      given(
-        showing(
-          SettingsData.Success({
-            data: { closeToTray: true, startAtLogin: false, desktop: false },
-          }),
-        ),
-      ),
+      given(showing(SettingsData.Success({ data: phone }))),
       expect(role('heading', { name: 'Settings' })).toExist(),
       expect(role('link', { name: 'Calendar' })).toExist(),
       expect(role('switch')).not.toExist(),
-      expect(text('Nothing to set on this device yet.')).toExist(),
+      expect(role('radiogroup', { name: 'Open places in' })).toExist(),
+      expect(role('radio', { name: 'Maps app' })).toBeChecked(),
+      expect(role('radio', { name: 'Google Maps' })).not.toBeChecked(),
+    )
+  })
+
+  test('places open in the maps Rust names for this platform until Google Maps is chosen', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(SettingsData.Success({ data: desktop }))),
+      expect(role('radio', { name: 'OpenStreetMap' })).toBeChecked(),
+      change(role('radio', { name: 'Google Maps' }), 'google'),
+      Command.expectExact(SetMaps({ maps: 'google' })),
+      expect(role('radio', { name: 'Google Maps' })).toBeChecked(),
+      Command.resolve(
+        SetMaps,
+        Message.SucceededSetMaps({ settings: { ...desktop, maps: 'google' } }),
+      ),
+      expect(role('radio', { name: 'Google Maps' })).toBeChecked(),
+      expect(role('radio', { name: 'OpenStreetMap' })).not.toBeChecked(),
+    )
+  })
+
+  test('a refused maps choice explains why, with the choice back as it was', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(SettingsData.Success({ data: desktop }))),
+      change(role('radio', { name: 'Google Maps' }), 'google'),
+      Command.resolve(
+        SetMaps,
+        Message.FailedSetMaps({ reason: "Couldn't save the setting." }),
+      ),
+      expect(role('alert')).toHaveText("Couldn't save the setting."),
+      expect(role('radiogroup', { name: 'Open places in' })).toHaveAttr(
+        'aria-describedby',
+        'maps-refusal',
+      ),
+      expect(role('radio', { name: 'OpenStreetMap' })).toBeChecked(),
     )
   })
 

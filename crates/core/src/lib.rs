@@ -20,7 +20,7 @@ pub use grid::{
     AllDayBar, DayRange, Draft, DraftBlock, GridView, Occurrence, TimeGrid, TimedBlock, Window,
 };
 pub use place::{
-    LatLon, PastPlace, Place, PlaceSource, PlaceSuggestion, merge_places, wants_search,
+    LatLon, MapsChoice, PastPlace, Place, PlaceSource, PlaceSuggestion, merge_places, wants_search,
 };
 pub use reminder::{
     DueReminder, LeadUnit, NotificationId, Reminder, ReminderError, ReminderOccurrence,

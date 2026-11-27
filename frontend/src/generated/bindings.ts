@@ -52,8 +52,8 @@ export const commands = {
 	 */
 	searchPlaces: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<PlaceSuggestions_Serialize>("search_places", { query }, options),
 	/**
-	 *  Shows `place` in the system's maps: the maps app on Android and macOS, OpenStreetMap in the browser
-	 *  elsewhere.
+	 *  Shows `place` in the maps this device's settings choose: the system's (the maps app on Android and
+	 *  macOS, OpenStreetMap in the browser elsewhere) or Google Maps.
 	 */
 	openPlace: (place: Place_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_place", { place }, options),
 	/**  Opens a link from a description in the browser or mail app: `http`, `https` and `mailto` only. */
@@ -70,6 +70,8 @@ export const commands = {
 	 *  cannot be kept, the system's registration is put back as it was. Answers every setting.
 	 */
 	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_start_at_login", { on }, options),
+	/**  Where "Open in maps" shows a place. Answers every setting. */
+	setMaps: (maps: MapsChoice, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_maps", { maps }, options),
 	/**
 	 *  Asks for permission to show notifications if nobody has decided yet (Android 13 and later; the UI
 	 *  calls this the first time a reminder is set) and answers whether caldr may show them. The desktop
@@ -443,6 +445,20 @@ export type LatLon = {
 /**  The unit the panel's "how long before" is typed in. */
 export type LeadUnit = "minutes" | "hours" | "days";
 
+/**  The maps a place opens in. The settings page names the system's own by this value. */
+export type Maps = 
+/**  Android: a `geo:` link, which the phone's maps app answers. */
+"geo" | 
+/**  macOS and iOS: Apple Maps. */
+"apple" | 
+/**  Elsewhere: OpenStreetMap in the browser. */
+"openStreetMap" | 
+/**  Google Maps' web address, which its app answers where it is installed. */
+"google";
+
+/**  Where "Open in maps" shows a place: the platform's own maps, or Google Maps on every platform. */
+export type MapsChoice = "system" | "google";
+
 /**  How long a timed event lasts: at least a minute, at most [`MAX_DAYS`]. */
 export type Minutes = number;
 
@@ -730,10 +746,15 @@ export type Rule_Serialize = {
 /**  Which occurrences of a series a change or a delete is for. */
 export type Scope = "this" | "following" | "all";
 
-/**  What the settings page shows. `desktop` is false on a phone, which has no tray and no login. */
+/**
+ *  What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
+ *  `system_maps` is what the system choice of `maps` opens on this platform, for the page to name it.
+ */
 export type Settings = {
 	closeToTray: boolean,
 	startAtLogin: boolean,
+	maps: MapsChoice,
+	systemMaps: Maps,
 	desktop: boolean,
 };
 

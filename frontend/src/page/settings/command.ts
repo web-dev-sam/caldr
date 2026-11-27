@@ -1,7 +1,13 @@
 import { Effect, Schema } from 'effect'
 import { Command } from 'foldkit'
 
-import { loadSettings, setCloseToTray, setStartAtLogin } from '../../backend'
+import {
+  MapsChoice,
+  loadSettings,
+  setCloseToTray,
+  setMaps,
+  setStartAtLogin,
+} from '../../backend'
 import { Message } from './message'
 
 // COMMAND
@@ -35,5 +41,15 @@ export const SetStartAtLogin = Command.define('SetStartAtLogin', {
       Effect.catch(reason =>
         Effect.succeed(Message.FailedSetStartAtLogin({ reason })),
       ),
+    ),
+})
+
+export const SetMaps = Command.define('SetMaps', {
+  args: { maps: MapsChoice },
+  messages: [Message.SucceededSetMaps, Message.FailedSetMaps],
+  execute: ({ maps }) =>
+    setMaps(maps).pipe(
+      Effect.map(settings => Message.SucceededSetMaps({ settings })),
+      Effect.catch(reason => Effect.succeed(Message.FailedSetMaps({ reason }))),
     ),
 })

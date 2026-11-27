@@ -1,15 +1,17 @@
+import { Match, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft } from 'lucide'
 
+import { type Choice, segmentedView } from '@/components/segmented'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { Switch } from '@foldkit/ui'
 
-import { type Settings } from '../../backend'
+import { type Maps, type MapsChoice, type Settings } from '../../backend'
 import { Message } from './message'
-import { Change, type Model } from './model'
+import { Change, MapsChange, type Model } from './model'
 
 // VIEW
 
@@ -60,42 +62,109 @@ const loadFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
     ],
   )
 
-/** The tray and login switches exist only on a desktop; a phone has neither, and says so plainly. */
+/** The tray and login switches exist only on a desktop; a phone has neither. Every device chooses its
+ *  maps. */
 const settingsView = (
   settings: Settings,
   model: Model,
   h: HtmlBuilder<Message>,
 ): Html =>
-  settings.desktop
-    ? h.ul(
-        [h.Class('divide-y divide-border rounded-md border border-border')],
+  h.ul(
+    [h.Class('divide-y divide-border rounded-md border border-border')],
+    [
+      ...(settings.desktop
+        ? [
+            switchRow(
+              {
+                id: 'close-to-tray',
+                label: 'Keep caldr in the tray when the window is closed',
+                isKeptOn: settings.closeToTray,
+                change: model.closeToTray,
+                onToggle: isOn => Message.ToggledCloseToTray({ isOn }),
+              },
+              h,
+            ),
+            switchRow(
+              {
+                id: 'start-at-login',
+                label: 'Start caldr at login',
+                isKeptOn: settings.startAtLogin,
+                change: model.startAtLogin,
+                onToggle: isOn => Message.ToggledStartAtLogin({ isOn }),
+              },
+              h,
+            ),
+          ]
+        : []),
+      mapsRow(settings, model.maps, h),
+    ],
+  )
+
+/** What the system choice opens on this platform, as Rust says. */
+const mapsName = (maps: Maps): string =>
+  Match.value(maps).pipe(
+    Match.when('geo', () => 'Maps app'),
+    Match.when('apple', () => 'Apple Maps'),
+    Match.when('openStreetMap', () => 'OpenStreetMap'),
+    Match.when('google', () => 'Google Maps'),
+    Match.exhaustive,
+  )
+
+/** Where "Open in maps" shows a place, as two segments. */
+const mapsRow = (
+  settings: Settings,
+  change: MapsChange,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const chosen = MapsChange.guards.Saving(change)
+    ? Option.getOrElse(change.maybeNext, () => change.maps)
+    : settings.maps
+  const choices: ReadonlyArray<Choice<MapsChoice>> = [
+    { value: 'system', label: mapsName(settings.systemMaps) },
+    { value: 'google', label: mapsName('google') },
+  ]
+  return h.li(
+    [h.Class('flex flex-col gap-1 px-3 py-1.5')],
+    [
+      h.div(
         [
-          switchRow(
-            {
-              id: 'close-to-tray',
-              label: 'Keep caldr in the tray when the window is closed',
-              isKeptOn: settings.closeToTray,
-              change: model.closeToTray,
-              onToggle: isOn => Message.ToggledCloseToTray({ isOn }),
-            },
-            h,
+          h.Class(
+            'flex flex-wrap items-center justify-between gap-x-4 gap-y-2',
           ),
-          switchRow(
+        ],
+        [
+          h.span(
+            [h.Id('maps-label'), h.Class('text-sm select-none')],
+            ['Open places in'],
+          ),
+          segmentedView(
             {
-              id: 'start-at-login',
-              label: 'Start caldr at login',
-              isKeptOn: settings.startAtLogin,
-              change: model.startAtLogin,
-              onToggle: isOn => Message.ToggledStartAtLogin({ isOn }),
+              name: 'maps',
+              labelledBy: 'maps-label',
+              ...(MapsChange.guards.Failed(change)
+                ? { describedBy: 'maps-refusal' }
+                : {}),
+              choices,
+              chosen,
+              onChoose: maps => Message.SelectedMaps({ maps }),
             },
             h,
           ),
         ],
-      )
-    : h.p(
-        [h.Class('text-sm text-muted-foreground')],
-        ['Nothing to set on this device yet.'],
-      )
+      ),
+      MapsChange.guards.Failed(change)
+        ? h.p(
+            [
+              h.Id('maps-refusal'),
+              h.Role('alert'),
+              h.Class('text-xs text-destructive'),
+            ],
+            [change.reason],
+          )
+        : h.empty,
+    ],
+  )
+}
 
 type SwitchRow = Readonly<{
   id: string

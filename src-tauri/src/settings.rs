@@ -3,12 +3,14 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use caldr_core::MapsChoice;
 use caldr_store::{Device, DeviceSettings};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::commands::on_worker;
 use crate::error::AppError;
+use crate::places::Maps;
 
 /// This device's state, shared by the commands and the desktop's window handling.
 #[derive(Clone)]
@@ -25,11 +27,14 @@ impl DeviceState {
 }
 
 /// What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
+/// `system_maps` is what the system choice of `maps` opens on this platform, for the page to name it.
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Settings {
     close_to_tray: bool,
     start_at_login: bool,
+    maps: MapsChoice,
+    system_maps: Maps,
     desktop: bool,
 }
 
@@ -38,6 +43,8 @@ impl From<DeviceSettings> for Settings {
         Self {
             close_to_tray: settings.close_to_tray,
             start_at_login: settings.start_at_login,
+            maps: settings.maps,
+            system_maps: Maps::SYSTEM,
             desktop: cfg!(desktop),
         }
     }
@@ -63,6 +70,22 @@ pub(crate) async fn set_close_to_tray(
     on_worker(move || {
         let mut device = device.lock();
         device.set_close_to_tray(on)?;
+        Ok(device.settings().into())
+    })
+    .await
+}
+
+/// Where "Open in maps" shows a place. Answers every setting.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_maps(
+    device: State<'_, DeviceState>,
+    maps: MapsChoice,
+) -> Result<Settings, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || {
+        let mut device = device.lock();
+        device.set_maps(maps)?;
         Ok(device.settings().into())
     })
     .await

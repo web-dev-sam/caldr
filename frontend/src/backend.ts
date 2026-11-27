@@ -17,6 +17,8 @@ import {
   ImportReportSchema,
   LatLonSchema,
   LeadUnitSchema,
+  MapsChoiceSchema,
+  MapsSchema,
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
@@ -107,9 +109,18 @@ export const PlaceSuggestions = PlaceSuggestionsSchema
 export type PlaceSuggestions = typeof PlaceSuggestions.Type
 export type PlaceSuggestion = PlaceSuggestions['suggestions'][number]
 
-/** This device's own settings; `desktop` is false on a phone, which has no tray and no login start. */
+/** This device's own settings; `desktop` is false on a phone, which has no tray and no login start.
+ *  `systemMaps` is what the `system` choice of `maps` opens on this platform. */
 export const Settings = SettingsSchema
 export type Settings = typeof Settings.Type
+
+/** Where "Open in maps" shows a place: the system's own maps or Google Maps. */
+export const MapsChoice = MapsChoiceSchema
+export type MapsChoice = typeof MapsChoice.Type
+
+/** The maps a place opens in; the settings page names the system's own (`Settings.systemMaps`). */
+export const Maps = MapsSchema
+export type Maps = typeof Maps.Type
 
 /** What importing one file did: per calendar in it, the type its events are in, how many were
  *  added, updated or already the same, and notes on what was not kept as written (`event` is the
@@ -399,6 +410,10 @@ export const setCloseToTray = (isOn: boolean) =>
 /** Registers caldr with the system to start, in the tray, at login, or removes it. */
 export const setStartAtLogin = (isOn: boolean) =>
   call(Settings, () => commands.setStartAtLogin(isOn))
+
+/** Chooses where "Open in maps" shows a place. */
+export const setMaps = (maps: MapsChoice) =>
+  call(Settings, () => commands.setMaps(maps))
 
 /** Asks to show notifications if nobody decided yet (Android 13+; call it the first time a reminder
  *  is set) and answers whether caldr may show them; the desktop always may. */

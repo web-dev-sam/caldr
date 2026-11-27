@@ -1,9 +1,16 @@
+import { Option } from 'effect'
 import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
-import { LoadSettings, SetCloseToTray, SetStartAtLogin } from './command'
+import { type MapsChoice } from '../../backend'
+import {
+  LoadSettings,
+  SetCloseToTray,
+  SetMaps,
+  SetStartAtLogin,
+} from './command'
 import { Message } from './message'
-import { Change, type Model, SettingsData } from './model'
+import { Change, MapsChange, type Model, SettingsData } from './model'
 
 type UpdateReturn = Update.Return<Model, Message>
 
@@ -15,6 +22,7 @@ export const init = (): UpdateReturn => ({
     settings: SettingsData.Loading(),
     closeToTray: Change.Idle(),
     startAtLogin: Change.Idle(),
+    maps: MapsChange.Idle(),
   },
   commands: [LoadSettings()],
 })
@@ -78,4 +86,53 @@ export const update = (model: Model, message: Message) =>
         startAtLogin: () => Change.Failed({ reason }),
       }),
     }),
+
+    SelectedMaps: ({ maps }) => {
+      const change = model.maps
+      return MapsChange.guards.Saving(change)
+        ? {
+            model: modifyFields(model, {
+              maps: () =>
+                MapsChange.Saving({
+                  maps: change.maps,
+                  maybeNext: Option.some(maps),
+                }),
+            }),
+          }
+        : saveMaps(model, maps)
+    },
+
+    SucceededSetMaps: ({ settings }) =>
+      sendNextMaps(
+        modifyFields(model, {
+          settings: () => SettingsData.Success({ data: settings }),
+          maps: () => MapsChange.Idle(),
+        }),
+        model.maps,
+      ),
+
+    // NOTE: a newer choice waiting replaces the refused one, so it is sent instead of showing why.
+    FailedSetMaps: ({ reason }) =>
+      sendNextMaps(
+        modifyFields(model, { maps: () => MapsChange.Failed({ reason }) }),
+        model.maps,
+      ),
   })
+
+/** Sends `maps` to Rust, the only maps request in flight. */
+const saveMaps = (model: Model, maps: MapsChoice): UpdateReturn => ({
+  model: modifyFields(model, {
+    maps: () => MapsChange.Saving({ maps, maybeNext: Option.none() }),
+  }),
+  commands: [SetMaps({ maps })],
+})
+
+/** After an answer: the choice that waited for it is sent, otherwise `answered` stands. */
+const sendNextMaps = (answered: Model, saving: MapsChange): UpdateReturn =>
+  Option.match(
+    MapsChange.guards.Saving(saving) ? saving.maybeNext : Option.none(),
+    {
+      onNone: () => ({ model: answered }),
+      onSome: next => saveMaps(answered, next),
+    },
+  )

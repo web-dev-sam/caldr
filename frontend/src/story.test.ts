@@ -321,7 +321,13 @@ describe('update', () => {
   })
 
   test('following the Settings link opens the settings page, which asks Rust for them', () => {
-    const settings = { closeToTray: true, startAtLogin: false, desktop: true }
+    const settings = {
+      closeToTray: true,
+      startAtLogin: false,
+      maps: 'system',
+      systemMaps: 'openStreetMap',
+      desktop: true,
+    } as const
     story(
       update,
       given(at(AppRoute.Home())),

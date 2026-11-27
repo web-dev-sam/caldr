@@ -29,6 +29,7 @@ import {
   restoreOccurrence,
   searchPlaces,
   setCloseToTray,
+  setMaps,
   setStartAtLogin,
   setTypeDefaultReminder,
   uncompleteOccurrence,
@@ -570,7 +571,13 @@ describe('backend', () => {
   })
 
   test("this device's settings decode, and a refused change reads as a sentence", async () => {
-    const settings = { closeToTray: true, startAtLogin: false, desktop: true }
+    const settings = {
+      closeToTray: true,
+      startAtLogin: false,
+      maps: 'google',
+      systemMaps: 'openStreetMap',
+      desktop: true,
+    }
     const sent: Array<unknown> = []
     mockIPC((command, args) => {
       sent.push([command, args])
@@ -581,10 +588,12 @@ describe('backend', () => {
       settings,
     )
     await Effect.runPromise(setStartAtLogin(false))
+    await Effect.runPromise(setMaps('google'))
     expect(sent).toEqual([
       ['settings', {}],
       ['set_close_to_tray', { on: true }],
       ['set_start_at_login', { on: false }],
+      ['set_maps', { maps: 'google' }],
     ])
     mockIPC(() => {
       throw { kind: 'couldNotChangeStartAtLogin' }

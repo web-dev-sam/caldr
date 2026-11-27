@@ -101,6 +101,15 @@ pub struct PlaceSuggestion {
     pub source: PlaceSource,
 }
 
+/// Where "Open in maps" shows a place: the platform's own maps, or Google Maps on every platform.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MapsChoice {
+    #[default]
+    System,
+    Google,
+}
+
 /// Whether `query` is long enough to ask location search.
 #[must_use]
 pub fn wants_search(query: &str) -> bool {

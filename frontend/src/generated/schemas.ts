@@ -210,6 +210,10 @@ export const LatLonSchema = Schema.Struct({
 
 export const LeadUnitSchema = Schema.Union([Schema.Literal("minutes"), Schema.Literal("hours"), Schema.Literal("days")]);
 
+export const MapsSchema = Schema.Union([Schema.Literal("geo"), Schema.Literal("apple"), Schema.Literal("openStreetMap"), Schema.Literal("google")]);
+
+export const MapsChoiceSchema = Schema.Union([Schema.Literal("system"), Schema.Literal("google")]);
+
 export const MinutesSchema = Schema.Int;
 
 export const NameErrorSchema = Schema.Union([Schema.Struct({
@@ -360,6 +364,8 @@ export const ScopeSchema = Schema.Union([Schema.Literal("this"), Schema.Literal(
 export const SettingsSchema = Schema.Struct({
 	closeToTray: Schema.Boolean,
 	startAtLogin: Schema.Boolean,
+	maps: Schema.suspend(() => MapsChoiceSchema),
+	systemMaps: Schema.suspend(() => MapsSchema),
 	desktop: Schema.Boolean
 });
 

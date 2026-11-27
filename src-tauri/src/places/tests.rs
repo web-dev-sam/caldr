@@ -192,3 +192,24 @@ fn each_platform_opens_a_pin_or_a_search() {
         "https://www.openstreetmap.org/search?query=Caf%C3%A9%20Z%C3%BCrich"
     );
 }
+
+#[test]
+fn google_maps_opens_a_pin_or_a_search_on_every_platform() {
+    let dam = place("Dam 1, Amsterdam", LatLon::new(52.373, 4.893));
+    let typed = place("Café Zürich", None);
+    assert_eq!(
+        Maps::Google.url(&dam),
+        "https://www.google.com/maps/search/?api=1&query=52.373%2C4.893"
+    );
+    assert_eq!(
+        Maps::Google.url(&typed),
+        "https://www.google.com/maps/search/?api=1&query=Caf%C3%A9%20Z%C3%BCrich"
+    );
+}
+
+#[test]
+fn the_maps_choice_picks_the_system_maps_or_google() {
+    assert_eq!(Maps::chosen(MapsChoice::System), Maps::SYSTEM);
+    assert_eq!(Maps::chosen(MapsChoice::Google), Maps::Google);
+    assert_ne!(Maps::SYSTEM, Maps::Google);
+}

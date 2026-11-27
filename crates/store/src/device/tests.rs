@@ -14,7 +14,8 @@ fn without_a_file_the_defaults_apply_and_nothing_is_written() {
         device.settings(),
         DeviceSettings {
             close_to_tray: true,
-            start_at_login: false
+            start_at_login: false,
+            maps: MapsChoice::System,
         }
     );
     assert_eq!(device.refusal(), None);
@@ -115,4 +116,41 @@ fn a_file_mended_since_start_is_read_again_before_a_change() {
     assert_eq!(written["close_to_tray"], false);
     assert_eq!(written["start_at_login"], true);
     assert_eq!(written["peers"], serde_json::json!([]));
+}
+
+#[test]
+fn a_file_from_before_the_maps_setting_opens_on_the_system_maps() {
+    let (_dir, path) = folder();
+    fs::write(&path, r#"{"version":1,"close_to_tray":false}"#).unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(device.refusal(), None);
+    assert_eq!(device.settings().maps, MapsChoice::System);
+    device.set_maps(MapsChoice::Google).unwrap();
+    let reopened = Device::open(&path).settings();
+    assert_eq!(reopened.maps, MapsChoice::Google);
+    assert!(!reopened.close_to_tray);
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["maps"], "google");
+}
+
+#[test]
+fn a_maps_choice_a_newer_build_wrote_reads_as_the_default_and_is_kept() {
+    let (_dir, path) = folder();
+    fs::write(
+        &path,
+        r#"{"version":1,"maps":{"template":"https://maps.example/?q={label}"}}"#,
+    )
+    .unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(device.refusal(), None);
+    assert_eq!(device.settings().maps, MapsChoice::System);
+    device.set_start_at_login(true).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        written["maps"]["template"], "https://maps.example/?q={label}",
+        "another setting's change writes it back unchanged"
+    );
+    device.set_maps(MapsChoice::System).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["maps"], "system");
 }

@@ -2,13 +2,12 @@ import { Array, Equal, Option } from 'effect'
 import { type Attribute, Html, HtmlBuilder } from 'foldkit/html'
 import { ChevronDown } from 'lucide'
 
+import { type Choice } from '@/components/segmented'
 import { inputClass } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 
 // VIEW
-
-export type Choice<V extends string> = Readonly<{ value: V; label: string }>
 
 export type NativeSelectConfig<M, V extends string> = Readonly<{
   id: string

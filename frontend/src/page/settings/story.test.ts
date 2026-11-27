@@ -1,18 +1,30 @@
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 import { Command, given, message, model, story } from 'foldkit/story'
 import { describe, expect, test } from 'vitest'
 
-import { LoadSettings, SetCloseToTray, SetStartAtLogin } from './command'
+import {
+  LoadSettings,
+  SetCloseToTray,
+  SetMaps,
+  SetStartAtLogin,
+} from './command'
 import { Message } from './message'
-import { Change, type Model, SettingsData } from './model'
+import { Change, MapsChange, type Model, SettingsData } from './model'
 import { init, update } from './update'
 
-const desktop = { closeToTray: true, startAtLogin: false, desktop: true }
+const desktop = {
+  closeToTray: true,
+  startAtLogin: false,
+  maps: 'system',
+  systemMaps: 'openStreetMap',
+  desktop: true,
+} as const
 
 const loaded: Model = {
   settings: SettingsData.Success({ data: desktop }),
   closeToTray: Change.Idle(),
   startAtLogin: Change.Idle(),
+  maps: MapsChange.Idle(),
 }
 
 describe('update', () => {
@@ -136,7 +148,7 @@ describe('update', () => {
       Command.resolve(
         SetStartAtLogin,
         Message.SucceededSetStartAtLogin({
-          settings: { closeToTray: false, startAtLogin: true, desktop: true },
+          settings: { ...desktop, closeToTray: false, startAtLogin: true },
         }),
       ),
       model(model => {
@@ -144,9 +156,99 @@ describe('update', () => {
         // A file mended since start: Rust's answer carries the other setting as it now is.
         expect(model.settings).toEqual(
           SettingsData.Success({
-            data: { closeToTray: false, startAtLogin: true, desktop: true },
+            data: { ...desktop, closeToTray: false, startAtLogin: true },
           }),
         )
+      }),
+    )
+  })
+})
+
+describe('maps', () => {
+  const google = { ...desktop, maps: 'google' } as const
+  // Google Maps chosen and on its way to Rust.
+  const savingGoogle: Model = {
+    ...loaded,
+    maps: MapsChange.Saving({ maps: 'google', maybeNext: Option.none() }),
+  }
+
+  test('a choice shows while Rust keeps it, then the kept one', () => {
+    story(
+      update,
+      given(loaded),
+      message(Message.SelectedMaps({ maps: 'google' })),
+      Command.expectExact(SetMaps({ maps: 'google' })),
+      model(model => {
+        expect(model).toEqual(savingGoogle)
+      }),
+      Command.resolve(SetMaps, Message.SucceededSetMaps({ settings: google })),
+      model(model => {
+        expect(model.maps).toEqual(MapsChange.Idle())
+        expect(model.settings).toEqual(SettingsData.Success({ data: google }))
+      }),
+    )
+  })
+
+  test('a choice made while one is saved waits for its answer, then goes', () => {
+    story(
+      update,
+      given(savingGoogle),
+      message(Message.SelectedMaps({ maps: 'system' })),
+      Command.expectNone(),
+      model(model => {
+        expect(model.maps).toEqual(
+          MapsChange.Saving({
+            maps: 'google',
+            maybeNext: Option.some('system'),
+          }),
+        )
+      }),
+      message(Message.SucceededSetMaps({ settings: google })),
+      Command.expectExact(SetMaps({ maps: 'system' })),
+      model(model => {
+        expect(model.maps).toEqual(
+          MapsChange.Saving({ maps: 'system', maybeNext: Option.none() }),
+        )
+        expect(model.settings).toEqual(SettingsData.Success({ data: google }))
+      }),
+      Command.resolve(SetMaps, Message.SucceededSetMaps({ settings: desktop })),
+      model(model => {
+        expect(model.maps).toEqual(MapsChange.Idle())
+        expect(model.settings).toEqual(SettingsData.Success({ data: desktop }))
+      }),
+    )
+  })
+
+  test('a refused choice with a newer one waiting sends the newer one', () => {
+    story(
+      update,
+      given(savingGoogle),
+      message(Message.SelectedMaps({ maps: 'system' })),
+      message(Message.FailedSetMaps({ reason: "Couldn't save the setting." })),
+      Command.expectExact(SetMaps({ maps: 'system' })),
+      model(model => {
+        expect(model.maps).toEqual(
+          MapsChange.Saving({ maps: 'system', maybeNext: Option.none() }),
+        )
+      }),
+      Command.resolve(SetMaps, Message.SucceededSetMaps({ settings: desktop })),
+    )
+  })
+
+  test("Rust's refusal shows and the choice stays as Rust keeps it", () => {
+    story(
+      update,
+      given(loaded),
+      message(Message.SelectedMaps({ maps: 'google' })),
+      Command.resolve(
+        SetMaps,
+        Message.FailedSetMaps({ reason: "Couldn't save the setting." }),
+      ),
+      model(model => {
+        expect(model.maps).toEqual(
+          MapsChange.Failed({ reason: "Couldn't save the setting." }),
+        )
+        expect(model.settings).toEqual(loaded.settings)
       }),
     )
   })

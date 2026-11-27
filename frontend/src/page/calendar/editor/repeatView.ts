@@ -3,19 +3,15 @@ import { AsyncData } from 'foldkit'
 import { type Attribute, Html, HtmlBuilder } from 'foldkit/html'
 import { Minus, Plus } from 'lucide'
 
+import { type Choice, segmentedView } from '@/components/segmented'
 import { button } from '@/components/ui/button'
 import { inputClass, inputLabelClass } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 
 import { dateOf, shortDate } from '../time'
-import { type Choice, nativeSelectView } from '../view/nativeSelect'
-import {
-  numberView,
-  rowClass,
-  segmentedView,
-  unitSelectClass,
-} from './controls'
+import { nativeSelectView } from '../view/nativeSelect'
+import { numberView, rowClass, unitSelectClass } from './controls'
 import { Message } from './message'
 import { type Fields, type PreviewData } from './model'
 import {

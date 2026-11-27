@@ -1,11 +1,13 @@
 //! Location search through Photon (OpenStreetMap data), merged with the places events already use, and
-//! opening a place in the system's maps. Only the running app talks to Photon: tests use a fake
-//! [`PlaceSearch`].
+//! opening a place in the system's maps or Google Maps. Only the running app talks to Photon: tests use
+//! a fake [`PlaceSearch`].
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use caldr_core::{LatLon, PastPlace, Place, PlaceSuggestion, merge_places, wants_search};
+use caldr_core::{
+    LatLon, MapsChoice, PastPlace, Place, PlaceSuggestion, merge_places, wants_search,
+};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 
@@ -231,8 +233,9 @@ impl PlaceSearch for Photon {
     }
 }
 
-/// The maps app a platform opens a place in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The maps a place opens in. The settings page names the system's own by this value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum Maps {
     /// Android: a `geo:` link, which the phone's maps app answers.
     Geo,
@@ -240,6 +243,8 @@ pub(crate) enum Maps {
     Apple,
     /// Elsewhere: OpenStreetMap in the browser.
     OpenStreetMap,
+    /// Google Maps' web address, which its app answers where it is installed.
+    Google,
 }
 
 impl Maps {
@@ -250,6 +255,14 @@ impl Maps {
     } else {
         Self::OpenStreetMap
     };
+
+    /// The maps `choice` stands for on this platform.
+    pub(crate) fn chosen(choice: MapsChoice) -> Self {
+        match choice {
+            MapsChoice::System => Self::SYSTEM,
+            MapsChoice::Google => Self::Google,
+        }
+    }
 
     /// The link that shows `place`: a pin when its coordinates are known, else a search for its label.
     pub(crate) fn url(self, place: &Place) -> String {
@@ -267,6 +280,13 @@ impl Maps {
             }
             (Self::OpenStreetMap, None) => {
                 format!("https://www.openstreetmap.org/search?query={label}")
+            }
+            // Google wants the coordinates' comma encoded too.
+            (Self::Google, Some((lat, lon))) => {
+                format!("https://www.google.com/maps/search/?api=1&query={lat}%2C{lon}")
+            }
+            (Self::Google, None) => {
+                format!("https://www.google.com/maps/search/?api=1&query={label}")
             }
         }
     }

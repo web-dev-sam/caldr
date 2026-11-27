@@ -1,18 +1,14 @@
 import { Array, Option } from 'effect'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
+import { type Choice, segmentedView } from '@/components/segmented'
 import { inputLabelClass } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 import { type LeadUnit } from '../../../backend'
 import { describeDefault } from '../reminder'
-import { type Choice, nativeSelectView } from '../view/nativeSelect'
-import {
-  numberView,
-  rowClass,
-  segmentedView,
-  unitSelectClass,
-} from './controls'
+import { nativeSelectView } from '../view/nativeSelect'
+import { numberView, rowClass, unitSelectClass } from './controls'
 import { Message } from './message'
 import { type ReminderFields, type ReminderMode } from './reminder'
 import { countOf } from './repeat'
