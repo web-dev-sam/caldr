@@ -4,6 +4,7 @@
 mod event;
 mod event_type;
 mod grid;
+mod reminder;
 mod repeat;
 
 pub use event::{
@@ -12,6 +13,10 @@ pub use event::{
 };
 pub use event_type::{Color, NameError, Type, TypeId, TypeName, sort_for_display};
 pub use grid::{AllDayBar, DayRange, GridView, Occurrence, TimeGrid, TimedBlock, Window};
+pub use reminder::{
+    DueReminder, NotificationId, Reminder, ReminderError, ReminderOccurrence, ReminderSetting,
+    ReminderSettingInput, next_reminders, occurrence_range, reminder_start,
+};
 pub use repeat::{
     ByWeekday, End, Freq, OccurrenceKey, Repeat, RepeatError, Rule, SeriesSplit, Weekday,
     is_missed, last_start, next_after_completed, next_starts, rekey, split_until, starts,
