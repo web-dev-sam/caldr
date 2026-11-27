@@ -32,20 +32,19 @@ export const checkStateLabels: Readonly<Record<CheckState, string>> = {
   missed: ', missed',
 }
 
-/** The looks of the event, its title and its fill in each state: a checked-off one is dimmed and
+/** The looks of an event's title and fill in each state: a checked-off one is faded (its fill washed
+ *  toward the background, its text lighter; colours, not opacity, so it needs no layer of its own) and
  *  struck through; a missed one gets a quiet warning tint over its type's fill. */
 export const checkStateLooks: Readonly<
-  Record<CheckState, Readonly<{ event: string; title: string; fill: string }>>
+  Record<CheckState, Readonly<{ title: string; fill: string }>>
 > = {
-  none: { event: '', title: '', fill: '' },
-  pending: { event: '', title: '', fill: '' },
+  none: { title: '', fill: '' },
+  pending: { title: '', fill: '' },
   completed: {
-    event: 'opacity-55',
     title: 'line-through decoration-foreground/60',
-    fill: '',
+    fill: 'text-foreground/55 bg-[image:linear-gradient(color-mix(in_oklch,var(--background)_45%,transparent),color-mix(in_oklch,var(--background)_45%,transparent))]',
   },
   missed: {
-    event: '',
     title: '',
     fill: 'bg-[image:linear-gradient(color-mix(in_oklch,var(--type-amber-strong)_22%,transparent),color-mix(in_oklch,var(--type-amber-strong)_22%,transparent))]',
   },

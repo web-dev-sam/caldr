@@ -7,6 +7,7 @@ import {
   EndInput,
   type EventInput,
   type EventPatch,
+  LatLon,
   type Occurrence,
   Repeat,
   type Scope,
@@ -18,11 +19,16 @@ import {
   AddEvent,
   DeleteEvent,
   EditOccurrence,
+  FocusLocation,
   FocusOpener,
   FocusPanelControl,
   FocusTitle,
+  OpenLink,
+  OpenPlace,
   PreviewRepeat,
+  SearchPlaces,
   UpdateEvent,
+  WaitForPlacePause,
   WaitForPreviewPause,
   deleteButtonId,
   saveButtonId,
@@ -35,7 +41,9 @@ import {
   type Kind,
   type Model,
   type Open,
+  type OpenRefusal,
   Panel,
+  PlaceList,
   PreviewData,
   Saving,
   Target,
@@ -53,6 +61,8 @@ import {
 } from './repeat'
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+/** A change to the panel alone: it tells the page nothing. */
+type PanelReturn = Update.Return<Model, Message>
 
 /** New events last 20 minutes. */
 export const newEventMinutes = 20
@@ -65,6 +75,7 @@ export const closed: Model = {
   panel: Panel.Closed(),
   lastSaveRequest: 0,
   lastPreviewRequest: 0,
+  lastPlaceRequest: 0,
 }
 
 /** A draft on `date` in the home zone, of the first type, with the title field focused: timed from
@@ -94,6 +105,7 @@ export const openNew = (
       days: '1',
       zone: draft.zone,
       location: '',
+      maybeLatLon: Option.none(),
       description: '',
       completable: false,
       repeat: noRepeat,
@@ -123,13 +135,14 @@ export const openExisting = (
  *  panel takes a new preview number, so an answer meant for one closed since is dropped. */
 const open = (
   model: Model,
-  panel: Omit<Open, '_tag' | 'preview'>,
+  panel: Omit<Open, '_tag' | 'preview' | 'places' | 'maybeOpenRefusal'>,
 ): Update.Return<Model, Message> => {
   const request = model.lastPreviewRequest + 1
   const maybeInput = previewInputOf(panel.fields, panel.target)
   return {
     model: modifyFields(model, {
       lastPreviewRequest: () => request,
+      lastPlaceRequest: lastPlaceRequest => lastPlaceRequest + 1,
       panel: () =>
         Panel.Open({
           ...panel,
@@ -137,6 +150,8 @@ const open = (
             onNone: () => AsyncData.Idle(),
             onSome: () => AsyncData.Loading(),
           }),
+          places: PlaceList.Hidden(),
+          maybeOpenRefusal: Option.none(),
         }),
     }),
     commands: [
@@ -154,6 +169,7 @@ const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
       onNone: () => '',
       onSome: place => place.label,
     }),
+    maybeLatLon: Option.fromNullishOr(occurrence.location?.latLon),
     description: occurrence.description,
     completable: occurrence.completable,
     repeat: repeatFieldsOf(
@@ -261,9 +277,63 @@ export const update = (model: Model, message: Message) =>
     UpdatedTime: ({ value }) => edit(model, { time: () => value }),
     UpdatedDuration: ({ value }) => edit(model, { duration: () => value }),
     UpdatedDays: ({ value }) => edit(model, { days: () => value }),
-    UpdatedLocation: ({ value }) => edit(model, { location: () => value }),
+    UpdatedLocation: ({ value }) => typeLocation(model, value),
+    PressedPlaceArrow: ({ direction }) => moveHighlight(model, direction),
+    ChosePlace: ({ index }) => choosePlace(model, index),
+    LeftLocation: () => hidePlaces(model),
+    CompletedWaitForPlacePause: ({ request }) =>
+      whenOpen(model, open =>
+        request === model.lastPlaceRequest
+          ? {
+              model,
+              commands: [
+                SearchPlaces({ query: open.fields.location, request }),
+              ],
+            }
+          : { model },
+      ),
+    SucceededSearchPlaces: ({ request, suggestions }) =>
+      showPlaces(
+        model,
+        request,
+        Array.isReadonlyArrayEmpty(suggestions.suggestions) &&
+          !suggestions.offline
+          ? PlaceList.Hidden()
+          : PlaceList.Shown({
+              suggestions: suggestions.suggestions,
+              maybeHighlighted: Option.none(),
+              maybeNote: Option.liftPredicate(
+                'Search is offline.',
+                () => suggestions.offline,
+              ),
+            }),
+      ),
+    FailedSearchPlaces: ({ request, reason }) =>
+      showPlaces(
+        model,
+        request,
+        PlaceList.Shown({
+          suggestions: [],
+          maybeHighlighted: Option.none(),
+          maybeNote: Option.some(reason),
+        }),
+      ),
+    ClickedOpenPlace: () =>
+      openOutside(model, open => [
+        OpenPlace({
+          place: Option.match(open.fields.maybeLatLon, {
+            onNone: () => ({ label: open.fields.location }),
+            onSome: latLon => ({ label: open.fields.location, latLon }),
+          }),
+        }),
+      ]),
+    SucceededOpenPlace: () => ({ model }),
+    FailedOpenPlace: ({ reason }) => refuseOpen(model, { of: 'place', reason }),
     UpdatedDescription: ({ value }) =>
       edit(model, { description: () => value }),
+    ClickedLink: ({ url }) => openOutside(model, () => [OpenLink({ url })]),
+    SucceededOpenLink: () => ({ model }),
+    FailedOpenLink: ({ reason }) => refuseOpen(model, { of: 'link', reason }),
     ToggledCompletable: () =>
       edit(model, { completable: completable => !completable }),
 
@@ -336,11 +406,16 @@ export const update = (model: Model, message: Message) =>
 
     ClickedCancelScope: () => cancelChoice(model),
 
+    // NOTE: Escape puts away a list of suggestions; a note shown alone does not hold it back.
     PressedEscape: () =>
       Panel.guards.Open(model.panel) &&
-      Saving.guards.Choosing(model.panel.saving)
-        ? cancelChoice(model)
-        : close(model),
+      PlaceList.guards.Shown(model.panel.places) &&
+      Array.isReadonlyArrayNonEmpty(model.panel.places.suggestions)
+        ? hidePlaces(model)
+        : Panel.guards.Open(model.panel) &&
+            Saving.guards.Choosing(model.panel.saving)
+          ? cancelChoice(model)
+          : close(model),
 
     ClickedDiscard: () => close(model),
 
@@ -380,12 +455,13 @@ export const update = (model: Model, message: Message) =>
     CompletedFocusTitle: () => ({ model }),
     CompletedFocusOpener: () => ({ model }),
     CompletedFocusPanelControl: () => ({ model }),
+    CompletedFocusLocation: () => ({ model }),
   })
 
-const whenOpen = (
+const whenOpen = <Return extends UpdateReturn>(
   model: Model,
-  onOpen: (open: Open) => UpdateReturn,
-): UpdateReturn =>
+  onOpen: (open: Open) => Return,
+): Return | PanelReturn =>
   Panel.match(model.panel, {
     Closed: () => ({ model }),
     Open: onOpen,
@@ -407,6 +483,154 @@ const close = (model: Model): Update.Return<Model, Message> =>
     }),
   })
 
+/** Puts the suggestions away; an answer still on its way is dropped. */
+const hidePlaces = (model: Model): PanelReturn =>
+  whenOpen(model, open => ({
+    model: modifyFields(model, {
+      lastPlaceRequest: request => request + 1,
+      panel: () => modifyFields(open, { places: () => PlaceList.Hidden() }),
+    }),
+  }))
+
+/** The location as typed: no longer a picked place, so where it was goes. The suggestions shown stay
+ *  until the new ones arrive, none highlighted, and Rust is asked once typing rests. */
+const typeLocation = (model: Model, value: string): PanelReturn =>
+  whenOpen(model, () =>
+    Update.combine(model, [
+      stepModel =>
+        edit(stepModel, {
+          location: () => value,
+          maybeLatLon: () => Option.none(),
+        }),
+      waitForPlaces,
+    ]),
+  )
+
+/** Takes the highlight off the suggestions shown and asks for new ones once typing rests. */
+const waitForPlaces = (model: Model): PanelReturn =>
+  whenOpen(model, open => {
+    const request = model.lastPlaceRequest + 1
+    return {
+      model: modifyFields(model, {
+        lastPlaceRequest: () => request,
+        panel: () =>
+          modifyFields(open, {
+            places: places =>
+              PlaceList.guards.Shown(places)
+                ? modifyFields(places, {
+                    maybeHighlighted: () => Option.none(),
+                  })
+                : places,
+          }),
+      }),
+      commands: [WaitForPlacePause({ request })],
+    }
+  })
+
+/** Asks Rust at once for the suggestions to what is typed. */
+const askPlaces = (model: Model, open: Open): PanelReturn => {
+  const request = model.lastPlaceRequest + 1
+  return {
+    model: modifyFields(model, { lastPlaceRequest: () => request }),
+    commands: [SearchPlaces({ query: open.fields.location, request })],
+  }
+}
+
+/** Shows the suggestions Rust gave, if they answer the latest request. */
+const showPlaces = (
+  model: Model,
+  request: number,
+  places: PlaceList,
+): PanelReturn =>
+  request === model.lastPlaceRequest
+    ? whenOpen(model, open => ({
+        model: modifyFields(model, {
+          panel: () => modifyFields(open, { places: () => places }),
+        }),
+      }))
+    : { model }
+
+/** Moves the highlight: down from the field onto the first suggestion and on to the last, up back to
+ *  the field. Down with no suggestions shown asks for them. */
+const moveHighlight = (model: Model, direction: 'down' | 'up'): PanelReturn =>
+  whenOpen(model, open =>
+    PlaceList.match(open.places, {
+      Hidden: () => (direction === 'down' ? askPlaces(model, open) : { model }),
+      Shown: shown =>
+        Array.match(shown.suggestions, {
+          onEmpty: () => ({ model }),
+          onNonEmpty: suggestions => {
+            const maybeHighlighted: Option.Option<number> =
+              direction === 'down'
+                ? Option.some(
+                    Option.match(shown.maybeHighlighted, {
+                      onNone: () => 0,
+                      onSome: index =>
+                        Math.min(index + 1, suggestions.length - 1),
+                    }),
+                  )
+                : Option.flatMap(shown.maybeHighlighted, index =>
+                    Option.liftPredicate(index - 1, previous => previous >= 0),
+                  )
+            return {
+              model: modifyFields(model, {
+                panel: () =>
+                  modifyFields(open, {
+                    places: () =>
+                      modifyFields(shown, {
+                        maybeHighlighted: () => maybeHighlighted,
+                      }),
+                  }),
+              }),
+            }
+          },
+        }),
+    }),
+  )
+
+/** Takes suggestion `index` as the location, where it is with it, and puts the list away with focus
+ *  back in the field. */
+const choosePlace = (model: Model, index: number): PanelReturn =>
+  whenOpen(model, open =>
+    PlaceList.guards.Shown(open.places)
+      ? Option.match(Array.get(open.places.suggestions, index), {
+          onNone: () => ({ model }),
+          onSome: ({ place }) =>
+            Update.combine(model, [
+              stepModel =>
+                edit(stepModel, {
+                  location: () => place.label,
+                  maybeLatLon: () => Option.fromNullishOr(place.latLon),
+                }),
+              hidePlaces,
+              stepModel => ({ model: stepModel, commands: [FocusLocation()] }),
+            ]),
+        })
+      : { model },
+  )
+
+const refuseOpen = (model: Model, refusal: OpenRefusal): PanelReturn =>
+  whenOpen(model, open => ({
+    model: modifyFields(model, {
+      panel: () =>
+        modifyFields(open, { maybeOpenRefusal: () => Option.some(refusal) }),
+    }),
+  }))
+
+/** Asks the system to open something, a refusal shown for an earlier one gone. */
+const openOutside = (
+  model: Model,
+  command: (
+    open: Open,
+  ) => NonNullable<Update.Return<Model, Message>['commands']>,
+): UpdateReturn =>
+  whenOpen(model, open => ({
+    model: modifyFields(model, {
+      panel: () =>
+        modifyFields(open, { maybeOpenRefusal: () => Option.none() }),
+    }),
+    commands: command(open),
+  }))
 const modifyDraft = makeModifyFieldsFor<Fields>()
 
 /** Changes fields; a refusal shown for the old values goes, since Rust has not seen the new ones, and
@@ -415,7 +639,7 @@ const modifyDraft = makeModifyFieldsFor<Fields>()
 const edit = (
   model: Model,
   changes: Parameters<typeof modifyDraft>[1],
-): UpdateReturn =>
+): PanelReturn =>
   whenOpen(model, open => {
     const fields = modifyDraft(open.fields, changes)
     const maybeInput = previewInputOf(fields, open.target)
@@ -444,6 +668,7 @@ const edit = (
           modifyFields(open, {
             fields: () => fields,
             preview: () => preview,
+            maybeOpenRefusal: () => Option.none(),
             saving: saving =>
               Saving.guards.Failed(saving) || Saving.guards.Choosing(saving)
                 ? Saving.Idle()
@@ -711,6 +936,7 @@ const inputOf = (fields: Fields): EventInput => ({
   when: whenOf(fields),
   completable: fields.completable,
   location: fields.location,
+  ...latLonOf(fields),
   description: fields.description,
   ...(fields.repeat.mode === 'none'
     ? {}
@@ -726,6 +952,25 @@ const changedOrNull = <A>(original: A, value: A): A | null =>
 const isSameRepeat = Schema.toEquivalence(Repeat)
 const isSameRepeatFields = Schema.toEquivalence(RepeatFields)
 const isSameEnd = Schema.toEquivalence(End)
+const isSameLatLon = Schema.toEquivalence(Schema.Option(LatLon))
+
+/** Where the place is, sent only for one picked from the suggestions. */
+const latLonOf = (fields: Fields): { locationLatLon?: LatLon } =>
+  Option.match(fields.maybeLatLon, {
+    onNone: () => ({}),
+    onSome: locationLatLon => ({ locationLatLon }),
+  })
+
+/** The place goes when its text or where it is changed: picking a suggestion named as the place
+ *  typed before adds where it is. */
+const placePatchOf = (
+  original: Fields,
+  fields: Fields,
+): Pick<EventPatch, 'location' | 'locationLatLon'> =>
+  original.location === fields.location &&
+  isSameLatLon(original.maybeLatLon, fields.maybeLatLon)
+    ? { location: null }
+    : { location: fields.location, ...latLonOf(fields) }
 
 /** The repeat and its end go only when they changed, each on its own. Untouched repeat fields keep
  *  the repeat as saved even when the start moved, so moving one occurrence of "the 2nd Tuesday" does
@@ -747,7 +992,7 @@ const patchOf = (original: Fields, fields: Fields): EventPatch => {
     title: changedOrNull(original.title, fields.title),
     when: isSameWhen(whenOf(original), when) ? null : when,
     completable: changedOrNull(original.completable, fields.completable),
-    location: changedOrNull(original.location, fields.location),
+    ...placePatchOf(original, fields),
     description: changedOrNull(original.description, fields.description),
     ...(isRepeatKept ? {} : { repeat }),
     ...(isSameEnd(endOf(original.repeat), end) ? {} : { end }),

@@ -33,7 +33,7 @@ keys+=(w)
 
 out=$(mktemp)
 env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$data" \
-    xvfb-run -a -s "-screen 0 900x700x24" bash -c '
+    xvfb-run -a -s "-screen 0 1200x800x24" bash -c '
         out=$1; shift
         target/debug/caldr >"$out" 2>&1 & app=$!
         sleep "${CALDR_NAV_WAIT:-8}"

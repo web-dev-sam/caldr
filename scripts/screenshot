@@ -11,9 +11,10 @@ mkdir -p "$(dirname "$out")" "$data"
 log=$(mktemp)
 cargo tauri build --debug --no-bundle >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
 
-# X11 with software rendering: the virtual display has no GPU and no Wayland.
+# X11 with software rendering: the virtual display has no GPU and no Wayland. The screen is the window's
+# default size (`src-tauri/tauri.conf.json`), so the picture shows what a first start shows.
 env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$data" \
-    xvfb-run -a -s "-screen 0 900x700x24" bash -c '
+    xvfb-run -a -s "-screen 0 1200x800x24" bash -c '
         target/debug/caldr >"$2" 2>&1 & app=$!
         sleep "${CALDR_SCREENSHOT_WAIT:-8}"
         import -window root "$1"

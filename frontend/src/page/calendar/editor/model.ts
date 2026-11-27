@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
-import { Occurrence, Scope } from '../../../backend'
+import { LatLon, Occurrence, PlaceSuggestions, Scope } from '../../../backend'
 import { RepeatFields } from './repeat'
 
 // MODEL
@@ -26,6 +26,8 @@ export const Fields = Schema.Struct({
   /** The zone a timed event is set in: the home zone for new ones. */
   zone: Schema.String,
   location: Schema.String,
+  /** Where `location` is, when it was picked from the suggestions; typing in the field drops it. */
+  maybeLatLon: Schema.Option(LatLon),
   description: Schema.String,
   /** "Can be checked off". */
   completable: Schema.Boolean,
@@ -67,6 +69,26 @@ export const PreviewData = AsyncData.Schema(
 )
 export type PreviewData = typeof PreviewData.schema.Type
 
+/** The location field's suggestions as Rust answered them for the text typed: past places first.
+ *  `maybeHighlighted` is the one the arrow keys are on; `maybeNote` says quietly that search is
+ *  offline (only past places answered) or why nothing could be asked. */
+export const PlaceList = defineTaggedUnion({
+  Hidden: {},
+  Shown: {
+    suggestions: PlaceSuggestions.fields.suggestions,
+    maybeHighlighted: Schema.Option(Schema.Number),
+    maybeNote: Schema.Option(Schema.String),
+  },
+})
+export type PlaceList = typeof PlaceList.Type
+
+/** What the system would not open, the place in maps or a link from the description, and why. */
+export const OpenRefusal = Schema.Struct({
+  of: Schema.Literals(['place', 'link']),
+  reason: Schema.String,
+})
+export type OpenRefusal = typeof OpenRefusal.Type
+
 export const Panel = defineTaggedUnion({
   Closed: {},
   /** `opener` is the id of the control that opened the panel; focus goes back to it on close. */
@@ -75,6 +97,8 @@ export const Panel = defineTaggedUnion({
     fields: Fields,
     saving: Saving,
     preview: PreviewData.schema,
+    places: PlaceList,
+    maybeOpenRefusal: Schema.Option(OpenRefusal),
     opener: Schema.String,
   },
 })
@@ -88,5 +112,7 @@ export const Model = Schema.Struct({
   lastSaveRequest: Schema.Number,
   /** Numbers the preview requests, so an answer for fields changed since is dropped. */
   lastPreviewRequest: Schema.Number,
+  /** Numbers the place searches, so an answer for text typed over since is dropped. */
+  lastPlaceRequest: Schema.Number,
 })
 export type Model = typeof Model.Type

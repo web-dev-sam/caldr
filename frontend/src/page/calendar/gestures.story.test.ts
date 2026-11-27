@@ -613,11 +613,11 @@ describe('moving and resizing with a mouse', () => {
     )
   })
 
-  test('dragging the bottom edge changes the length, keeping at least 10 minutes', () => {
+  test('a press on the bottom edge takes the end: dragging it changes the length, keeping at least 10 minutes', () => {
     story(
       update,
       given(weekShown),
-      pressDentist(mouse(5, 450, 330), 'edge'),
+      pressDentist(mouse(5, 450, 330)),
       located(5, 3, 9 * 60 + 30),
       moveTo(mouseId, 450, 380, 4, 10 * 60 + 3),
       model(model => {

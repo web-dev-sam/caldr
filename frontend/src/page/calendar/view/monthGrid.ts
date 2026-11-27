@@ -263,7 +263,7 @@ const barView = (
     [
       h.Role('listitem'),
       // NOTE: a flex box, so the bar fills its lane instead of sitting on a text line's baseline.
-      h.Class(cn('relative flex min-w-0 px-0.5', looks.event)),
+      h.Class('relative flex min-w-0 px-0.5'),
       h.Style({
         gridColumn: `${bar.firstDay - weekFirstDay + 1} / span ${bar.days}`,
         gridRow: String(bar.row + 2),
@@ -368,7 +368,7 @@ const chipView = (
   const looks = checkStateLooks[checkStateOf(occurrence, isCompleted)]
   return h.keyed('div')(
     `${occurrenceName(occurrence)}-${block.day}`,
-    [h.Role('listitem'), h.Class(cn('relative flex min-w-0', looks.event))],
+    [h.Role('listitem'), h.Class('relative flex min-w-0')],
     [
       chipButtonView(
         occurrence,
@@ -379,9 +379,15 @@ const chipView = (
           h.span(
             [h.Class('hidden truncate sm:block')],
             [
+              // NOTE: the font's colon sits tight between tabular digits at this size and the time
+              // read as `0630`; it gets a little room of its own.
               h.span(
-                [h.Class('tracking-wide tabular-nums text-foreground/70')],
-                [start],
+                [h.Class('tabular-nums text-foreground/70')],
+                [
+                  start.slice(0, 2),
+                  h.span([h.Class('px-[0.12em]')], [':']),
+                  start.slice(3),
+                ],
               ),
               ' ',
               h.span([h.Class(looks.title)], [occurrence.title]),

@@ -7,11 +7,15 @@ import {
   EventInput,
   EventPatch,
   Occurrence,
+  Place,
   Repeat,
   Scope,
   addEvent,
   editOccurrence,
+  openLink,
+  openPlace,
   previewRepeat,
+  searchPlaces,
   updateEvent,
 } from '../../../backend'
 import { deleteFor } from '../series'
@@ -22,6 +26,7 @@ import { Message } from './message'
 export const titleInputId = 'event-title'
 export const saveButtonId = 'event-save'
 export const deleteButtonId = 'event-delete'
+export const locationInputId = 'event-location'
 /** Starts the ids of the panel's "which occurrences?" buttons. */
 export const scopeChoiceId = 'event-scope'
 
@@ -154,6 +159,68 @@ export const PreviewRepeat = Command.define('PreviewRepeat', {
       Effect.map(starts => Message.SucceededPreviewRepeat({ request, starts })),
       Effect.catch(reason =>
         Effect.succeed(Message.FailedPreviewRepeat({ request, reason })),
+      ),
+    ),
+})
+
+/** How long typing in the location field rests before Rust is asked for suggestions. */
+const placePause = Duration.millis(250)
+
+/** Waits for the location field to rest; the update asks for suggestions only if `request` is still
+ *  the latest change. */
+export const WaitForPlacePause = Command.define('WaitForPlacePause', {
+  args: { request: Schema.Number },
+  messages: [Message.CompletedWaitForPlacePause],
+  execute: ({ request }) =>
+    Effect.sleep(placePause).pipe(
+      Effect.as(Message.CompletedWaitForPlacePause({ request })),
+    ),
+})
+
+/** The location field's suggestions for `query`: past places, and search results once Rust searches. */
+export const SearchPlaces = Command.define('SearchPlaces', {
+  args: { query: Schema.String, request: Schema.Number },
+  messages: [Message.SucceededSearchPlaces, Message.FailedSearchPlaces],
+  execute: ({ query, request }) =>
+    searchPlaces(query).pipe(
+      Effect.map(suggestions =>
+        Message.SucceededSearchPlaces({ request, suggestions }),
+      ),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSearchPlaces({ request, reason })),
+      ),
+    ),
+})
+
+/** Back to the location field after a suggestion was clicked. */
+export const FocusLocation = Command.define('FocusLocation', {
+  messages: [Message.CompletedFocusLocation],
+  execute: Dom.focus(`#${locationInputId}`).pipe(
+    Effect.ignore,
+    Effect.as(Message.CompletedFocusLocation()),
+  ),
+})
+
+export const OpenPlace = Command.define('OpenPlace', {
+  args: { place: Place },
+  messages: [Message.SucceededOpenPlace, Message.FailedOpenPlace],
+  execute: ({ place }) =>
+    openPlace(place).pipe(
+      Effect.as(Message.SucceededOpenPlace()),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedOpenPlace({ reason })),
+      ),
+    ),
+})
+
+export const OpenLink = Command.define('OpenLink', {
+  args: { url: Schema.String },
+  messages: [Message.SucceededOpenLink, Message.FailedOpenLink],
+  execute: ({ url }) =>
+    openLink(url).pipe(
+      Effect.as(Message.SucceededOpenLink()),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedOpenLink({ reason })),
       ),
     ),
 })

@@ -1,6 +1,7 @@
-import { Array, Option } from 'effect'
+import { Array, Option, String } from 'effect'
 import { Submodel } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
+import { History, MapPin, MapPinned } from 'lucide'
 
 import { button } from '@/components/ui/button'
 import {
@@ -9,22 +10,27 @@ import {
   inputLabelClass,
   inputWrapperClass,
 } from '@/components/ui/input'
+import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 
-import { type Type } from '../../../backend'
+import { type PlaceSuggestion, type Type } from '../../../backend'
 import { scopeChoiceView } from '../view/scopeChoice'
 import {
   deleteButtonId,
+  locationInputId,
   saveButtonId,
   scopeChoiceId,
   titleInputId,
 } from './command'
+import { linksIn } from './links'
 import { Message } from './message'
 import {
   type Fields,
   type Model,
   type Open,
+  type OpenRefusal,
   Panel,
+  PlaceList,
   Saving,
   Target,
 } from './model'
@@ -109,32 +115,8 @@ const panelView = (
           timingView(fields, inputs.homeZone, h),
           repeatView(fields, open.preview, h),
           completableView(open, h),
-          input(
-            {
-              id: 'event-location',
-              label: 'Location',
-              value: fields.location,
-              onInput: value => Message.UpdatedLocation({ value }),
-              attributes: [h.Autocomplete('off')],
-            },
-            h,
-          ),
-          h.div(
-            [h.Class(inputWrapperClass)],
-            [
-              h.label(
-                [h.For('event-description'), h.Class(inputLabelClass)],
-                ['Description'],
-              ),
-              h.textarea([
-                h.Id('event-description'),
-                h.Rows(4),
-                h.Value(fields.description),
-                h.Class(cn(inputClass, 'h-auto resize-y py-1.5')),
-                h.OnInput(value => Message.UpdatedDescription({ value })),
-              ]),
-            ],
-          ),
+          locationView(open, h),
+          descriptionView(open, h),
           Option.match(maybeRefusal, {
             onNone: () => h.empty,
             onSome: reason =>
@@ -167,6 +149,243 @@ const panelView = (
     ],
   )
 }
+
+const placesListId = 'event-places'
+const placeOptionId = (index: number) => `event-place-${index}`
+const placeRefusalId = 'event-place-refusal'
+
+/** The location as typed, with suggestions as Rust answers them (past places first): ↓ and ↑ move
+ *  through them, Enter or a click takes one, Escape puts them away and leaves the panel open. A saved
+ *  event's place opens in the system's maps. */
+// NOTE: a combobox of its own rather than @foldkit/ui's Combobox, which picks from its items: on
+// close or blur it puts the input back to the chosen item's text, while a location is free text that
+// a suggestion only fills in.
+const locationView = (open: Open, h: HtmlBuilder<Message>): Html => {
+  const { fields, places } = open
+  const maybeShown = Option.liftPredicate(places, PlaceList.guards.Shown)
+  const isExpanded = Option.exists(maybeShown, shown =>
+    Array.isReadonlyArrayNonEmpty(shown.suggestions),
+  )
+  const maybeHighlighted = Option.flatMap(
+    maybeShown,
+    shown => shown.maybeHighlighted,
+  )
+  const maybeRefusal = Option.filter(
+    open.maybeOpenRefusal,
+    refusal => refusal.of === 'place',
+  )
+  const canOpen =
+    Target.guards.Existing(open.target) &&
+    String.isNonEmpty(String.trim(fields.location))
+  return h.div(
+    [
+      h.Id('event-location-field'),
+      h.Class(cn(inputWrapperClass, 'relative')),
+      h.OnFocusLeave(Message.LeftLocation()),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-baseline justify-between gap-2')],
+        [
+          h.label(
+            [h.For(locationInputId), h.Class(inputLabelClass)],
+            ['Location'],
+          ),
+          // NOTE: the live region stays while the panel is open, so a note filled in later is
+          // announced; beside the label, the suggestions never cover it.
+          h.p(
+            [
+              h.AriaLive('polite'),
+              h.Class('truncate text-xs text-muted-foreground'),
+            ],
+            Array.fromOption(
+              Option.flatMap(maybeShown, shown => shown.maybeNote),
+            ),
+          ),
+        ],
+      ),
+      h.div(
+        [h.Class('flex items-center gap-1')],
+        [
+          h.input([
+            h.Id(locationInputId),
+            h.Type('text'),
+            h.Value(fields.location),
+            h.Autocomplete('off'),
+            h.Role('combobox'),
+            h.AriaAutocomplete('list'),
+            h.AriaExpanded(isExpanded),
+            h.AriaControls(placesListId),
+            ...Option.match(maybeHighlighted, {
+              onNone: () => [],
+              onSome: index => [h.AriaActiveDescendant(placeOptionId(index))],
+            }),
+            ...(Option.isSome(maybeRefusal)
+              ? [h.AriaDescribedBy(placeRefusalId)]
+              : []),
+            h.Class(inputClass),
+            h.OnInput(value => Message.UpdatedLocation({ value })),
+            h.OnKeyDownPreventDefault(key =>
+              key === 'ArrowDown'
+                ? Option.some(Message.PressedPlaceArrow({ direction: 'down' }))
+                : key === 'ArrowUp' && isExpanded
+                  ? Option.some(Message.PressedPlaceArrow({ direction: 'up' }))
+                  : key === 'Enter' && isExpanded
+                    ? Option.map(maybeHighlighted, index =>
+                        Message.ChosePlace({ index }),
+                      )
+                    : Option.none(),
+            ),
+          ]),
+          canOpen
+            ? button(
+                {
+                  onClick: Message.ClickedOpenPlace(),
+                  variant: 'ghost',
+                  size: 'icon-sm',
+                  attributes: [
+                    h.AriaLabel('Open in maps'),
+                    h.Title('Open in maps'),
+                  ],
+                },
+                icon(h, MapPinned),
+                h,
+              )
+            : h.empty,
+        ],
+      ),
+      Option.match(maybeShown, {
+        onNone: () => h.empty,
+        onSome: shown => placesView(shown, h),
+      }),
+      refusalView(placeRefusalId, maybeRefusal, h),
+    ],
+  )
+}
+
+const placesView = (
+  shown: typeof PlaceList.Shown.Type,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Array.match(shown.suggestions, {
+    onEmpty: () => h.empty,
+    onNonEmpty: suggestions =>
+      h.ul(
+        [
+          h.Id(placesListId),
+          h.Role('listbox'),
+          h.AriaLabel('Suggested places'),
+          h.Class(
+            'absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-md border border-foreground/10 bg-popover p-1 text-sm text-popover-foreground shadow-md',
+          ),
+        ],
+        Array.map(suggestions, (suggestion, index) =>
+          placeOptionView(
+            suggestion,
+            index,
+            Option.contains(shown.maybeHighlighted, index),
+            h,
+          ),
+        ),
+      ),
+  })
+
+const placeOptionView = (
+  suggestion: PlaceSuggestion,
+  index: number,
+  isHighlighted: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.li(
+    [
+      h.Id(placeOptionId(index)),
+      h.Role('option'),
+      h.Tabindex(-1),
+      h.AriaSelected(isHighlighted),
+      h.Class(
+        cn(
+          'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 outline-none hover:bg-accent',
+          isHighlighted && 'bg-accent text-accent-foreground',
+        ),
+      ),
+      h.OnClick(Message.ChosePlace({ index })),
+    ],
+    [
+      icon(
+        h,
+        suggestion.source === 'past' ? History : MapPin,
+        'size-3.5 text-muted-foreground',
+      ),
+      h.span([h.Class('truncate')], [suggestion.place.label]),
+    ],
+  )
+
+const linkRefusalId = 'event-link-refusal'
+
+/** The description as plain text, and below it the web and email addresses in it, each opening in
+ *  the browser or mail app. Nothing in it is read as markup. */
+const descriptionView = (open: Open, h: HtmlBuilder<Message>): Html => {
+  const maybeRefusal = Option.filter(
+    open.maybeOpenRefusal,
+    refusal => refusal.of === 'link',
+  )
+  return h.div(
+    [h.Class(inputWrapperClass)],
+    [
+      h.label(
+        [h.For('event-description'), h.Class(inputLabelClass)],
+        ['Description'],
+      ),
+      h.textarea([
+        h.Id('event-description'),
+        h.Rows(4),
+        h.Value(open.fields.description),
+        h.Class(cn(inputClass, 'h-auto resize-y py-1.5')),
+        h.OnInput(value => Message.UpdatedDescription({ value })),
+      ]),
+      Array.match(linksIn(open.fields.description), {
+        onEmpty: () => h.empty,
+        onNonEmpty: links =>
+          h.ul(
+            [h.AriaLabel('Links'), h.Class('flex flex-col items-start')],
+            Array.map(links, link =>
+              h.keyed('li')(
+                link.url,
+                [h.Class('max-w-full')],
+                [
+                  button(
+                    {
+                      onClick: Message.ClickedLink({ url: link.url }),
+                      variant: 'link',
+                      size: 'xs',
+                      className: 'h-auto max-w-full px-0 py-0.5 font-normal',
+                    },
+                    h.span([h.Class('truncate')], [link.text]),
+                    h,
+                  ),
+                ],
+              ),
+            ),
+          ),
+      }),
+      refusalView(linkRefusalId, maybeRefusal, h),
+    ],
+  )
+}
+
+const refusalView = (
+  id: string,
+  maybeRefusal: Option.Option<OpenRefusal>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Option.match(maybeRefusal, {
+    onNone: () => h.empty,
+    onSome: ({ reason }) =>
+      h.p(
+        [h.Id(id), h.Role('alert'), h.Class('text-xs text-destructive')],
+        [reason],
+      ),
+  })
 
 /** Save and Cancel (Discard for a draft), and Delete for a saved event. */
 const actionsView = (open: Open, h: HtmlBuilder<Message>): Html => {

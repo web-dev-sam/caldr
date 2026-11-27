@@ -84,8 +84,8 @@ const nextFrameStart: Effect.Effect<number> = Effect.callback<number>(
   },
 )
 
-/** Dev builds only: logs `nav-timing <ms> <view> <date> cache hit|miss (frame <ms>, dom <ms>)` to the
- *  console and the app's terminal: from the key press to the first frame painted with the new place's
+/** Dev builds only: sends `nav-timing <ms> <view> <date> cache hit|miss (frame <ms>, dom <ms>)` to the
+ *  app's terminal: from the key press to the first frame painted with the new place's
  *  grid, and on the way to the start of the frame that renders it and to the DOM patched. What lies
  *  between the frame's start and the paint is the page's work; before it, the wait for the frame. */
 export const LogNavTiming = Command.define('LogNavTiming', {
@@ -101,7 +101,6 @@ export const LogNavTiming = Command.define('LogNavTiming', {
       yield* afterFramePainted
       const cache = isCacheHit ? 'hit' : 'miss'
       const line = `nav-timing ${since(performance.now())} ${place.view} ${place.date} cache ${cache} (frame ${since(frameStart)}, dom ${since(patched)})`
-      console.log(line)
       yield* logNavTiming(line)
       return Message.CompletedLogNavTiming()
     }),

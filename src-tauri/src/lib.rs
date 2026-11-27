@@ -116,11 +116,15 @@ pub fn run() {
             }
             let device = settings::DeviceState::new(device);
             app.manage(device.clone());
-            let store = Store::open(
+            let mut store = Store::open(
                 folder.join(DOCUMENT_FILE),
                 zones::SystemZones,
                 jiff::Timestamp::now(),
             )?;
+            // A fresh document gets one type, so the first click on the grid makes an event.
+            if let Err(error) = store.add_first_type() {
+                eprintln!("caldr: {error}");
+            }
             let shared = Shared::new(store);
             app.manage(shared.clone());
             // Its first pass reads the document just opened; later ones follow every change.

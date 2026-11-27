@@ -6,6 +6,10 @@ import { type Clock, type GridView, type TimeGrid } from '../../backend'
 
 export const minutesPerDay = 24 * 60
 
+/** Time-grid blocks are drawn at least this tall, the length Rust's overlap rule gives a shorter
+ *  event. */
+export const shortestBlockMinutes = 20
+
 /** `YYYY-MM-DD` of a civil date-time. */
 export const dateOf = (dateTime: string): string => dateTime.slice(0, 10)
 

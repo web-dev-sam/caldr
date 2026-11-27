@@ -1,4 +1,4 @@
-import { Array, Option } from 'effect'
+import { Array, Option, String } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
@@ -9,6 +9,7 @@ import {
   type Occurrence,
   type Scope,
   type TimeGrid,
+  type Type,
 } from '../../../backend'
 import { scopeChoiceId, undoButtonId } from '../command'
 import * as Editor from '../editor'
@@ -109,52 +110,101 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
           ),
         ],
       ),
-    onData: grid => {
-      const types = AsyncData.getOrElse(model.types, () => [])
-      const maybeClock = AsyncData.getData(model.clock)
-      const common = {
-        grid,
-        colorOf: (typeId: string) =>
-          Option.match(
-            Array.findFirst(types, type => type.id === typeId),
-            {
-              onNone: (): Color => 'slate',
-              onSome: type => type.color,
-            },
-          ),
-        maybeToday: Option.map(maybeClock, today),
-        isCompleted: (occurrence: Occurrence) =>
-          isShownCompleted(model.checkOffs, occurrence),
-        maybeOpenOccurrence: Editor.Panel.match(model.editor.panel, {
-          Closed: () => Option.none(),
-          Open: ({ target }) =>
-            Editor.Target.guards.Existing(target)
-              ? Option.some(target.occurrence)
-              : Option.none(),
-        }),
-      }
-      return grid.view === 'month'
+    onData: grid =>
+      grid.view === 'month'
         ? monthGridView(
-            { ...common, maybeDraft: monthDraftOf(model.editor, grid) },
-            h,
-          )
-        : timeGridView(
             {
-              ...common,
-              nowMinute: Option.match(maybeClock, {
-                onNone: () => 0,
-                onSome: clock => minuteOf(clock.now),
-              }),
-              maybeDraft: Option.orElse(creatingDraftOf(model.gesture), () =>
-                draftOf(model.editor, grid),
+              ...gridInputsOf(
+                grid,
+                AsyncData.getOrElse(model.types, () => noTypes),
+                model.checkOffs,
+                todayOf(model),
+                model.editor,
               ),
-              floating: floatingOf(model, grid),
-              maybeDragCursor: dragCursorOf(model.gesture),
+              maybeDraft: monthDraftOf(model.editor, grid),
             },
             h,
           )
-    },
+        : timeGridOf(
+            grid,
+            AsyncData.getOrElse(model.types, () => noTypes),
+            model.checkOffs,
+            todayOf(model),
+            Option.match(AsyncData.getData(model.clock), {
+              onNone: () => 0,
+              onSome: clock => minuteOf(clock.now),
+            }),
+            model.editor,
+            model.gesture,
+            model.scopePrompt,
+            model.drops,
+            h,
+          ),
   })
+
+const noTypes: ReadonlyArray<Type> = []
+
+/** Today's date on the home clock, or `''` before the clock arrives. */
+const todayOf = (model: Model): string =>
+  Option.match(AsyncData.getData(model.clock), {
+    onNone: () => '',
+    onSome: today,
+  })
+
+/** What the week, day and month grids share, from the Model's own values. */
+const gridInputsOf = (
+  grid: TimeGrid,
+  types: ReadonlyArray<Type>,
+  checkOffs: Model['checkOffs'],
+  todayDate: string,
+  editor: Editor.Model,
+) => ({
+  grid,
+  colorOf: (typeId: string) =>
+    Option.match(
+      Array.findFirst(types, type => type.id === typeId),
+      {
+        onNone: (): Color => 'slate',
+        onSome: type => type.color,
+      },
+    ),
+  maybeToday: Option.liftPredicate(todayDate, String.isNonEmpty),
+  isCompleted: (occurrence: Occurrence) =>
+    isShownCompleted(checkOffs, occurrence),
+  maybeOpenOccurrence: Editor.Panel.match(editor.panel, {
+    Closed: () => Option.none(),
+    Open: ({ target }) =>
+      Editor.Target.guards.Existing(target)
+        ? Option.some(target.occurrence)
+        : Option.none(),
+  }),
+})
+
+const timeGridOf = (
+  grid: TimeGrid,
+  types: ReadonlyArray<Type>,
+  checkOffs: Model['checkOffs'],
+  todayDate: string,
+  nowMinute: number,
+  editor: Editor.Model,
+  gesture: Gesture,
+  scopePrompt: ScopePrompt,
+  drops: Model['drops'],
+  h: HtmlBuilder<Message>,
+): Html =>
+  timeGridView(
+    {
+      ...gridInputsOf(grid, types, checkOffs, todayDate, editor),
+      nowMinute,
+      maybeDraft: Option.orElse(creatingDraftOf(gesture), () =>
+        draftOf(editor, grid),
+      ),
+      floating: floatingOf(gesture, scopePrompt, drops, grid),
+      maybeDragCursor: dragCursorOf(gesture),
+      isPanelOpen: Editor.Panel.guards.Open(editor.panel),
+    },
+    h,
+  )
 
 /** A new event in the panel, as a chip on its day if that day is shown. */
 const monthDraftOf = (
@@ -230,9 +280,14 @@ const dragCursorOf = (gesture: Gesture): Option.Option<'grabbing' | 'resize'> =>
 /** Events drawn away from their blocks: the one a gesture holds (a lifted one stays raised while a
  *  finger presses it again), one dropped while it asks which occurrences the move is for, and the
  *  dropped ones on their way to Rust. */
-const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
+const floatingOf = (
+  gesture: Gesture,
+  scopePrompt: ScopePrompt,
+  drops: Model['drops'],
+  grid: TimeGrid,
+): ReadonlyArray<Floating> => {
   const held: ReadonlyArray<Floating> = Gesture.matchOrElse(
-    model.gesture,
+    gesture,
     {
       Dragging: ({ grabbed, start, end, kind }): ReadonlyArray<Floating> => [
         {
@@ -251,12 +306,12 @@ const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
           : [],
     },
     (): ReadonlyArray<Floating> =>
-      ScopePrompt.guards.Moving(model.scopePrompt)
+      ScopePrompt.guards.Moving(scopePrompt)
         ? [
             {
-              occurrence: model.scopePrompt.grabbed.occurrence,
-              start: model.scopePrompt.start,
-              end: model.scopePrompt.end,
+              occurrence: scopePrompt.grabbed.occurrence,
+              start: scopePrompt.start,
+              end: scopePrompt.end,
               look: 'dropped',
             },
           ]
@@ -265,7 +320,7 @@ const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
   const dropped: ReadonlyArray<Floating> = Option.match(Array.head(grid.days), {
     onNone: () => [],
     onSome: firstDay =>
-      Array.map(model.drops, dropped => ({
+      Array.map(drops, dropped => ({
         occurrence: dropped.occurrence,
         start: minutesFrom(firstDay, dropped.start),
         end: minutesFrom(firstDay, dropped.end),

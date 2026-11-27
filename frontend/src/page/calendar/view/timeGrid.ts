@@ -26,6 +26,7 @@ import {
   minuteOf,
   minutesFrom,
   minutesPerDay,
+  shortestBlockMinutes,
   weekdayName,
 } from '../time'
 import {
@@ -71,9 +72,14 @@ export type TimeGridInputs = Readonly<{
   floating: ReadonlyArray<Floating>
   /** The pointer while a mouse or pen drags: moving an event, or setting a time. */
   maybeDragCursor: Option.Option<'grabbing' | 'resize'>
+  /** Whether the editor panel sits beside the grid, narrowing its columns on a wide window. */
+  isPanelOpen: boolean
 }>
 
 const hourRem = 3
+
+/** The column of hour labels down the side. */
+const labelsWidth = '3.5rem'
 
 const percentOfDay = (minutes: number): string =>
   `${(minutes / minutesPerDay) * 100}%`
@@ -86,7 +92,7 @@ export const timeGridView = (
   inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
 ): Html => {
-  const columns = `3.5rem repeat(${inputs.grid.days.length}, minmax(0, 1fr))`
+  const columns = `${labelsWidth} repeat(${inputs.grid.days.length}, minmax(0, 1fr))`
   return h.div(
     [
       h.Id(gridScrollerId),
@@ -117,6 +123,9 @@ export const timeGridView = (
                 dayHeaderView(
                   date,
                   Option.contains(inputs.maybeToday, date),
+                  inputs.grid.days.length > 1
+                    ? narrowWeekdayClass(inputs.isPanelOpen)
+                    : '',
                   h,
                 ),
               ),
@@ -131,9 +140,15 @@ export const timeGridView = (
         [
           h.Id(gridHoursId),
           h.Class('relative grid'),
+          // NOTE: one gradient draws every hour line across the day columns, past the labels.
           h.Style({
             gridTemplateColumns: columns,
             height: `${24 * hourRem}rem`,
+            backgroundImage:
+              'linear-gradient(to bottom, var(--border) 1px, transparent 1px)',
+            backgroundSize: `calc(100% - ${labelsWidth}) ${hourRem}rem`,
+            backgroundPosition: 'right top',
+            backgroundRepeat: 'repeat-y',
           }),
         ],
         [
@@ -148,15 +163,24 @@ export const timeGridView = (
   )
 }
 
-// NOTE: a column too narrow for the weekday beside the number (under 4rem) shows the number alone; the
-// weekday stays for screen readers.
+/** Where a week's columns get too narrow (under 4rem) for the weekday beside the number: below 504 px
+ *  with no sidebar, and from `sm` up beside the sidebar (240 px) to 768 px, or beside the open panel
+ *  (320 px, the sidebar a drawer) to 824 px. */
+const narrowWeekdayClass = (isPanelOpen: boolean): string =>
+  isPanelOpen
+    ? 'max-[504px]:sr-only sm:max-[824px]:sr-only'
+    : 'max-[504px]:sr-only sm:max-md:sr-only'
+
+// NOTE: a column too narrow for the weekday beside the number shows the number alone; the weekday
+// stays for screen readers.
 const dayHeaderView = (
   date: string,
   isToday: boolean,
+  weekdayClass: string,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.div(
-    [h.Class('@container min-w-0')],
+    [h.Class('min-w-0')],
     [
       h.div(
         [
@@ -165,7 +189,7 @@ const dayHeaderView = (
           ),
         ],
         [
-          h.span([h.Class('@max-[4rem]:sr-only')], [weekdayName(date)]),
+          h.span([h.Class(weekdayClass)], [weekdayName(date)]),
           h.span(
             [
               h.Class(
@@ -229,7 +253,7 @@ const allDayBarView = (
     occurrenceName(occurrence),
     [
       h.Role('listitem'),
-      h.Class(cn('relative flex min-w-0 px-0.5', looks.event)),
+      h.Class('relative flex min-w-0 px-0.5'),
       h.Style({
         gridColumn: `${bar.firstDay + 1} / span ${bar.days}`,
         gridRow: String(bar.row + 1),
@@ -289,14 +313,7 @@ const dayColumnView = (
   const isToday = Option.contains(inputs.maybeToday, date)
   const blocks = Array.filter(inputs.grid.timed, block => block.day === day)
   return h.div(
-    [
-      h.Class('relative border-l border-border'),
-      h.Style({
-        backgroundImage:
-          'linear-gradient(to bottom, var(--border) 1px, transparent 1px)',
-        backgroundSize: `100% ${hourRem}rem`,
-      }),
-    ],
+    [h.Class('relative border-l border-border')],
     [
       h.div([
         h.Id(slotLayerId(date)),
@@ -347,8 +364,11 @@ const dayColumnView = (
   )
 }
 
-/** Blocks are drawn at least this tall, the length Rust's overlap rule gives a shorter event. */
-const shortestBlockMinutes = 20
+/** The bottom edge of a block holding its event's end, under a mouse or pen: a resize cursor and, on
+ *  hover, a grip, drawn by the block's own pseudo-elements. A press there resizes (see `locate`); a
+ *  finger resizes only a lifted event, by its handle. */
+const bottomEdgeLook =
+  'relative before:absolute before:inset-x-1 before:bottom-0 before:h-1.5 pointer-fine:before:cursor-ns-resize after:absolute after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-6 after:rounded-full pointer-fine:hover:after:bg-foreground/40'
 
 /** Below this a block has room for one line: its title and start time side by side. */
 const oneLineBlockMinutes = 40
@@ -359,12 +379,15 @@ const blockHeight = (minutes: number): string =>
 const percentOfDays = (day: number, days: number): string =>
   `${(day / days) * 100}%`
 
-/** A block's title and times: side by side on one line in a short block, else wrapped. */
+/** A block's title and times: side by side on one line in a short block, else wrapped. A week's block
+ *  sharing its day with others, or narrowed by the panel beside the grid (`isStartOnly`), has no room
+ *  for both times: it shows the start alone. */
 const blockContentView = (
   title: string,
   startMinute: number,
   endMinute: number,
   isOneLine: boolean,
+  isStartOnly: boolean,
   titleLook: string,
   h: HtmlBuilder<Message>,
 ): ReadonlyArray<Html> => {
@@ -391,7 +414,7 @@ const blockContentView = (
         // whole, never broken at the dash.
         h.span(
           [h.Class('max-w-full truncate tabular-nums text-foreground/70')],
-          [`${start}–${clockTime(endMinute)}`],
+          [isStartOnly ? start : `${start}–${clockTime(endMinute)}`],
         ),
       ]
 }
@@ -434,8 +457,6 @@ const pressEvent = (
         : Option.none(),
   )
 
-const isMouseOrPen = (pointerType: string): boolean => pointerType !== 'touch'
-
 const isTouch = (pointerType: string): boolean => pointerType === 'touch'
 
 // NOTE: a block that is drawn away (see `Floating`) stays, see-through and out of the pointer's way,
@@ -472,7 +493,6 @@ const timedBlockView = (
       h.Class(
         cn(
           'group pointer-events-auto absolute px-px pb-px',
-          looks.event,
           Array.some(inputs.floating, floating =>
             isSameOccurrence(floating.occurrence, occurrence),
           ) && 'pointer-events-none opacity-0',
@@ -490,12 +510,14 @@ const timedBlockView = (
         occurrence,
         eventElementId(occurrence, Option.some(block.day)),
         `${occurrence.title}, ${times}`,
-        blockLayout(isOneLine),
+        cn(blockLayout(isOneLine), holdsEnd && bottomEdgeLook),
         blockContentView(
           occurrence.title,
           minuteOf(occurrence.start),
           minuteOf(occurrence.end),
           isOneLine,
+          inputs.grid.days.length > 1 &&
+            (block.columns > 1 || inputs.isPanelOpen),
           looks.title,
           h,
         ),
@@ -512,30 +534,9 @@ const timedBlockView = (
             h,
           )
         : h.empty,
-      holdsEnd ? hoverEdgeView(occurrence, h) : h.empty,
     ],
   )
 }
-
-/** The bottom edge of an event under a mouse or pen: a resize cursor, and a grip on hover. A finger
- *  resizes only a lifted event, by its handle. */
-const hoverEdgeView = (occurrence: Occurrence, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [
-      h.AriaHidden(true),
-      h.Class(
-        'absolute inset-x-1 bottom-0 hidden h-1.5 cursor-ns-resize pointer-fine:block',
-      ),
-      pressEvent(occurrence, 'edge', isMouseOrPen, h),
-    ],
-    [
-      h.span([
-        h.Class(
-          'mx-auto block h-0.5 w-6 rounded-full bg-foreground/40 opacity-0 group-hover:opacity-100',
-        ),
-      ]),
-    ],
-  )
 
 /** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel,
  *  and Backspace or Delete on it deletes it. A timed event's block (`isMovable`) also starts a drag. */
@@ -697,7 +698,6 @@ const floatingBlockView = (
               'rounded-md text-xs leading-tight text-foreground',
               blockLayout(isOneLine),
               floatingLooks[look],
-              looks.event,
               looks.fill,
               occurrence.completable && 'pl-5',
             ),
@@ -711,6 +711,7 @@ const floatingBlockView = (
           minuteOfDay(floating.start),
           minuteOfDay(floating.end),
           isOneLine,
+          false,
           looks.title,
           h,
         ),

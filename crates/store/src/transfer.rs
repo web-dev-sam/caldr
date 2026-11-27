@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use automerge::transaction::Transactable;
 use automerge::{ObjType, ReadDoc, ValueRef};
+use autosurgeon::reconcile_prop;
 use caldr_core::{
     Event, EventChange, EventId, OccurrenceKey, Override, Place, TimeZoneName, Type, TypeId,
     TypeName, Zones, edit_series, settle_series,
@@ -22,7 +23,7 @@ use uuid::Uuid;
 use crate::events::{
     EVENTS, TYPE_ID, events_map, map_at, read_event, read_string, write_new_event, write_override,
 };
-use crate::{Store, StoreError};
+use crate::{NAME, Store, StoreError};
 
 /// The `UID` an event was imported under.
 const ICS_UID: &str = "ics_uid";
@@ -170,13 +171,16 @@ impl Store {
     /// match the file has not changed since it was last imported is left alone, caldr's edits
     /// included; otherwise only the fields that differ are written, its type and the overrides the
     /// file does not mention left as they are. An event deleted in caldr stays deleted; a `UID` met
-    /// in an earlier calendar of the same import is imported there only. Saves at the end when the
-    /// document differs from the file, also after an earlier save failed.
+    /// in an earlier calendar of the same import is imported there only. Into a fresh install, the
+    /// first calendar needing a new type takes over the untouched first type instead, renamed after
+    /// it. Saves at the end when the document differs from the file, also after an earlier save
+    /// failed.
     pub fn import(
         &mut self,
         calendars: Vec<CalendarImport>,
     ) -> Result<Vec<ImportSummary>, StoreError> {
         let mut types = self.list_types()?;
+        let mut spare = self.untouched_first_type(&types)?;
         let mut known = self.imported_uids()?;
         let mut imported_in: HashMap<String, TypeName> = HashMap::new();
         let mut summaries = Vec::with_capacity(calendars.len());
@@ -191,6 +195,10 @@ impl Store {
                 None => {
                     if let Some(kind) = self.usual_type(&calendar, &known, &types)? {
                         kind
+                    } else if let Some(first) = spare.take() {
+                        let renamed = self.rename_unsaved(first, name)?;
+                        types = vec![renamed.clone()];
+                        renamed
                     } else {
                         let added = self.insert_type(name)?;
                         types.push(added.clone());
@@ -198,6 +206,9 @@ impl Store {
                     }
                 }
             };
+            if spare.as_ref().is_some_and(|first| first.id == kind.id) {
+                spare = None;
+            }
             let mut summary = ImportSummary {
                 kind,
                 added: 0,
@@ -242,6 +253,15 @@ impl Store {
         }
         self.save_if_changed()?;
         Ok(summaries)
+    }
+
+    /// `kind` renamed to `name`, without saving.
+    fn rename_unsaved(&mut self, mut kind: Type, name: TypeName) -> Result<Type, StoreError> {
+        let key = kind.id.to_string();
+        let (_, map) = self.type_map(kind.id, &key)?;
+        reconcile_prop(&mut self.doc, &map, NAME, name.as_str())?;
+        kind.name = name;
+        Ok(kind)
     }
 
     /// The existing type most of `calendar`'s events already imported are in: the calendar's type
@@ -617,6 +637,34 @@ mod tests {
         assert_eq!(summary[0].added, 0);
         assert_eq!(store.imported_uids().unwrap(), before, "same events");
         assert!(titles(&store, week_of(date(2026, 7, 20))).contains(&"Trip to the sea".to_owned()));
+    }
+
+    #[test]
+    fn a_fresh_install_lends_its_untouched_first_type_to_the_first_calendar() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut store = open(folder.path().join("caldr.automerge"));
+        let first = store.add_first_type().unwrap().unwrap();
+        let summaries = store.import(vec![read(KIDS), read(KIDS)]).unwrap();
+        assert_eq!(summaries[0].kind.id, first.id);
+        assert_eq!(summaries[0].kind.name.as_str(), "Kids");
+        assert_eq!(store.list_types().unwrap(), [summaries[0].kind.clone()]);
+
+        let folder = tempfile::tempdir().unwrap();
+        let mut touched = open(folder.path().join("caldr.automerge"));
+        let first = touched.add_first_type().unwrap().unwrap();
+        touched
+            .update_type(
+                first.id,
+                crate::TypeChange {
+                    name: None,
+                    color: Some(caldr_core::Color::Teal),
+                    default_reminder: None,
+                },
+            )
+            .unwrap();
+        let summaries = touched.import(vec![read(KIDS)]).unwrap();
+        assert_ne!(summaries[0].kind.id, first.id);
+        assert_eq!(touched.list_types().unwrap().len(), 2);
     }
 
     #[test]

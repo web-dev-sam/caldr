@@ -14,7 +14,7 @@ import {
   type GridPoint,
   PressTarget,
 } from './model'
-import { minutesPerDay } from './time'
+import { minutesPerDay, shortestBlockMinutes } from './time'
 
 /** Pressing, dragging, long-pressing and swiping on the grid, as pure steps from one `Gesture` to the
  *  next. The page carries out what a step asks for beyond the gesture itself (`Follow`). */
@@ -188,7 +188,8 @@ export const press = (
       : startPress(pressed, target),
   )
 
-/** Where on the grid the press made at `pressedAt` landed. */
+/** Where on the grid the press made at `pressedAt` landed. A mouse or pen press on the bottom edge of
+ *  an event's block takes its end, to resize it. */
 export const locate = (
   gesture: Gesture,
   pressedAt: number,
@@ -199,7 +200,17 @@ export const locate = (
     {
       Pressing: pressing =>
         pressing.pressedAt === pressedAt
-          ? modifyFields(pressing, { maybePoint: () => maybePoint })
+          ? modifyFields(pressing, {
+              maybePoint: () => maybePoint,
+              target: target =>
+                pressing.kind !== 'touch' &&
+                PressTarget.guards.Event(target) &&
+                Option.exists(maybePoint, point =>
+                  isOnBottomEdge(target.grabbed, point),
+                )
+                  ? PressTarget.Event({ grabbed: target.grabbed, part: 'edge' })
+                  : target,
+            })
           : pressing,
       Holding: holding =>
         holding.pressedAt === pressedAt
@@ -208,6 +219,17 @@ export const locate = (
     },
     other => other,
   )
+
+/** How far up from a block's bottom a press takes its end: 0.375rem (6 px) of a grid 3rem an hour. */
+const edgeMinutes = 7.5
+
+/** Whether `point` is on the bottom edge of the block holding `grabbed`'s end, drawn at least
+ *  `shortestBlockMinutes` tall. */
+const isOnBottomEdge = (grabbed: Grabbed, point: GridPoint): boolean => {
+  const bottom = Math.max(grabbed.end, grabbed.start + shortestBlockMinutes)
+  const at = point.day * minutesPerDay + point.minute
+  return at >= bottom - edgeMinutes && at <= bottom
+}
 
 /** Where a dragged event lands with the pointer at `point`, the grid holding `days` day columns. The
  *  start (or, by the edge, the end) snaps to 10 minutes once the pointer has moved half a step, so an

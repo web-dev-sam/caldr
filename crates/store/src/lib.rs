@@ -43,6 +43,8 @@ const NAME: &str = "name";
 const COLOR: &str = "color";
 /// Minutes before, as a number; absent for a type whose events have no reminder by default.
 const DEFAULT_REMINDER: &str = "default_reminder";
+/// The type a fresh document starts with (see [`Store::add_first_type`]).
+pub const FIRST_TYPE: &str = "Personal";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -200,6 +202,45 @@ impl Store {
         let added = self.insert_type(name)?;
         self.save()?;
         Ok(added)
+    }
+
+    /// Adds the first type ([`FIRST_TYPE`]) when the document has none, as [`Store::add_type`]
+    /// does, so a fresh document's first event has a type to go in; `None` when it has types
+    /// already. A failed save leaves the type in memory, saved with the next change.
+    pub fn add_first_type(&mut self) -> Result<Option<Type>, StoreError> {
+        let has_types = match self.doc.get(ROOT, TYPES)? {
+            Some((Value::Object(ObjType::Map), types)) => self.doc.length(&types) > 0,
+            Some(_) => return Err(StoreError::NotAMap { key: TYPES }),
+            None => false,
+        };
+        if has_types {
+            return Ok(None);
+        }
+        let name = TypeName::parse(FIRST_TYPE).map_err(|error| StoreError::InvalidType {
+            key: FIRST_TYPE.to_owned(),
+            reason: error.to_string(),
+        })?;
+        let added = self.insert_type(name)?;
+        self.save()?;
+        Ok(Some(added))
+    }
+
+    /// The first type when `types` is only it, as it was added (name, colour, no default
+    /// reminder), and the document holds no events at all: an import takes it over rather than
+    /// adding its calendar beside an empty "Personal".
+    fn untouched_first_type(&self, types: &[Type]) -> Result<Option<Type>, StoreError> {
+        let [only] = types else {
+            return Ok(None);
+        };
+        let has_events = match events::events_map(&self.doc)? {
+            Some(events) => self.doc.length(&events) > 0,
+            None => false,
+        };
+        Ok((!has_events
+            && only.name.as_str() == FIRST_TYPE
+            && only.color == Color::least_used([])
+            && only.default_reminder.is_none())
+        .then(|| only.clone()))
     }
 
     /// Adds a type as [`Store::add_type`] does, without saving.
@@ -406,6 +447,23 @@ mod tests {
 
         let reopened = open(&path);
         assert_eq!(reopened.list_types().unwrap(), [home, work]);
+    }
+
+    #[test]
+    fn a_document_without_types_gets_one_and_only_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let first = store.add_first_type().unwrap().unwrap();
+        assert_eq!(
+            (first.name.as_str(), first.color),
+            (FIRST_TYPE, Color::Slate)
+        );
+        assert_eq!(store.add_first_type().unwrap(), None);
+
+        let mut reopened = open(&path);
+        assert_eq!(reopened.add_first_type().unwrap(), None);
+        assert_eq!(reopened.list_types().unwrap(), [first]);
     }
 
     #[test]

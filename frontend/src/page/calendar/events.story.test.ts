@@ -10,9 +10,11 @@ import {
   AddEvent,
   FocusOpener,
   FocusTitle,
+  SearchPlaces,
   UpdateEvent,
+  WaitForPlacePause,
 } from './editor/command'
-import { Panel, Saving, Target } from './editor/model'
+import { Panel, PlaceList, Saving, Target } from './editor/model'
 import { noRepeat } from './editor/repeat'
 import { dentist, home, refetchedWeek, week, weekShown, work } from './fixture'
 import { Message } from './message'
@@ -52,18 +54,26 @@ const lunchDraft = {
     days: '1',
     zone: 'Europe/Amsterdam',
     location: '',
+    maybeLatLon: Option.none(),
     completable: false,
     description: '',
     repeat: noRepeat,
     maybeSeriesStart: Option.none(),
   },
   preview: AsyncData.Idle(),
+  places: PlaceList.Hidden(),
+  maybeOpenRefusal: Option.none(),
   opener: newEventButtonId,
 }
 
 const withEditor = (panel: Panel, lastSaveRequest: number): Model =>
   modifyFields(shown, {
-    editor: () => ({ panel, lastSaveRequest, lastPreviewRequest: 0 }),
+    editor: () => ({
+      panel,
+      lastSaveRequest,
+      lastPreviewRequest: 0,
+      lastPlaceRequest: 0,
+    }),
   })
 
 describe('creating an event', () => {
@@ -366,6 +376,19 @@ describe('editing an event', () => {
       message(editorMessage(Editor.Message.UpdatedDuration({ value: '45' }))),
       message(
         editorMessage(Editor.Message.UpdatedLocation({ value: 'Clinic' })),
+      ),
+      Command.expectExact(WaitForPlacePause({ request: 2 })),
+      Command.resolve(
+        WaitForPlacePause,
+        Editor.Message.CompletedWaitForPlacePause({ request: 2 }),
+      ),
+      Command.expectExact(SearchPlaces({ query: 'Clinic', request: 2 })),
+      Command.resolve(
+        SearchPlaces,
+        Editor.Message.SucceededSearchPlaces({
+          request: 2,
+          suggestions: { suggestions: [], offline: false },
+        }),
       ),
       message(editorMessage(Editor.Message.SubmittedEvent())),
       Command.expectExact(

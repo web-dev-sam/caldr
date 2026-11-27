@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
-import { Scope } from '../../../backend'
+import { PlaceSuggestions, Scope } from '../../../backend'
 import { Deleted } from '../series'
 import { EndMode, Freq, MonthlyOn, RepeatMode, Weekday } from './repeat'
 
@@ -16,7 +16,23 @@ export const Message = defineMessageUnion({
   UpdatedDuration: { value: Schema.String },
   UpdatedDays: { value: Schema.String },
   UpdatedLocation: { value: Schema.String },
+  PressedPlaceArrow: { direction: Schema.Literals(['down', 'up']) },
+  ChosePlace: { index: Schema.Number },
+  LeftLocation: {},
+  CompletedWaitForPlacePause: { request: Schema.Number },
+  SucceededSearchPlaces: {
+    request: Schema.Number,
+    suggestions: PlaceSuggestions,
+  },
+  FailedSearchPlaces: { request: Schema.Number, reason: Schema.String },
+  CompletedFocusLocation: {},
+  ClickedOpenPlace: {},
+  SucceededOpenPlace: {},
+  FailedOpenPlace: { reason: Schema.String },
   UpdatedDescription: { value: Schema.String },
+  ClickedLink: { url: Schema.String },
+  SucceededOpenLink: {},
+  FailedOpenLink: { reason: Schema.String },
   ToggledCompletable: {},
   SelectedRepeatMode: { mode: RepeatMode },
   UpdatedRepeatInterval: { value: Schema.String },

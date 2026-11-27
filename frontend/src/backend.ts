@@ -15,6 +15,7 @@ import {
   EventSchema,
   GridViewSchema,
   ImportReportSchema,
+  LatLonSchema,
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
@@ -93,6 +94,10 @@ export type EventPatch = typeof EventPatch.Type
 /** A place: its label, and `latLon` when location search found it. Send it back as it came. */
 export const Place = PlaceSchema
 export type Place = typeof Place.Type
+
+/** Where a place found by location search is. */
+export const LatLon = LatLonSchema
+export type LatLon = typeof LatLon.Type
 
 /** The location field's suggestions, past places first; `offline` when search could not be reached,
  *  so only past places answered. */
