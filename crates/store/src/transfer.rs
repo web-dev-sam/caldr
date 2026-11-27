@@ -4,7 +4,7 @@
 //! finds it and changes only what differs instead of adding it twice. Events made in caldr export as
 //! `<id>@caldr` and are found again by that id.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use automerge::transaction::Transactable;
 use automerge::{ObjType, ReadDoc, ValueRef};
@@ -170,8 +170,9 @@ impl Store {
     /// was imported as before, or, for caldr's own export, to the event it was exported from. A
     /// match the file has not changed since it was last imported is left alone, caldr's edits
     /// included; otherwise only the fields that differ are written, its type and the overrides the
-    /// file does not mention left as they are. An event deleted in caldr stays deleted; a `UID` met
-    /// in an earlier calendar of the same import is imported there only. Into a fresh install, the
+    /// file does not mention left as they are. An event deleted in caldr stays deleted, unless its
+    /// whole type was: then the calendar comes in afresh. A `UID` met in an earlier calendar of the
+    /// same import is imported there only. Into a fresh install, the
     /// first calendar needing a new type takes over the untouched first type instead, renamed after
     /// it. Saves at the end when the document differs from the file, also after an earlier save
     /// failed.
@@ -181,7 +182,8 @@ impl Store {
     ) -> Result<Vec<ImportSummary>, StoreError> {
         let mut types = self.list_types()?;
         let mut spare = self.untouched_first_type(&types)?;
-        let mut known = self.imported_uids()?;
+        let gone = self.deleted_type_keys()?;
+        let mut known = self.imported_uids(&gone)?;
         let mut imported_in: HashMap<String, TypeName> = HashMap::new();
         let mut summaries = Vec::with_capacity(calendars.len());
         for calendar in calendars {
@@ -221,7 +223,7 @@ impl Store {
                     format!("it is also in {}; imported there only", first.as_str())
                 } else {
                     imported_in.insert(event.uid.clone(), summary.kind.name.clone());
-                    match self.upsert(event, summary.kind.id, &mut known)? {
+                    match self.upsert(event, summary.kind.id, &mut known, &gone)? {
                         Upsert::Added => {
                             summary.added = summary.added.saturating_add(1);
                             continue;
@@ -363,8 +365,13 @@ impl Store {
             .collect())
     }
 
-    /// Every imported event by its `UID`, deleted ones too; reads only each event's `ics_uid`.
-    fn imported_uids(&self) -> Result<HashMap<String, EventId>, StoreError> {
+    /// Every imported event by its `UID`, deleted ones too, except those of a deleted type (`gone`,
+    /// type keys): a calendar whose type was deleted comes in afresh. Reads only each event's
+    /// `ics_uid` and type.
+    fn imported_uids(
+        &self,
+        gone: &HashSet<String>,
+    ) -> Result<HashMap<String, EventId>, StoreError> {
         let Some(events) = events_map(&self.doc)? else {
             return Ok(HashMap::new());
         };
@@ -376,6 +383,10 @@ impl Store {
             let Ok(id) = EventId::parse(&item.key) else {
                 continue;
             };
+            if read_string(&self.doc, &item.id(), TYPE_ID)?.is_some_and(|kind| gone.contains(&kind))
+            {
+                continue;
+            }
             if let Some(uid) = read_string(&self.doc, &item.id(), ICS_UID)? {
                 uids.insert(uid, id);
             }
@@ -390,14 +401,19 @@ impl Store {
         imported: &ImportedEvent,
         type_id: TypeId,
         known: &mut HashMap<String, EventId>,
+        gone: &HashSet<String>,
     ) -> Result<Upsert, StoreError> {
         let events = self.map_at_root(EVENTS)?;
         let seen = fingerprint(imported);
         let found = match known.get(&imported.uid) {
             Some(id) => Some(*id),
             None => match caldr_event_id(&imported.uid) {
-                Some(id) if map_at(&self.doc, &events, &id.to_string())?.is_some() => Some(id),
-                _ => None,
+                Some(id) => map_at(&self.doc, &events, &id.to_string())?
+                    .map(|event| read_string(&self.doc, &event, TYPE_ID))
+                    .transpose()?
+                    .filter(|kind| !kind.as_ref().is_some_and(|kind| gone.contains(kind)))
+                    .map(|_| id),
+                None => None,
             },
         };
         let Some(id) = found else {

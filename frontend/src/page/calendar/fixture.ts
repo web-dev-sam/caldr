@@ -37,6 +37,7 @@ import {
   ScopePrompt,
   Screen,
   Toast,
+  TypeDeleting,
   TypesData,
   noDraftLayout,
 } from './model'
@@ -265,6 +266,7 @@ export const weekShown: Model = {
   recoloring: Recoloring.Idle(),
   reminding: Reminding.Idle(),
   reminderRequests: {},
+  typeDeleting: TypeDeleting.Idle(),
   ...gridAtRest,
   maybePlace: Option.some(thursday),
   clock: AsyncData.Success({ data: clock }),

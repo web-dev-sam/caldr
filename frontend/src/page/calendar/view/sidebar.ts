@@ -33,6 +33,7 @@ import {
   typeLeadChoices,
 } from '../reminder'
 import { nativeSelectView } from './nativeSelect'
+import { typeDeleteView } from './typeDelete'
 
 // VIEW
 
@@ -247,6 +248,7 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
                 Option.isSome(maybeReminderRefusal),
                 h,
               ),
+              typeDeleteView(type, model.typeDeleting, h),
             ],
           )
         : h.empty,

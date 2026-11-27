@@ -12,9 +12,10 @@ import {
 import * as Editor from '../editor'
 import { type Message } from '../message'
 import { type Model, Toast } from '../model'
-import { type Deleted } from '../series'
+import { type Deleted, Undo } from '../series'
 import { type Cases, type UpdateReturn } from './cases'
 import { gridElementId, refetch } from './grid'
+import { reloadTypes } from './sidebar'
 
 /** A delete went through, from the grid or the panel: the grids are read again, focus goes to the
  *  grid, and a toast offers to undo it for a while. */
@@ -81,7 +82,17 @@ export const toastCases = (model: Model) =>
     PressedUndoShortcut: () =>
       undo(model, FocusGridFromUndo({ elementId: gridElementId(model) })),
 
-    SucceededUndoDelete: () => refetch(model),
+    SucceededUndoDelete: ({ undo: undone }) => {
+      const refetched = refetch(model)
+      if (!Undo.guards.RestoreType(undone)) {
+        return refetched
+      }
+      const reloaded = reloadTypes(refetched.model)
+      return {
+        model: reloaded.model,
+        commands: [...(refetched.commands ?? []), ...(reloaded.commands ?? [])],
+      }
+    },
 
     FailedUndoDelete: ({ reason }) =>
       showFailure(`Couldn't undo: ${reason}`)(model),

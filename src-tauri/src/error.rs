@@ -17,6 +17,8 @@ pub(crate) enum AppError {
     },
     /// No type has that id in this device's document.
     NoSuchType,
+    /// Every event needs a type, so the last one is not deleted.
+    LastType,
     InvalidEvent {
         reason: EventError,
     },
@@ -170,6 +172,7 @@ impl From<StoreError> for AppError {
     fn from(error: StoreError) -> Self {
         match error {
             StoreError::NoSuchType { .. } => return Self::NoSuchType,
+            StoreError::LastType => return Self::LastType,
             StoreError::NoSuchEvent { .. } => return Self::NoSuchEvent,
             StoreError::Refused(reason) => return Self::InvalidEvent { reason },
             _ => {}

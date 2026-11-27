@@ -132,7 +132,12 @@ describe('deleting from the grid', () => {
         expect(model.toast).toEqual(Toast.None())
       }),
       resolveFocusGrid,
-      Command.resolve(UndoDelete, Message.SucceededUndoDelete()),
+      Command.resolve(
+        UndoDelete,
+        Message.SucceededUndoDelete({
+          undo: Undo.RestoreEvent({ eventId: dentist.eventId }),
+        }),
+      ),
       Command.expectExact(...refetchedAt(1).map(([command]) => command)),
       Command.resolveAll(...refetchedAt(1)),
     )

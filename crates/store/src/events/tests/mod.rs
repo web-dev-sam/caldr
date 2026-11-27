@@ -19,6 +19,7 @@ mod places;
 mod reminders;
 mod series;
 mod speed;
+mod types;
 
 const HOME: &str = "Europe/Amsterdam";
 

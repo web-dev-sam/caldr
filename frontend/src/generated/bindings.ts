@@ -13,6 +13,11 @@ export const commands = {
 	 *  it is (`defaultReminder: { kind: "none" }` removes the default).
 	 */
 	updateType: (id: TypeId, name: string | null, color: Color | null, defaultReminder: DefaultReminderInput | null, options?: InvokeOptions) => __TAURI_INVOKE<Type_Serialize>("update_type", { id, name, color, defaultReminder }, options),
+	/**  How many events type `id` holds: what deleting it would take along, for the question before. */
+	typeEventCount: (id: TypeId, options?: InvokeOptions) => __TAURI_INVOKE<number>("type_event_count", { id }, options),
+	/**  Deletes type `id` with its events, undoably (`restore_type`); the last type is refused. */
+	deleteType: (id: TypeId, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_type", { id }, options),
+	restoreType: (id: TypeId, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_type", { id }, options),
 	/**  The clock and the home zone, which is the system's zone for now. */
 	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
 	/**
@@ -166,7 +171,9 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  A type's default reminder was refused. */
 { kind: "invalidReminder"; reason: ReminderError } | 
 /**  No type has that id in this device's document. */
-{ kind: "noSuchType" } | { kind: "invalidEvent"; reason: EventError } | 
+{ kind: "noSuchType" } | 
+/**  Every event needs a type, so the last one is not deleted. */
+{ kind: "lastType" } | { kind: "invalidEvent"; reason: EventError } | 
 /**  No event has that id in this device's document. */
 { kind: "noSuchEvent" } | { kind: "storage"; message: string } | { kind: "workerStopped" } | 
 /**  The system would not open the maps app or the browser. */

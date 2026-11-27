@@ -211,6 +211,7 @@ describe('changes from another device', () => {
       dentist,
       'Europe/Amsterdam',
       dentistBlockId,
+      false,
     ).model
     const asking: Model = modifyFields(weekShown, {
       editor: () =>

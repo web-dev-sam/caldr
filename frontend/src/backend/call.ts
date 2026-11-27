@@ -74,6 +74,8 @@ const describeFailure = (rejection: unknown): string =>
             ),
           invalidReminder: ({ reason }) => describeReminderError(reason),
           noSuchType: () => 'That type no longer exists.',
+          lastType: () =>
+            "The last type can't be deleted: every event needs one.",
           invalidEvent: ({ reason }) =>
             Match.value(reason).pipe(
               Match.discriminatorsExhaustive('kind')({

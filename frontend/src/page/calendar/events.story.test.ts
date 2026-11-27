@@ -14,10 +14,12 @@ import * as Editor from './editor'
 import {
   AddEvent,
   FocusOpener,
+  FocusPanelControl,
   FocusTitle,
   SearchPlaces,
   UpdateEvent,
   WaitForPlacePause,
+  eventPanelId,
 } from './editor/command'
 import { Panel, PlaceList, Saving, Target } from './editor/model'
 import { followType } from './editor/reminder'
@@ -33,7 +35,7 @@ import {
   work,
 } from './fixture'
 import { Message } from './message'
-import { GridData, type Model } from './model'
+import { GridData, type Model, Screen } from './model'
 import { update } from './update'
 
 const shown = weekShown
@@ -483,6 +485,37 @@ describe('editing an event', () => {
       ),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
       message(editorMessage(Editor.Message.SubmittedEvent())),
+      Command.expectExact(FocusOpener({ elementId: dentistBlockId })),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+      model(model => {
+        expect(isClosed(model)).toBe(true)
+      }),
+    )
+  })
+})
+
+describe('the bottom sheet on a phone-narrow window', () => {
+  const narrow: Model = { ...shown, screen: Screen.Narrow() }
+
+  test("a saved event opens to be read, focus on the form, not the title; Android's Back closes it", () => {
+    story(
+      update,
+      given(narrow),
+      message(
+        Message.ClickedEvent({
+          occurrence: dentist,
+          elementId: dentistBlockId,
+        }),
+      ),
+      Command.expectExact(FocusPanelControl({ elementId: eventPanelId })),
+      Command.resolve(
+        FocusPanelControl,
+        Editor.Message.CompletedFocusPanelControl(),
+      ),
+      model(model => {
+        expect(openFields(model).fields.title).toBe('Dentist')
+      }),
+      message(Message.PressedBack()),
       Command.expectExact(FocusOpener({ elementId: dentistBlockId })),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
       model(model => {

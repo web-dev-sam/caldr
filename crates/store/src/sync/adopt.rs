@@ -8,7 +8,8 @@ use automerge::{AutoCommit, ObjId, ObjType, ReadDoc, Value, ValueRef};
 
 use super::{root_map, shared_id};
 use crate::events::{
-    COMPLETED, EVENTS, OVERRIDE, TYPE_ID, build_index, events_map, read_event, read_string,
+    COMPLETED, DELETED_AT, EVENTS, OVERRIDE, TYPE_ID, build_index, events_map, read_event,
+    read_string,
 };
 use crate::transfer::ICS_UID;
 use crate::{COLOR, DEFAULT_REMINDER, NAME, Store, StoreError, TYPES};
@@ -75,10 +76,14 @@ struct Likeness {
     reminder: Option<String>,
 }
 
+/// A deleted type is like no other: events adopted from a type alike must not land in it.
 fn likeness(doc: &AutoCommit, kind: &ObjId) -> Result<Option<Likeness>, StoreError> {
     let Some(name) = read_string(doc, kind, NAME)? else {
         return Ok(None);
     };
+    if doc.get(kind, DELETED_AT)?.is_some() {
+        return Ok(None);
+    }
     let reminder = match doc.get(kind, DEFAULT_REMINDER)? {
         Some((Value::Scalar(value), _)) => Some(value.to_string()),
         _ => None,

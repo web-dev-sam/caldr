@@ -78,8 +78,9 @@ const panelView = (
   return h.div(
     [
       h.Id(eventPanelId),
+      h.Tabindex(-1),
       h.Class(
-        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-[calc(1rem+max(0px,var(--safe-bottom)-var(--keyboard)))] pl-[calc(1rem+var(--safe-left))] shadow-2xl sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none',
+        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-0 pl-[calc(1rem+var(--safe-left))] shadow-2xl outline-none sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none',
       ),
       h.Style({ '--keyboard': `${inputs.keyboardInset}px` }),
     ],
@@ -141,21 +142,32 @@ const panelView = (
                 [reason],
               ),
           }),
-          Saving.guards.Choosing(open.saving)
-            ? scopeChoiceView(
-                {
-                  idPrefix: scopeChoiceId,
-                  question:
-                    open.saving.action === 'save'
-                      ? 'This event repeats. Save the changes for:'
-                      : 'This event repeats. Delete:',
-                  scopes: open.saving.scopes,
-                  onChoose: scope => Message.ChoseScope({ scope }),
-                  onCancel: Message.ClickedCancelScope(),
-                },
-                h,
-              )
-            : actionsView(open, h),
+          // NOTE: in the bottom sheet the actions stay in view at its foot, above the keyboard, however
+          // far the fields scroll; the sheet's own padding gives way to theirs.
+          h.div(
+            [
+              h.Class(
+                'max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pt-3 max-sm:pb-[calc(0.75rem+max(0px,var(--safe-bottom)-var(--keyboard)))]',
+              ),
+            ],
+            [
+              Saving.guards.Choosing(open.saving)
+                ? scopeChoiceView(
+                    {
+                      idPrefix: scopeChoiceId,
+                      question:
+                        open.saving.action === 'save'
+                          ? 'This event repeats. Save the changes for:'
+                          : 'This event repeats. Delete:',
+                      scopes: open.saving.scopes,
+                      onChoose: scope => Message.ChoseScope({ scope }),
+                      onCancel: Message.ClickedCancelScope(),
+                    },
+                    h,
+                  )
+                : actionsView(open, h),
+            ],
+          ),
         ],
       ),
     ],

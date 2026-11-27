@@ -73,6 +73,16 @@ export const Reminding = defineTaggedUnion({
   Failed: { id: Schema.String, reason: Schema.String },
 })
 
+/** Deleting a type with its events, which the sidebar asks about first: Rust counts the events
+ *  (`Counting`), the question names them (`Asking`), then the delete goes out (`Deleting`). */
+export const TypeDeleting = defineTaggedUnion({
+  Idle: {},
+  Counting: { id: Schema.String },
+  Asking: { id: Schema.String, events: Schema.Number },
+  Deleting: { id: Schema.String },
+  Failed: { id: Schema.String, reason: Schema.String },
+})
+
 /** What the address shows: a view and a date in it (`/week/2026-11-26`). The month view's address
  *  names only the month (`/month/2026-11`); its date is the day it was opened from, or the 1st. */
 export const Place = Schema.Struct({ view: GridView, date: Schema.String })
@@ -330,6 +340,7 @@ export const Model = Schema.Struct({
   /** The latest default reminder sent, numbered per type id: an answer overtaken by a later pick for
    *  the same type is dropped, one for another type is not. */
   reminderRequests: Schema.Record(Schema.String, Schema.Number),
+  typeDeleting: TypeDeleting,
   /** `None` at `/`, until the page has chosen the view and date to open. Prev, Next, Today and the
    *  view switch set it as they ask for the new address, so a second press steps from there. */
   maybePlace: Schema.Option(Place),

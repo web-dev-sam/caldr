@@ -6,7 +6,7 @@ import { type Scope } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { scopesOf } from '../series'
 import { scopeButtonId } from '../view/scopeChoice'
-import { type Cases, type UpdateReturn } from './cases'
+import { type Cases, type PanelReturn, type UpdateReturn } from './cases'
 import {
   AddEvent,
   DeleteEvent,
@@ -80,7 +80,7 @@ const choose = (
 })
 
 /** Puts the "which occurrences?" choice away, focus back on the button that asked it. */
-export const cancelChoice = (model: Model): UpdateReturn =>
+export const cancelChoice = (model: Model): PanelReturn =>
   Panel.guards.Open(model.panel) && Saving.guards.Choosing(model.panel.saving)
     ? {
         model: modifyFields(model, {

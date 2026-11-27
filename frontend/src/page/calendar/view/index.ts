@@ -69,7 +69,9 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
         sidebarView(model, { settingsHref, transferHref, devicesHref }, h),
         drawerBackdropView(model, h),
         h.main(
-          [h.Class('relative flex min-w-0 flex-1 flex-col')],
+          // NOTE: on a phone the top bar's day controls sit in a bar fixed to the bottom of the
+          // screen, 3.5 rem tall above the safe area: the grid ends above it.
+          [h.Class('relative flex min-w-0 flex-1 flex-col phone:pb-14')],
           [
             topBarView(model, { devicesHref, maybeSync }, h),
             gridAreaView(model, h),
@@ -393,9 +395,10 @@ const dropStatusView = (model: Model, h: HtmlBuilder<Message>): Html =>
  *  status region is always there, so what comes into it is read out. */
 const noticesView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(
+    // NOTE: on a phone, 1 rem above the bottom bar, whose height the main area keeps free (`pb-14`).
     [
       h.Class(
-        'pointer-events-none absolute inset-x-0 bottom-4 z-40 flex flex-col items-center gap-2 px-4',
+        'pointer-events-none absolute inset-x-0 bottom-4 z-40 flex flex-col items-center gap-2 px-4 phone:bottom-18',
       ),
     ],
     [

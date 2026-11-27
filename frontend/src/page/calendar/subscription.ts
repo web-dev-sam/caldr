@@ -9,7 +9,7 @@ import {
 } from 'effect'
 import { AsyncData, Dom, Subscription } from 'foldkit'
 
-import { calendarChanges } from '../../backend'
+import { backPresses, calendarChanges } from '../../backend'
 import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
 import { draggingPointer, isFingerDown, trackedPointer } from './gesture'
@@ -399,6 +399,25 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
           Stream.map(keyboardInset =>
             Message.ChangedKeyboardInset({ keyboardInset }),
           ),
+        ),
+    },
+  ),
+
+  // NOTE: listening takes Back over from the WebView, so only while something is open to put away;
+  // otherwise Back goes back in the history, or sends caldr to the background.
+  back: entry(
+    { isListening: Schema.Boolean },
+    {
+      modelToDependencies: model => ({
+        isListening:
+          Drawer.guards.Open(model.drawer) ||
+          Editor.Panel.guards.Open(model.editor.panel) ||
+          !ScopePrompt.guards.None(model.scopePrompt),
+      }),
+      dependenciesToStream: ({ isListening }) =>
+        Stream.when(
+          Stream.map(backPresses, () => Message.PressedBack()),
+          Effect.sync(() => isListening),
         ),
     },
   ),

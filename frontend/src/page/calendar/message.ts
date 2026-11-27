@@ -14,7 +14,7 @@ import {
 } from '../../backend'
 import * as Editor from './editor'
 import { EventPart, GridPoint, Place, PointerKind } from './model'
-import { Deleted } from './series'
+import { Deleted, Undo } from './series'
 
 // MESSAGE
 
@@ -77,6 +77,14 @@ export const Message = defineMessageUnion({
     request: Schema.Number,
     reason: Schema.String,
   },
+  /** "Delete type…" under the type's colours: Rust counts what the delete would take along. */
+  ClickedDeleteType: { id: Schema.String },
+  SucceededCountTypeEvents: { id: Schema.String, events: Schema.Number },
+  FailedCountTypeEvents: { id: Schema.String, reason: Schema.String },
+  ClickedCancelDeleteType: {},
+  ClickedConfirmDeleteType: {},
+  SucceededDeleteType: { id: Schema.String, name: Schema.String },
+  FailedDeleteType: { id: Schema.String, reason: Schema.String },
 
   /** Escape anywhere in the sidebar: puts away the rename field or the palette, else the drawer. */
   PressedSidebarEscape: {},
@@ -84,6 +92,9 @@ export const Message = defineMessageUnion({
   ClickedCloseDrawer: {},
   ClickedDrawerBackdrop: {},
   CompletedFocusDrawerControl: {},
+  /** Android's Back, heard while the drawer, the panel or the grid's "which occurrences?" question is
+   *  open: puts away what is on top. */
+  PressedBack: {},
 
   SettledLoadClock: { result: Schema.Result(Clock, Schema.String) },
   CompletedWaitForNextMinute: {},
@@ -168,7 +179,8 @@ export const Message = defineMessageUnion({
   ClickedUndo: {},
   /** Ctrl+Z, or Cmd+Z on a Mac, while a delete can be undone. */
   PressedUndoShortcut: {},
-  SucceededUndoDelete: {},
+  /** `undo`: the delete taken back; a type taken back is listed again. */
+  SucceededUndoDelete: { undo: Undo },
   FailedUndoDelete: { reason: Schema.String },
   CompletedFocusGridControl: {},
   GotEditorMessage: { message: Editor.Message },

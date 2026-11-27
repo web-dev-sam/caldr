@@ -50,8 +50,8 @@ export const FocusOpener = Command.define('FocusOpener', {
     ),
 })
 
-/** Moves focus to a control in the panel: into the "which occurrences?" choice as it appears, and
- *  back to Save or Delete as it goes. */
+/** Moves focus to a control in the panel: into the "which occurrences?" choice as it appears, back to
+ *  Save or Delete as it goes, and to the panel itself as the bottom sheet opens a saved event. */
 export const FocusPanelControl = Command.define('FocusPanelControl', {
   args: { elementId: Schema.String },
   messages: [Message.CompletedFocusPanelControl],

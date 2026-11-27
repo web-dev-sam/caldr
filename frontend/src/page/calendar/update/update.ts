@@ -22,9 +22,11 @@ import {
   ScopePrompt,
   Screen,
   Toast,
+  TypeDeleting,
   TypesData,
   noDraftLayout,
 } from '../model'
+import { backCases } from './back'
 import { type UpdateReturn } from './cases'
 import { checkOffCases } from './checkOff'
 import { askDraftLayout, draftLayoutCases } from './draftLayout'
@@ -37,6 +39,7 @@ import { navigationCases, changedPlace as showPlace } from './navigation'
 import { scopeCases } from './scope'
 import { reloadTypes, sidebarCases } from './sidebar'
 import { toastCases } from './toast'
+import { typeDeleteCases } from './typeDelete'
 
 // INIT
 
@@ -53,6 +56,7 @@ export const init = (
     recoloring: Recoloring.Idle(),
     reminding: Reminding.Idle(),
     reminderRequests: {},
+    typeDeleting: TypeDeleting.Idle(),
     maybePlace,
     clock: ClockData.Loading(),
     screen: Screen.Unmeasured(),
@@ -106,6 +110,8 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       ...scopeCases(model),
       ...toastCases(model),
       ...elsewhereCases(model),
+      ...backCases(model),
+      ...typeDeleteCases(model),
     }),
   )
 
@@ -141,6 +147,8 @@ type _HandledOnce = ExpectNone<
       ReturnType<typeof scopeCases>,
       ReturnType<typeof toastCases>,
       ReturnType<typeof elsewhereCases>,
+      ReturnType<typeof backCases>,
+      ReturnType<typeof typeDeleteCases>,
     ]
   >
 >

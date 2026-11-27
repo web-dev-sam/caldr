@@ -12,6 +12,7 @@
 //! the others.
 #![forbid(unsafe_code)]
 
+mod delete_type;
 mod device;
 mod events;
 mod sync;
@@ -70,6 +71,9 @@ pub enum StoreError {
     InvalidType { key: String, reason: String },
     #[error("there is no type {id}")]
     NoSuchType { id: TypeId },
+    /// Every event needs a type, so the last one is not deleted.
+    #[error("the last type cannot be deleted")]
+    LastType,
     #[error("stored event {key:?} is invalid: {reason}")]
     InvalidEvent { key: String, reason: String },
     #[error("there is no event {id}")]
@@ -101,6 +105,8 @@ struct StoredType {
     color: String,
     #[autosurgeon(hydrate = "hydrate_minutes")]
     default_reminder: Option<u32>,
+    /// Set while the type is deleted (see [`Store::delete_type`]): it is not listed.
+    deleted_at: MaybeMissing<String>,
 }
 
 /// A new type's fields as first written: it has no default reminder yet.
@@ -186,6 +192,7 @@ impl Store {
             saved_heads,
         };
         store.purge_deleted(now)?;
+        store.purge_deleted_types(now)?;
         Ok(store)
     }
 
@@ -198,6 +205,7 @@ impl Store {
         };
         let mut types = stored
             .iter()
+            .filter(|(_, stored)| matches!(stored.deleted_at, MaybeMissing::Missing))
             .map(|(key, stored)| type_from(key, stored))
             .collect::<Result<Vec<_>, _>>()?;
         sort_for_display(&mut types);
@@ -318,15 +326,16 @@ impl Store {
         Ok(updated)
     }
 
-    /// The `types` map and, inside it, the map holding type `id`'s fields.
+    /// The `types` map and, inside it, the map holding type `id`'s fields. A deleted type is no
+    /// type: it is not changed, nor are events added to it.
     fn type_map(&self, id: TypeId, key: &str) -> Result<(ObjId, ObjId), StoreError> {
-        let types = match self.doc.get(ROOT, TYPES)? {
-            Some((Value::Object(ObjType::Map), types)) => types,
-            Some(_) => return Err(StoreError::NotAMap { key: TYPES }),
-            None => return Err(StoreError::NoSuchType { id }),
-        };
+        let types = self.types_map()?.ok_or(StoreError::NoSuchType { id })?;
         match self.doc.get(&types, key)? {
-            Some((Value::Object(ObjType::Map), kind)) => Ok((types, kind)),
+            Some((Value::Object(ObjType::Map), kind))
+                if self.doc.get(&kind, events::DELETED_AT)?.is_none() =>
+            {
+                Ok((types, kind))
+            }
             _ => Err(StoreError::NoSuchType { id }),
         }
     }

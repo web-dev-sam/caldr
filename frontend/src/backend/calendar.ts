@@ -198,6 +198,17 @@ export const setTypeDefaultReminder = (
   defaultReminder: DefaultReminderInput,
 ) => call(Type, () => commands.updateType(id, null, null, defaultReminder))
 
+/** How many events type `id` holds: what deleting it would take along. */
+export const countTypeEvents = (id: string) =>
+  call(Schema.Number, () => commands.typeEventCount(id))
+
+/** Deletes type `id` with its events; `restoreType` takes it back. Rust refuses the last type. */
+export const deleteType = (id: string) =>
+  call(Schema.Null, () => commands.deleteType(id))
+
+export const restoreType = (id: string) =>
+  call(Schema.Null, () => commands.restoreType(id))
+
 export const nowAndZone = call(Clock, () => commands.nowAndZone())
 
 /** The day, week or month around `date` (`YYYY-MM-DD`), laid out by Rust. */

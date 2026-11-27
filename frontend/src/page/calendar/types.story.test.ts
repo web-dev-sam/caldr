@@ -30,6 +30,7 @@ import {
   Reminding,
   RenameTrigger,
   Renaming,
+  TypeDeleting,
   TypesData,
 } from './model'
 import { init, update } from './update'
@@ -43,6 +44,7 @@ const loaded = (newName = ''): Model => ({
   recoloring: Recoloring.Idle(),
   reminding: Reminding.Idle(),
   reminderRequests: {},
+  typeDeleting: TypeDeleting.Idle(),
   ...gridAtRest,
 })
 
@@ -475,6 +477,35 @@ describe('update', () => {
       }),
       message(Message.PressedSidebarEscape()),
       Command.expectNone(),
+    )
+  })
+
+  test("Android's Back puts away an edit, then the drawer", () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedOpenDrawer()),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      message(Message.ClickedTypeName({ id: work.id, name: work.name })),
+      Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
+      message(Message.PressedBack()),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      model(model => {
+        expect(model.editing).toEqual(Editing.Nothing())
+        expect(model.drawer).toEqual(Drawer.Open())
+      }),
+      message(Message.PressedBack()),
+      Command.expectExact(FocusDrawerControl({ elementId: drawerButtonId })),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      model(model => {
+        expect(model.drawer).toEqual(Drawer.Closed())
+      }),
     )
   })
 

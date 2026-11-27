@@ -10,15 +10,18 @@ import {
   deleteOccurrence,
   restoreEvent,
   restoreOccurrence,
+  restoreType,
   updateEvent,
 } from '../../backend'
 
-/** How a delete is taken back: the whole event comes back, the one occurrence skipped comes back, or
- *  a series ended before an occurrence (`from`, its key) gets its old end again. */
+/** How a delete is taken back: the whole event comes back, the one occurrence skipped comes back, a
+ *  series ended before an occurrence (`from`, its key) gets its old end again, or a deleted type
+ *  comes back with its events. */
 export const Undo = defineTaggedUnion({
   RestoreEvent: { eventId: Schema.String },
   RestoreOccurrence: { eventId: Schema.String, key: Schema.String },
   RestoreEnd: { eventId: Schema.String, from: Schema.String, end: End },
+  RestoreType: { typeId: Schema.String },
 })
 export type Undo = typeof Undo.Type
 
@@ -29,11 +32,13 @@ export type Deleted = typeof Deleted.Type
 /** Whether the delete `undo` takes back took `occurrence` with it. Keys are ISO date-times, so the
  *  ones from `from` on sort after it. */
 export const isDeletedBy = (undo: Undo, occurrence: Occurrence): boolean =>
-  occurrence.eventId === undo.eventId &&
   Undo.match(undo, {
-    RestoreEvent: () => true,
-    RestoreOccurrence: ({ key }) => occurrence.key === key,
-    RestoreEnd: ({ from }) => occurrence.key >= from,
+    RestoreEvent: ({ eventId }) => occurrence.eventId === eventId,
+    RestoreOccurrence: ({ eventId, key }) =>
+      occurrence.eventId === eventId && occurrence.key === key,
+    RestoreEnd: ({ eventId, from }) =>
+      occurrence.eventId === eventId && occurrence.key >= from,
+    RestoreType: ({ typeId }) => occurrence.typeId === typeId,
   })
 
 /** The scopes Rust takes for a change to `occurrence` (`maybePatch`), or for its delete (`None`). A
@@ -128,4 +133,5 @@ export const undoDelete = (undo: Undo): Effect.Effect<void, string> =>
           }),
         ),
       ),
+    RestoreType: ({ typeId }) => restoreType(typeId),
   }).pipe(Effect.asVoid)

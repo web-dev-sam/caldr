@@ -1,7 +1,7 @@
 import { Array } from 'effect'
 
 import { type ExpectNone, type HandledTwice } from '../handledOnce'
-import { type Cases, type UpdateReturn } from './cases'
+import { type Cases, type PanelReturn, type UpdateReturn } from './cases'
 import { fieldCases } from './fields'
 import { Message } from './message'
 import { type Model, Panel, PlaceList, Saving } from './model'
@@ -14,19 +14,22 @@ import { cancelChoice, saveCases } from './save'
 
 // UPDATE
 
+/** Escape, or Android's Back: puts away a list of suggestions (a note shown alone does not hold it
+ *  back), else the "which occurrences?" choice, else the panel. */
+export const stepBack = (model: Model): PanelReturn =>
+  Panel.guards.Open(model.panel) &&
+  PlaceList.guards.Shown(model.panel.places) &&
+  Array.isReadonlyArrayNonEmpty(model.panel.places.suggestions)
+    ? hidePlaces(model)
+    : Panel.guards.Open(model.panel) &&
+        Saving.guards.Choosing(model.panel.saving)
+      ? cancelChoice(model)
+      : close(model)
+
 /** What belongs to the whole panel: Escape, Discard, the focus moves. */
 const panelCases = (model: Model) =>
   ({
-    // NOTE: Escape puts away a list of suggestions; a note shown alone does not hold it back.
-    PressedEscape: () =>
-      Panel.guards.Open(model.panel) &&
-      PlaceList.guards.Shown(model.panel.places) &&
-      Array.isReadonlyArrayNonEmpty(model.panel.places.suggestions)
-        ? hidePlaces(model)
-        : Panel.guards.Open(model.panel) &&
-            Saving.guards.Choosing(model.panel.saving)
-          ? cancelChoice(model)
-          : close(model),
+    PressedEscape: () => stepBack(model),
 
     ClickedDiscard: () => close(model),
 

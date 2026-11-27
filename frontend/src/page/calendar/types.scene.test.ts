@@ -22,13 +22,19 @@ import { describe, test } from 'vitest'
 import {
   AddType,
   CheckWindowFocus,
+  CountTypeEvents,
+  DeleteType,
   FocusDrawerControl,
+  FocusGridControl,
+  FocusGridFromUndo,
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
   RecolorType,
   RenameType,
   SetTypeReminder,
+  UndoDelete,
+  WaitForToastTimeout,
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
@@ -43,8 +49,11 @@ import {
   Recoloring,
   Reminding,
   Renaming,
+  Toast,
+  TypeDeleting,
   TypesData,
 } from './model'
+import { Undo } from './series'
 import { update } from './update'
 import { view as pageView } from './view'
 
@@ -55,6 +64,11 @@ const view = withViewInputs(pageView, {
   maybeSync: Option.none(),
 })()
 
+const focusGrid = Command.resolve(
+  FocusGridControl,
+  Message.CompletedFocusGridControl(),
+)
+
 const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   types,
   newName: '',
@@ -64,6 +78,7 @@ const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   recoloring: Recoloring.Idle(),
   reminding: Reminding.Idle(),
   reminderRequests: {},
+  typeDeleting: TypeDeleting.Idle(),
   ...gridAtRest,
 })
 
@@ -457,6 +472,108 @@ describe('view', () => {
       ...openDrawer,
       click(role('button', { name: 'Close types' })),
       ...drawerClosed,
+    )
+  })
+})
+
+describe('deleting a type', () => {
+  const openSettings = [
+    click(role('button', { name: 'Colour and reminder of Work' })),
+    click(role('button', { name: 'Delete type…' })),
+    Command.expectExact(CountTypeEvents({ id: work.id })),
+    Command.resolve(
+      CountTypeEvents,
+      Message.SucceededCountTypeEvents({ id: work.id, events: 3 }),
+    ),
+    Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+  ] as const
+
+  test('asks first, naming its events; Cancel keeps it', () => {
+    scene(
+      { update, view },
+      given(loaded),
+      ...openSettings,
+      expect(text('Delete Work and its 3 events?')).toExist(),
+      click(role('button', { name: 'Cancel' })),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      expect(text('Delete Work and its 3 events?')).toBeAbsent(),
+      expect(role('button', { name: 'Delete type…' })).toExist(),
+    )
+  })
+
+  test('Delete sends it, lists the types again and offers Undo', () => {
+    scene(
+      { update, view },
+      given(loaded),
+      ...openSettings,
+      click(role('button', { name: 'Delete' })),
+      Command.expectExact(DeleteType({ id: work.id, name: 'Work' })),
+      Command.resolve(
+        DeleteType,
+        Message.SucceededDeleteType({ id: work.id, name: 'Work' }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home]) }),
+      ),
+      focusGrid,
+      expect(role('button', { name: 'Rename Work' })).toBeAbsent(),
+      expect(text('Deleted Work')).toExist(),
+      expect(role('button', { name: 'Undo' })).toExist(),
+      Command.resolve(
+        WaitForToastTimeout,
+        Message.CompletedWaitForToastTimeout({ toast: 1 }),
+      ),
+      Command.resolve(FocusGridFromUndo, Message.CompletedFocusGridControl()),
+    )
+  })
+
+  test('Undo brings it back into the list', () => {
+    scene(
+      { update, view },
+      given({
+        ...withTypes(TypesData.Success({ data: [home] })),
+        toast: Toast.Deleted({
+          id: 1,
+          deleted: {
+            title: 'Work',
+            undo: Undo.RestoreType({ typeId: work.id }),
+          },
+        }),
+        lastToastRequest: 1,
+      }),
+      click(role('button', { name: 'Undo' })),
+      focusGrid,
+      Command.resolve(
+        UndoDelete,
+        Message.SucceededUndoDelete({
+          undo: Undo.RestoreType({ typeId: work.id }),
+        }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+      expect(role('button', { name: 'Rename Work' })).toExist(),
+    )
+  })
+
+  test("Rust's refusal of the last type shows under the button", () => {
+    scene(
+      { update, view },
+      given(loaded),
+      ...openSettings,
+      click(role('button', { name: 'Delete' })),
+      Command.resolve(
+        DeleteType,
+        Message.FailedDeleteType({
+          id: work.id,
+          reason: "The last type can't be deleted: every event needs one.",
+        }),
+      ),
+      expect(role('alert')).toHaveText(
+        "The last type can't be deleted: every event needs one.",
+      ),
     )
   })
 })

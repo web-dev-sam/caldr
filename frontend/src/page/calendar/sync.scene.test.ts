@@ -32,6 +32,7 @@ const openDentist = (elsewhere: Elsewhere): Model => {
     dentist,
     'Europe/Amsterdam',
     'event-dentist',
+    false,
   ).model
   return modifyFields(weekShown, {
     editor: () =>

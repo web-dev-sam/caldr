@@ -33,9 +33,12 @@ const views: ReadonlyArray<
   { view: 'month', label: 'Month', key: 'M' },
 ]
 
-/** The top bar's icon buttons on a touch screen: still a fingertip tall, but 36 px wide, so all the
- *  controls, the sync icon too, fit one row of a 360 px phone. */
+/** The top bar's icon buttons on a touch screen: still a fingertip tall, but 36 px wide, so the
+ *  header's controls, the sync icon too, fit one row of a 360 px phone. */
 const narrowOnTouch = 'pointer-coarse:min-w-9'
+
+/** The arrows in the phone's bottom bar: a fingertip square, with a larger chevron. */
+const phoneIcon = 'phone:min-w-11 phone:[&_svg]:size-5'
 
 /** A button's keyboard shortcut, announced (`aria-keyshortcuts`) and shown on hover (`title`). */
 const shortcutAttributes = (
@@ -81,7 +84,9 @@ const syncView = (
 
 /** The types drawer (when the sidebar is not beside the grid), Today and the arrows on the left, the
  *  shown days as the title (compact when the room is short), sync, the view switch and a new event on
- *  the right. Beside the open panel below 1100 px, the room is as short as on a phone-narrow window. */
+ *  the right. Beside the open panel below 1100 px, the room is as short as on a phone-narrow window.
+ *  On a phone, Today, the arrows and New event sit in a bar at the bottom of the screen instead, in
+ *  a thumb's reach, and the top keeps the drawer, the title, sync and the view switch. */
 export const topBarView = (
   model: Model,
   {
@@ -98,12 +103,9 @@ export const topBarView = (
   const title = Option.map(AsyncData.getData(model.grid), gridTitle)
   const isCrowded = isPanelBeside(model)
   return h.header(
-    // NOTE: on a phone's touch screen the 44 px controls fill the row, so the title takes a row of its
-    // own below them, readable at any width and beside the sync icon; the gaps are halved for the
-    // controls to fit a 360 px screen.
     [
       h.Class(
-        'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3 pointer-coarse:gap-0.5 pointer-coarse:max-sm:h-auto pointer-coarse:max-sm:flex-wrap pointer-coarse:max-sm:pt-0.5 pointer-coarse:max-sm:pb-1.5',
+        'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3 pointer-coarse:gap-0.5',
       ),
     ],
     [
@@ -126,52 +128,68 @@ export const topBarView = (
         icon(h, Menu),
         h,
       ),
-      button(
-        {
-          onClick: Message.ClickedToday(),
-          variant: 'secondary',
-          size: 'sm',
-          attributes: shortcutAttributes(h, 'Today (T)', 'T'),
-        },
-        'Today',
-        h,
-      ),
-      button(
-        {
-          onClick: Message.ClickedPrevious(),
-          variant: 'ghost',
-          size: 'icon-sm',
-          className: narrowOnTouch,
-          attributes: [
-            h.AriaLabel(`Previous ${unit}`),
-            ...shortcutAttributes(
-              h,
-              `Previous ${unit} (← or K)`,
-              'ArrowLeft K',
-            ),
-          ],
-        },
-        icon(h, ChevronLeft),
-        h,
-      ),
-      button(
-        {
-          onClick: Message.ClickedNext(),
-          variant: 'ghost',
-          size: 'icon-sm',
-          className: narrowOnTouch,
-          attributes: [
-            h.AriaLabel(`Next ${unit}`),
-            ...shortcutAttributes(h, `Next ${unit} (→ or J)`, 'ArrowRight J'),
-          ],
-        },
-        icon(h, ChevronRight),
-        h,
+      // NOTE: on a phone this group leaves the header for a bar fixed to the bottom of the screen,
+      // 3.5 rem tall above the safe area; the main area keeps that much free at its foot.
+      h.div(
+        [
+          h.Class(
+            'flex items-center gap-1 pointer-coarse:gap-0.5 phone:fixed phone:inset-x-0 phone:bottom-0 phone:z-20 phone:border-t phone:border-border phone:bg-background phone:pt-1.5 phone:pr-[calc(0.5rem+var(--safe-right))] phone:pb-[calc(0.375rem+var(--safe-bottom))] phone:pl-[calc(0.5rem+var(--safe-left))]',
+          ),
+        ],
+        [
+          button(
+            {
+              onClick: Message.ClickedToday(),
+              variant: 'secondary',
+              size: 'sm',
+              className: 'phone:px-4 phone:text-sm',
+              attributes: shortcutAttributes(h, 'Today (T)', 'T'),
+            },
+            'Today',
+            h,
+          ),
+          button(
+            {
+              onClick: Message.ClickedPrevious(),
+              variant: 'ghost',
+              size: 'icon-sm',
+              className: cn(narrowOnTouch, 'phone:-order-1', phoneIcon),
+              attributes: [
+                h.AriaLabel(`Previous ${unit}`),
+                ...shortcutAttributes(
+                  h,
+                  `Previous ${unit} (← or K)`,
+                  'ArrowLeft K',
+                ),
+              ],
+            },
+            icon(h, ChevronLeft),
+            h,
+          ),
+          button(
+            {
+              onClick: Message.ClickedNext(),
+              variant: 'ghost',
+              size: 'icon-sm',
+              className: cn(narrowOnTouch, phoneIcon),
+              attributes: [
+                h.AriaLabel(`Next ${unit}`),
+                ...shortcutAttributes(
+                  h,
+                  `Next ${unit} (→ or J)`,
+                  'ArrowRight J',
+                ),
+              ],
+            },
+            icon(h, ChevronRight),
+            h,
+          ),
+        ],
       ),
       h.h2(
         [
           h.Class(
-            'ml-1 min-w-0 truncate text-sm font-medium pointer-coarse:max-sm:order-last pointer-coarse:max-sm:basis-full',
+            'ml-1 min-w-0 truncate text-sm font-medium phone:flex-1 phone:text-base phone:font-semibold',
           ),
           ...Option.match(title, {
             onNone: () => [],
@@ -207,13 +225,14 @@ export const topBarView = (
             onNone: () => h.empty,
             onSome: indicator => syncView(devicesHref, indicator, h),
           }),
-          // NOTE: a phone-narrow window has no room for three buttons beside the title: one native
-          // select names the view shown instead.
+          // NOTE: a phone-narrow window under a mouse has no room for three buttons beside the title:
+          // one native select names the view shown instead. A phone keeps the buttons, a fingertip
+          // each, since the day controls went to the bottom bar; its select would open a system dialog.
           h.select(
             [
               h.AriaLabel('View'),
               h.Class(
-                'h-7 rounded-md bg-muted px-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden pointer-coarse:h-11',
+                'h-7 rounded-md bg-muted px-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden phone:hidden',
               ),
               h.OnChange(value =>
                 Message.ClickedView({
@@ -235,7 +254,7 @@ export const topBarView = (
             [
               h.Role('group'),
               h.AriaLabel('View'),
-              h.Class('hidden rounded-md bg-muted p-0.5 sm:flex'),
+              h.Class('hidden rounded-md bg-muted p-0.5 sm:flex phone:flex'),
             ],
             Array.map(views, ({ view, label, key }) => {
               const isShown = Option.contains(maybeView, view)
@@ -261,7 +280,8 @@ export const topBarView = (
             {
               onClick: Message.ClickedNewEvent(),
               size: 'sm',
-              className: narrowOnTouch,
+              className:
+                'phone:fixed phone:right-[calc(0.5rem+var(--safe-right))] phone:bottom-[calc(0.375rem+var(--safe-bottom))] phone:z-20 phone:px-4 phone:text-sm',
               attributes: [
                 h.Id(newEventButtonId),
                 h.AriaLabel('New event'),
@@ -269,13 +289,13 @@ export const topBarView = (
               ],
             },
             [
-              icon(h, Plus, 'size-3.5', 'inline-start'),
+              icon(h, Plus, 'size-3.5 phone:size-4', 'inline-start'),
               h.span(
                 [
                   h.Class(
                     isCrowded
-                      ? 'hidden min-[1100px]:inline'
-                      : 'hidden sm:inline',
+                      ? 'hidden min-[1100px]:inline phone:inline'
+                      : 'hidden sm:inline phone:inline',
                   ),
                 ],
                 ['New event'],

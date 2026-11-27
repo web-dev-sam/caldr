@@ -5,7 +5,7 @@ import { modifyFields } from 'foldkit/struct'
 import { type Occurrence, type WhenInput } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { type Undo, isDeletedBy, isSameOccurrence } from '../series'
-import { FocusTitle } from './command'
+import { FocusPanelControl, FocusTitle, eventPanelId } from './command'
 import { modifyDraft } from './fields'
 import { type Message } from './message'
 import {
@@ -34,14 +34,16 @@ export const closed: Model = {
   lastPlaceRequest: LatestRequest.none,
 }
 
-/** Opens the panel with focus on the title and, for a series, its preview asked for at once. A new
- *  panel takes a new preview number, so an answer meant for one closed since is dropped. */
+/** Opens the panel with focus on the title (unless `focus` moves it elsewhere) and, for a series, its
+ *  preview asked for at once. A new panel takes a new preview number, so an answer meant for one
+ *  closed since is dropped. */
 const open = (
   model: Model,
   panel: Omit<
     Open,
     '_tag' | 'preview' | 'places' | 'maybeOpenRefusal' | 'elsewhere'
   >,
+  focus: Update.Commands<Message> = [FocusTitle()],
 ): Update.Return<Model, Message> => {
   const request = LatestRequest.next(model.lastPreviewRequest)
   const maybeInput = previewInputOf(panel.fields, panel.target)
@@ -61,10 +63,7 @@ const open = (
           elsewhere: 'unchanged',
         }),
     }),
-    commands: [
-      FocusTitle(),
-      ...askPreview(panel.fields, panel.target, request),
-    ],
+    commands: [...focus, ...askPreview(panel.fields, panel.target, request)],
   }
 }
 
@@ -151,20 +150,27 @@ export const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
       }
 }
 
-/** A saved event's occurrence, as it is set: on its own zone's clock. */
+/** A saved event's occurrence, as it is set: on its own zone's clock. In the bottom sheet of a
+ *  phone-narrow window (`isSheet`) focus goes to the panel rather than the title, so no on-screen
+ *  keyboard comes up over an event opened to be read. */
 export const openExisting = (
   model: Model,
   occurrence: Occurrence,
   homeZone: string,
   opener: string,
+  isSheet: boolean,
 ): Update.Return<Model, Message> => {
   const fields = fieldsOf(occurrence, homeZone)
-  return open(model, {
-    target: Target.Existing({ occurrence, original: fields }),
-    fields,
-    saving: Saving.Idle(),
-    opener,
-  })
+  return open(
+    model,
+    {
+      target: Target.Existing({ occurrence, original: fields }),
+      fields,
+      saving: Saving.Idle(),
+      opener,
+    },
+    isSheet ? [FocusPanelControl({ elementId: eventPanelId })] : [FocusTitle()],
+  )
 }
 
 /** The occurrence open in the panel was dragged to `when` and Rust saved it. The panel takes the new

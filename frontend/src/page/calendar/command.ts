@@ -11,6 +11,8 @@ import {
   Scope,
   addType,
   completeOccurrence,
+  countTypeEvents,
+  deleteType,
   editOccurrence,
   findOccurrence,
   listTypes,
@@ -286,7 +288,7 @@ export const UndoDelete = Command.define('UndoDelete', {
   messages: [Message.SucceededUndoDelete, Message.FailedUndoDelete],
   execute: ({ undo }) =>
     undoDelete(undo).pipe(
-      Effect.as(Message.SucceededUndoDelete()),
+      Effect.as(Message.SucceededUndoDelete({ undo })),
       Effect.catch(reason =>
         Effect.succeed(Message.FailedUndoDelete({ reason })),
       ),
@@ -399,6 +401,34 @@ export const SetTypeReminder = Command.define('SetTypeReminder', {
 export const renameInputId = (id: string) => `type-rename-${id}`
 export const nameButtonId = (id: string) => `type-name-${id}`
 export const colorButtonId = (id: string) => `type-color-${id}`
+export const deleteTypeButtonId = (id: string) => `type-delete-${id}`
+export const cancelDeleteTypeId = (id: string) => `type-delete-cancel-${id}`
+
+/** Counts the events deleting type `id` would take along, for the question asked first. */
+export const CountTypeEvents = Command.define('CountTypeEvents', {
+  args: { id: Schema.String },
+  messages: [Message.SucceededCountTypeEvents, Message.FailedCountTypeEvents],
+  execute: ({ id }) =>
+    countTypeEvents(id).pipe(
+      Effect.map(events => Message.SucceededCountTypeEvents({ id, events })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedCountTypeEvents({ id, reason })),
+      ),
+    ),
+})
+
+/** Deletes type `id`, named `name` in the Undo toast, with its events. */
+export const DeleteType = Command.define('DeleteType', {
+  args: { id: Schema.String, name: Schema.String },
+  messages: [Message.SucceededDeleteType, Message.FailedDeleteType],
+  execute: ({ id, name }) =>
+    deleteType(id).pipe(
+      Effect.as(Message.SucceededDeleteType({ id, name })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedDeleteType({ id, reason })),
+      ),
+    ),
+})
 
 export const FocusRenameInput = Command.define('FocusRenameInput', {
   args: { id: Schema.String },

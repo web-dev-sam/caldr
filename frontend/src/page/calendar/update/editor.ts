@@ -6,7 +6,7 @@ import { type Clock, type Occurrence } from '../../../backend'
 import { gridScrollerId, monthGridId, newEventButtonId } from '../command'
 import * as Editor from '../editor'
 import { Message } from '../message'
-import { Gesture, type Model } from '../model'
+import { Gesture, type Model, Screen } from '../model'
 import { isSameOccurrence } from '../series'
 import { clockTime, minuteOf, minutesPerDay, monthOf, today } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
@@ -24,7 +24,13 @@ const openEvent = (
     onNone: () => ({ model }),
     onSome: clock =>
       Update.foldChildInit(
-        Editor.openExisting(model.editor, occurrence, clock.zone, elementId),
+        Editor.openExisting(
+          model.editor,
+          occurrence,
+          clock.zone,
+          elementId,
+          Screen.guards.Narrow(model.screen),
+        ),
         {
           toParentModel: nextEditor =>
             modifyFields(model, { editor: () => nextEditor }),

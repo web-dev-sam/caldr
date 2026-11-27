@@ -200,8 +200,13 @@ describe('the location field', () => {
 
   test('leaving the field before the answer arrives keeps the suggestions away', () => {
     const typed = Editor.update(
-      Editor.openExisting(Editor.closed, dentist, 'Europe/Amsterdam', 'opener')
-        .model,
+      Editor.openExisting(
+        Editor.closed,
+        dentist,
+        'Europe/Amsterdam',
+        'opener',
+        false,
+      ).model,
       Editor.Message.UpdatedLocation({ value: 'Bo' }),
     ).model
     const left = Editor.update(typed, Editor.Message.LeftLocation()).model
@@ -245,6 +250,7 @@ describe('the location field', () => {
       dentist,
       'Europe/Amsterdam',
       'opener',
+      false,
     ).model
     const typedM = Editor.update(
       opened,

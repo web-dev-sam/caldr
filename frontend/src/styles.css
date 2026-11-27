@@ -199,3 +199,7 @@
 @utility min-h-safe {
   min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
 }
+
+/* A phone: a touch screen narrower than `sm`. The calendar's day controls and New event move to a
+   bar at the bottom there, within a thumb's reach. */
+@custom-variant phone (@media (pointer: coarse) and (width < 40rem));

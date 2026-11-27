@@ -17,6 +17,8 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 }), Schema.Struct({
 	kind: Schema.Literal("noSuchType")
 }), Schema.Struct({
+	kind: Schema.Literal("lastType")
+}), Schema.Struct({
 	kind: Schema.Literal("invalidEvent"),
 	reason: Schema.suspend(() => EventErrorSchema)
 }), Schema.Struct({

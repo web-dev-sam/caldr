@@ -88,12 +88,16 @@ fn a_changed_file_updates_the_events_in_place() {
     let folder = tempfile::tempdir().unwrap();
     let mut store = open(folder.path().join("caldr.automerge"));
     store.import(vec![read(PERSONAL)]).unwrap();
-    let before = store.imported_uids().unwrap();
+    let before = store.imported_uids(&HashSet::new()).unwrap();
     let changed = PERSONAL.replace("SUMMARY:Trip to the coast", "SUMMARY:Trip to the sea");
     let summary = store.import(vec![read(&changed)]).unwrap();
     assert_eq!(summary[0].updated, 1);
     assert_eq!(summary[0].added, 0);
-    assert_eq!(store.imported_uids().unwrap(), before, "same events");
+    assert_eq!(
+        store.imported_uids(&HashSet::new()).unwrap(),
+        before,
+        "same events"
+    );
     assert!(titles(&store, week_of(date(2026, 7, 20))).contains(&"Trip to the sea".to_owned()));
 }
 
@@ -150,7 +154,8 @@ fn an_event_deleted_in_caldr_stays_deleted() {
     let folder = tempfile::tempdir().unwrap();
     let mut store = open(folder.path().join("caldr.automerge"));
     store.import(vec![read(PERSONAL)]).unwrap();
-    let dentist = store.imported_uids().unwrap()["9p0dentist000000000000000@google.com"];
+    let dentist =
+        store.imported_uids(&HashSet::new()).unwrap()["9p0dentist000000000000000@google.com"];
     store.delete_event(dentist, Timestamp::UNIX_EPOCH).unwrap();
     let summary = store.import(vec![read(PERSONAL)]).unwrap();
     assert_eq!(summary[0].added, 0);
@@ -161,6 +166,28 @@ fn an_event_deleted_in_caldr_stays_deleted() {
         titles(&store, week_of(date(2026, 11, 26))),
         Vec::<String>::new()
     );
+}
+
+/// Deleting a type drops the calendar: importing it again brings it in afresh, in a type of its
+/// name, rather than finding every event deleted.
+#[test]
+fn a_calendar_whose_type_was_deleted_comes_in_afresh() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = open(folder.path().join("caldr.automerge"));
+    store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+    let first = store.import(vec![read(KIDS)]).unwrap();
+    let kids = first[0].kind.clone();
+    store.delete_type(kids.id, Timestamp::UNIX_EPOCH).unwrap();
+    let week = week_of(date(2026, 1, 5));
+    assert_eq!(titles(&store, week), Vec::<String>::new());
+
+    let again = store.import(vec![read(KIDS)]).unwrap();
+    assert_eq!(counts(&again), [("Kids", first[0].added, 0, 0)]);
+    assert_ne!(again[0].kind.id, kids.id, "a new type");
+    assert_eq!(again[0].report, first[0].report, "nothing said deleted");
+    assert_eq!(titles(&store, week), ["Swimming", "Swimming"]);
+    let third = store.import(vec![read(KIDS)]).unwrap();
+    assert_eq!(counts(&third), [("Kids", 0, 0, first[0].added)]);
 }
 
 #[test]

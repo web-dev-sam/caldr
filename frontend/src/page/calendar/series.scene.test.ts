@@ -268,7 +268,10 @@ describe('deleting with Backspace and undoing it', () => {
       Command.expectExact(UndoDelete({ undo: deletedDentist.undo }), focusGrid),
       expect(text('Deleted Dentist')).toBeAbsent(),
       resolveFocusGrid,
-      Command.resolve(UndoDelete, Message.SucceededUndoDelete()),
+      Command.resolve(
+        UndoDelete,
+        Message.SucceededUndoDelete({ undo: deletedDentist.undo }),
+      ),
       Command.resolveAll(...refetchedWeek),
     )
     scene(

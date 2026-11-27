@@ -78,9 +78,9 @@ These are known risks to check first; each is [INFERENCE] until a shot shows it:
   bars. Respect the insets: `viewport-fit=cover` and `env(safe-area-inset-*)`, or the WebView's
   padding.
 - The keyboard may cover the bottom-sheet editor's fields.
-- The system Back gesture should close what is on top (the sheet, the drawer, a prompt, a page other than
-  the calendar) before it leaves the app. Today `WryActivity` hands it to the WebView's history. Decide
-  per `docs/product.md` and record it.
+- The system Back gesture closes what is on top (the sheet, the drawer, a prompt) before it leaves the
+  app; decided in `2026-11-27-on-a-phone-the-day-controls-sit-at-the-bottom`. Prove it with an
+  `android-tests/` file, and check that Back from the calendar after stepping weeks is acceptable.
 - Day view by default on the phone; the sidebar as a drawer (with the audit's inert-page fix); the
   pickers, selects and the place combobox at phone width; system font size at 130%.
 

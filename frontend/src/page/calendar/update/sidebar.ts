@@ -28,6 +28,7 @@ import {
   Reminding,
   RenameTrigger,
   Renaming,
+  TypeDeleting,
 } from '../model'
 import { type Cases, type UpdateReturn } from './cases'
 
@@ -157,6 +158,21 @@ const closeDrawer = (model: Model): UpdateReturn =>
       }
     : { model }
 
+/** Escape in the sidebar, or Android's Back over the drawer: puts away the rename field or the
+ *  palette, else the drawer. */
+export const stepBackInSidebar = (model: Model): UpdateReturn =>
+  Editing.match(model.editing, {
+    Name: () => cancelRename(model),
+    Color: ({ id }) => ({
+      model: modifyFields(model, {
+        editing: () => Editing.Nothing(),
+        typeDeleting: () => TypeDeleting.Idle(),
+      }),
+      commands: [FocusTypeControl({ elementId: colorButtonId(id) })],
+    }),
+    Nothing: () => closeDrawer(model),
+  })
+
 /** The types sidebar (the list, a new type, rename, recolour) and, on a narrow window, its drawer. */
 export const sidebarCases = (model: Model) =>
   ({
@@ -270,6 +286,7 @@ export const sidebarCases = (model: Model) =>
             : Editing.Color({ id }),
         recoloring: () => Recoloring.Idle(),
         reminding: clearReminderRefusal,
+        typeDeleting: () => TypeDeleting.Idle(),
       }),
     }),
 
@@ -343,15 +360,7 @@ export const sidebarCases = (model: Model) =>
           }
         : { model },
 
-    PressedSidebarEscape: () =>
-      Editing.match(model.editing, {
-        Name: () => cancelRename(model),
-        Color: ({ id }) => ({
-          model: modifyFields(model, { editing: () => Editing.Nothing() }),
-          commands: [FocusTypeControl({ elementId: colorButtonId(id) })],
-        }),
-        Nothing: () => closeDrawer(model),
-      }),
+    PressedSidebarEscape: () => stepBackInSidebar(model),
 
     ClickedOpenDrawer: () => ({
       model: modifyFields(model, { drawer: () => Drawer.Open() }),

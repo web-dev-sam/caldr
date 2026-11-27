@@ -27,6 +27,9 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         list_types,
         add_type,
         update_type,
+        type_event_count,
+        delete_type,
+        restore_type,
         now_and_zone,
         occurrences,
         find_occurrence,
@@ -97,6 +100,29 @@ async fn update_type(
     };
     let shared = shared.inner().clone();
     on_worker(move || shared.change(|store| Ok(store.update_type(id, change)?))).await
+}
+
+/// How many events type `id` holds: what deleting it would take along, for the question before.
+#[tauri::command]
+#[specta::specta]
+async fn type_event_count(shared: State<'_, Shared>, id: TypeId) -> Result<u32, AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || Ok(shared.lock().type_event_count(id)?)).await
+}
+
+/// Deletes type `id` with its events, undoably (`restore_type`); the last type is refused.
+#[tauri::command]
+#[specta::specta]
+async fn delete_type(shared: State<'_, Shared>, id: TypeId) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || shared.change(|store| Ok(store.delete_type(id, Timestamp::now())?))).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn restore_type(shared: State<'_, Shared>, id: TypeId) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || shared.change(|store| Ok(store.restore_type(id)?))).await
 }
 
 /// The time on the home zone's clock, and that zone: where new events are set.

@@ -48,7 +48,7 @@ export const dropOrAsk = (
 
 /** The "which occurrences?" question is put away unanswered: a move goes back, and focus returns to
  *  the event a delete asked about. */
-const cancelScope = (model: Model): UpdateReturn =>
+export const cancelScope = (model: Model): UpdateReturn =>
   ScopePrompt.match(model.scopePrompt, {
     None: () => ({ model }),
     Moving: () => ({

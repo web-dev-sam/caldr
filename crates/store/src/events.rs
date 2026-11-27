@@ -52,7 +52,7 @@ const LABEL: &str = "label";
 const LAT: &str = "lat";
 const LON: &str = "lon";
 const DESCRIPTION: &str = "description";
-const DELETED_AT: &str = "deleted_at";
+pub(crate) const DELETED_AT: &str = "deleted_at";
 /// The event's own reminder setting as JSON text, like `repeat`; absent follows the type's default.
 const REMINDER: &str = "reminder";
 const KIND: &str = "kind";
@@ -63,8 +63,8 @@ const DAYS: &str = "days";
 const TIMED: &str = "timed";
 const ALL_DAY: &str = "allDay";
 
-/// How long a deleted event stays in the document, so its delete can be undone and synced.
-const PURGE_AFTER: SignedDuration = SignedDuration::from_hours(30 * 24);
+/// How long a deleted event (or type) stays in the document, so its delete can be undone and synced.
+pub(crate) const PURGE_AFTER: SignedDuration = SignedDuration::from_hours(30 * 24);
 
 impl Store {
     /// Adds an event under a fresh id and saves the document. Its type must exist.
