@@ -154,3 +154,109 @@ fn a_maps_choice_a_newer_build_wrote_reads_as_the_default_and_is_kept() {
     let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(written["maps"], "system");
 }
+
+fn keys(seed: u8) -> DeviceKeys {
+    DeviceKeys {
+        secret: [seed; KEY_LEN],
+        public: [seed.wrapping_add(1); KEY_LEN],
+    }
+}
+
+fn paired(seed: u8, name: &str) -> PairedDevice {
+    PairedDevice {
+        key: [seed; KEY_LEN],
+        name: name.to_owned(),
+        addresses: vec![format!("192.168.1.{seed}:47100")],
+    }
+}
+
+#[test]
+fn keys_are_made_once_and_kept_beside_the_settings() {
+    let (_dir, path) = folder();
+    let mut device = Device::open(&path);
+    device.set_start_at_login(true).unwrap();
+    assert_eq!(device.keys(), None);
+    assert_eq!(device.keys_or_insert(&keys(1)).unwrap(), keys(1));
+    assert_eq!(device.keys_or_insert(&keys(2)).unwrap(), keys(1));
+    let mut reopened = Device::open(&path);
+    assert_eq!(reopened.keys(), Some(keys(1)));
+    assert_eq!(reopened.keys_or_insert(&keys(3)).unwrap(), keys(1));
+    assert!(reopened.settings().start_at_login);
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["keys"]["public"], "02".repeat(KEY_LEN));
+    assert!(
+        !format!("{:?}", keys(1)).contains(&"01".repeat(KEY_LEN)),
+        "no secret in logs"
+    );
+}
+
+#[test]
+fn paired_devices_are_remembered_updated_and_forgotten() {
+    let (_dir, path) = folder();
+    let mut device = Device::open(&path);
+    device.remember_paired(paired(7, "phone")).unwrap();
+    device.remember_paired(paired(8, "laptop")).unwrap();
+    let mut moved = paired(7, "Pixel");
+    moved.addresses = vec!["10.0.0.7:47100".to_owned()];
+    device.remember_paired(moved.clone()).unwrap();
+    assert_eq!(
+        Device::open(&path).paired_devices(),
+        [moved.clone(), paired(8, "laptop")]
+    );
+    device.forget_paired(&[8; KEY_LEN]).unwrap();
+    assert_eq!(Device::open(&path).paired_devices(), [moved]);
+}
+
+#[test]
+fn what_a_newer_build_keeps_about_a_paired_device_survives() {
+    let (_dir, path) = folder();
+    let key = "07".repeat(KEY_LEN);
+    fs::write(
+        &path,
+        format!(r#"{{"version":1,"paired":[{{"key":"{key}","name":"phone","last_synced":"2026-11-27T10:00:00Z"}}]}}"#),
+    )
+    .unwrap();
+    let mut device = Device::open(&path);
+    device.remember_paired(paired(7, "Pixel")).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["paired"][0]["name"], "Pixel");
+    assert_eq!(written["paired"][0]["last_synced"], "2026-11-27T10:00:00Z");
+}
+
+/// A damaged key must not make the device a new identity, nor drop a pairing: the whole file is
+/// refused, nothing is paired, and nothing is written.
+#[test]
+fn a_key_that_does_not_read_refuses_the_file() {
+    let (_dir, path) = folder();
+    let damaged = r#"{"version":1,"keys":{"secret":"zz","public":"00"}}"#;
+    fs::write(&path, damaged).unwrap();
+    let mut device = Device::open(&path);
+    assert!(device.refusal().is_some());
+    assert_eq!(device.keys(), None);
+    assert!(device.keys_or_insert(&keys(1)).is_err());
+    assert_eq!(device.paired_devices(), Vec::<PairedDevice>::new());
+    assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
+}
+
+/// The file holds the private key: on Unix, Android included, only its owner reads it, made so on
+/// opening when an older build left it readable by others, and on every write (a crash's leftover
+/// readable by others too).
+#[cfg(unix)]
+#[test]
+fn only_the_owner_can_read_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, path) = folder();
+    let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    fs::write(&path, r#"{"version":1}"#).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(mode(&path), 0o600, "on opening");
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let partial = path.with_extension("partial");
+    fs::write(&partial, "left by a crash").unwrap();
+    fs::set_permissions(&partial, fs::Permissions::from_mode(0o644)).unwrap();
+    device.keys_or_insert(&keys(1)).unwrap();
+    assert_eq!(mode(&path), 0o600, "on writing");
+}

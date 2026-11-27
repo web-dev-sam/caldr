@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later. device.json holds this device's sync key: a backup restored on another phone,
+     or a phone-to-phone transfer, would give that phone this one's identity. The calendar itself is
+     backed up. The path is Tauri's app data folder: the data directory, then the bundle id. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="com.webry.caldr/device.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="com.webry.caldr/device.json" />
+    </device-transfer>
+</data-extraction-rules>

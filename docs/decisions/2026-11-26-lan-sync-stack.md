@@ -1,6 +1,6 @@
 # LAN sync stack
 
-- Status: proposed
+- Status: superseded by 2026-11-27-sync-design
 - Date: 2026-11-26
 - Trace: none (picked in the first scaffold, commit efb09f5, before records existed)
 

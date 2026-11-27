@@ -1,10 +1,12 @@
 //! This device's own state, never synced: `device.json` beside the document. It holds settings that
-//! only make sense on one device (the tray, starting at login, the maps it opens places in) and when
-//! reminders were shown up to.
+//! only make sense on one device (the tray, starting at login, the maps it opens places in), when
+//! reminders were shown up to, and its sync keys and paired devices (see [`pairing`]).
 //!
 //! Fields this build does not know are kept when it rewrites the file, so a newer build's state
 //! survives an older one. A file that does not read whole is refused and left as it is: caldr then runs
 //! on the defaults and refuses to change a setting rather than overwrite it.
+
+mod pairing;
 
 use std::fs;
 use std::io;
@@ -14,6 +16,9 @@ use caldr_core::MapsChoice;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+pub use pairing::{DeviceKeys, KEY_LEN, PairedDevice};
+use pairing::{StoredKeys, StoredPeer};
 
 /// The file's layout version; a later build bumps it when a field changes meaning.
 const VERSION: u32 = 1;
@@ -67,6 +72,12 @@ struct DeviceFile {
     /// Reminders firing before this instant were shown or skipped (desktop's reminder timer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shown_up_to: Option<Timestamp>,
+    /// This device's sync key pair, made the first time sync needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keys: Option<StoredKeys>,
+    /// The devices this one syncs with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    paired: Vec<StoredPeer>,
     /// Whatever a newer build wrote, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -84,6 +95,8 @@ impl Default for DeviceFile {
             start_at_login: false,
             maps: None,
             shown_up_to: None,
+            keys: None,
+            paired: Vec::new(),
             rest: Map::new(),
         }
     }
@@ -114,10 +127,12 @@ pub struct Device {
 
 impl Device {
     /// Reads the file, or starts from the defaults when there is none. A file that does not read whole
-    /// leaves the defaults in force and every change refused; [`Device::refusal`] says why.
+    /// leaves the defaults in force and every change refused; [`Device::refusal`] says why. Either
+    /// way, a file others could read is made its owner's alone: it may hold the private key.
     #[must_use]
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
+        keep_private(&path);
         match read(&path) {
             Ok(file) => Self {
                 path,
@@ -216,9 +231,42 @@ fn write(path: &Path, file: &DeviceFile) -> Result<(), DeviceError> {
     };
     let bytes = serde_json::to_vec_pretty(file).map_err(|error| failed(error.into()))?;
     let partial = path.with_extension("partial");
-    crate::write_synced(&partial, &bytes)
+    write_private(&partial, &bytes)
         .and_then(|()| fs::rename(&partial, path))
         .map_err(failed)
+}
+
+/// Makes an existing file readable by its owner alone (on Unix); one written by an older build may
+/// not be. Failing that changes nothing else: the file is still read as it is.
+fn keep_private(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = fs::metadata(path)
+            && metadata.permissions().mode() & 0o077 != 0
+        {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Writes `bytes` to a new file only its owner can read (on Unix, Android included): the file holds
+/// the device's private key, and its folder may be open to other users of the computer.
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    // A file left by a crash would keep its own permissions when opened again: start afresh.
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()
 }
 
 #[cfg(test)]

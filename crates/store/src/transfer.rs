@@ -26,7 +26,7 @@ use crate::events::{
 use crate::{NAME, Store, StoreError};
 
 /// The `UID` an event was imported under.
-const ICS_UID: &str = "ics_uid";
+pub(crate) const ICS_UID: &str = "ics_uid";
 /// What the file said of the event when it was last imported (see [`fingerprint`]).
 const ICS_SEEN: &str = "ics_seen";
 

@@ -44,8 +44,8 @@ const REPEAT: &str = "repeat";
 const END: &str = "end";
 const COMPLETABLE: &str = "completable";
 /// Prefixes of an override field's key and a check-off's key; see the module's notes.
-const OVERRIDE: &str = "override/";
-const COMPLETED: &str = "completed/";
+pub(crate) const OVERRIDE: &str = "override/";
+pub(crate) const COMPLETED: &str = "completed/";
 const CANCELLED: &str = "cancelled";
 const LOCATION: &str = "location";
 const LABEL: &str = "label";

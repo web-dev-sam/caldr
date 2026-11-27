@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ics", "crates/store", "src-tauri"]
+members = ["crates/core", "crates/ics", "crates/store", "crates/sync", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,6 +25,16 @@ automerge = "0.12.0"
 autosurgeon = "0.14.0"
 # Deflate through zlib-rs, pure Rust so it builds for Android: the default features pull in zstd, a C library.
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# LAN sync. Noise for sessions and pairing, only the primitives caldr uses (X25519, ChaChaPoly,
+# BLAKE2s): the default set adds AES-GCM, SHA-2 and, through `std`, ring.
+snow = { version = "0.10.0", default-features = false, features = ["use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom"] }
+# A short typed pairing code goes through a PAKE: as a Noise PSK it could be guessed offline.
+spake2 = "0.4.0"
+getrandom = "0.3.4"
+tokio = "1.54.1"
+# Measures what a peer's compressed Automerge data inflates to before Automerge inflates it unbounded.
+flate2 = "1.1.11"
 
 tauri = "2.12.7"
 tauri-build = "2.7.6"

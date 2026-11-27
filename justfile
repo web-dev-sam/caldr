@@ -37,11 +37,12 @@ clippy:
 test:
     cargo test --workspace
 
-# Compiles the app for an arm64 phone: catches desktop-only code before an APK build does.
+# Compiles the app for an arm64 phone: catches desktop-only code before an APK build does. caldr-sync
+# too, which the app does not use yet.
 android-check:
     CC_aarch64_linux_android="{{ ndk_bin }}/aarch64-linux-android24-clang" \
     AR_aarch64_linux_android="{{ ndk_bin }}/llvm-ar" \
-    cargo check -p caldr-app --target aarch64-linux-android
+    cargo check -p caldr-app -p caldr-sync --target aarch64-linux-android
 
 # Layer boundaries. caldr-core's direct dependencies are an allowlist: adding one is a decision, not an accident.
 arch-check:
@@ -53,11 +54,13 @@ arch-check:
         echo "arch-check: caldr-core depends on" $extra "- only jiff, serde, specta, thiserror, uuid are allowed" >&2
         exit 1
     fi
-    store=$(cargo tree -p caldr-store -e normal --prefix none | cut -d' ' -f1 | sort -u)
-    if tauri=$(grep -E '^tauri' <<<"$store"); then
-        echo "arch-check: caldr-store must not depend on" $tauri >&2
-        exit 1
-    fi
+    for crate in caldr-store caldr-sync; do
+        deps=$(cargo tree -p "$crate" -e normal --prefix none | cut -d' ' -f1 | sort -u)
+        if tauri=$(grep -E '^tauri' <<<"$deps"); then
+            echo "arch-check: $crate must not depend on" $tauri >&2
+            exit 1
+        fi
+    done
 
 # Rust and TypeScript files within 600 lines, tests within 1000: split by concern before a file outgrows it.
 max-lines:

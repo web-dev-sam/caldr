@@ -14,8 +14,9 @@
 
 mod device;
 mod events;
+mod sync;
 mod transfer;
-pub use device::{Device, DeviceError, DeviceSettings};
+pub use device::{Device, DeviceError, DeviceKeys, DeviceSettings, KEY_LEN, PairedDevice};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -78,6 +79,12 @@ pub enum StoreError {
     Refused(#[from] EventError),
     #[error("cannot encode a repeat: {0}")]
     Encode(#[from] serde_json::Error),
+    /// A document offered for adoption must hold the `types` and `events` maps it is shared under.
+    #[error("the other device's calendar is incomplete: it has no {key:?}")]
+    NotShared { key: &'static str },
+    /// A peer's changes that would leave the calendar unreadable; they are undone.
+    #[error("the other device's changes would damage the calendar: {reason}")]
+    BadMerge { reason: String },
 }
 
 impl From<AutomergeError> for StoreError {
