@@ -75,6 +75,7 @@ export const init = (
     checkOffs: [],
     lastCheckOffRequest: LatestRequest.none,
     maybeElsewhereCheck: Option.none(),
+    keyboardInset: 0,
   }
   return Update.combine(model, [
     opened => ({

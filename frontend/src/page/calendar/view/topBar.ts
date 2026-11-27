@@ -33,6 +33,10 @@ const views: ReadonlyArray<
   { view: 'month', label: 'Month', key: 'M' },
 ]
 
+/** The top bar's icon buttons on a touch screen: still a fingertip tall, but 36 px wide, so all the
+ *  controls, the sync icon too, fit one row of a 360 px phone. */
+const narrowOnTouch = 'pointer-coarse:min-w-9'
+
 /** A button's keyboard shortcut, announced (`aria-keyshortcuts`) and shown on hover (`title`). */
 const shortcutAttributes = (
   h: HtmlBuilder<Message>,
@@ -55,7 +59,7 @@ const syncView = (
       h.Title(`${indicator.label}\n${indicator.detail}`),
       h.Class(
         cn(
-          'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11 pointer-coarse:w-9',
           indicator.state === 'syncing'
             ? 'text-primary'
             : 'text-muted-foreground hover:text-foreground',
@@ -94,14 +98,24 @@ export const topBarView = (
   const title = Option.map(AsyncData.getData(model.grid), gridTitle)
   const isCrowded = isPanelBeside(model)
   return h.header(
-    [h.Class('flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3')],
+    // NOTE: on a phone's touch screen the 44 px controls fill the row, so the title takes a row of its
+    // own below them, readable at any width and beside the sync icon; the gaps are halved for the
+    // controls to fit a 360 px screen.
+    [
+      h.Class(
+        'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3 pointer-coarse:gap-0.5 pointer-coarse:max-sm:h-auto pointer-coarse:max-sm:flex-wrap pointer-coarse:max-sm:pt-0.5 pointer-coarse:max-sm:pb-1.5',
+      ),
+    ],
     [
       button(
         {
           onClick: Message.ClickedOpenDrawer(),
           variant: 'ghost',
           size: 'icon-sm',
-          className: isCrowded ? 'min-[1100px]:hidden' : 'sm:hidden',
+          className: cn(
+            narrowOnTouch,
+            isCrowded ? 'min-[1100px]:hidden' : 'sm:hidden',
+          ),
           attributes: [
             h.Id(drawerButtonId),
             h.AriaLabel('Types'),
@@ -127,6 +141,7 @@ export const topBarView = (
           onClick: Message.ClickedPrevious(),
           variant: 'ghost',
           size: 'icon-sm',
+          className: narrowOnTouch,
           attributes: [
             h.AriaLabel(`Previous ${unit}`),
             ...shortcutAttributes(
@@ -144,6 +159,7 @@ export const topBarView = (
           onClick: Message.ClickedNext(),
           variant: 'ghost',
           size: 'icon-sm',
+          className: narrowOnTouch,
           attributes: [
             h.AriaLabel(`Next ${unit}`),
             ...shortcutAttributes(h, `Next ${unit} (→ or J)`, 'ArrowRight J'),
@@ -154,7 +170,9 @@ export const topBarView = (
       ),
       h.h2(
         [
-          h.Class('ml-1 min-w-0 truncate text-sm font-medium'),
+          h.Class(
+            'ml-1 min-w-0 truncate text-sm font-medium pointer-coarse:max-sm:order-last pointer-coarse:max-sm:basis-full',
+          ),
           ...Option.match(title, {
             onNone: () => [],
             onSome: ({ full }) => [h.AriaLabel(full)],
@@ -179,7 +197,11 @@ export const topBarView = (
         }),
       ),
       h.div(
-        [h.Class('ml-auto flex shrink-0 items-center gap-1')],
+        [
+          h.Class(
+            'ml-auto flex shrink-0 items-center gap-1 pointer-coarse:gap-0.5',
+          ),
+        ],
         [
           Option.match(maybeSync, {
             onNone: () => h.empty,
@@ -191,7 +213,7 @@ export const topBarView = (
             [
               h.AriaLabel('View'),
               h.Class(
-                'h-7 rounded-md bg-muted px-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden',
+                'h-7 rounded-md bg-muted px-1.5 text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden pointer-coarse:h-11',
               ),
               h.OnChange(value =>
                 Message.ClickedView({
@@ -239,6 +261,7 @@ export const topBarView = (
             {
               onClick: Message.ClickedNewEvent(),
               size: 'sm',
+              className: narrowOnTouch,
               attributes: [
                 h.Id(newEventButtonId),
                 h.AriaLabel('New event'),

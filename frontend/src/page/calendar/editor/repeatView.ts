@@ -266,7 +266,7 @@ const stepButtonView = (
       onClick,
       variant: 'ghost',
       size: 'icon-sm',
-      className: 'size-9 text-muted-foreground sm:size-7',
+      className: 'size-7 text-muted-foreground',
       attributes: [h.AriaLabel(label)],
     },
     icon(h, glyph, 'size-3.5'),
@@ -275,7 +275,7 @@ const stepButtonView = (
 
 /** A day that is on or off: a checkbox, so Space toggles it.
  *  NOTE: a native checkbox drawn as a small square chip rather than Foldkit's Checkbox: a row of seven
- *  (or up to sixty) has to stay one line of 28px squares, with the box itself hidden. */
+ *  (or up to sixty) stays rows of 28px squares (44px on a touch screen), with the box itself hidden. */
 const toggleView = (
   config: Readonly<{
     id: string
@@ -290,7 +290,7 @@ const toggleView = (
     [
       h.For(config.id),
       h.Class(
-        'grid size-9 cursor-pointer place-items-center rounded-md bg-muted text-xs text-muted-foreground select-none hover:text-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring sm:size-7',
+        'grid size-7 cursor-pointer place-items-center rounded-md bg-muted text-xs text-muted-foreground select-none hover:text-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-11',
       ),
     ],
     [
@@ -349,7 +349,7 @@ const endView = (fields: Fields, h: HtmlBuilder<Message>): Html => {
             h.AriaLabel('Last date'),
             h.Placeholder('YYYY-MM-DD'),
             h.Value(repeat.until),
-            h.Class(cn(inputClass, 'h-9 w-28 sm:h-7')),
+            h.Class(cn(inputClass, 'h-7 w-28')),
             h.OnInput(value => Message.UpdatedRepeatUntil({ value })),
           ])
         : repeat.endMode === 'count'

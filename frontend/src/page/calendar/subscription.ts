@@ -357,7 +357,64 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
         ),
     },
   ),
+
+  // NOTE: the WebView neither resizes the page for the on-screen keyboard nor reports it in
+  // `env(keyboard-inset-height)`; only the visual viewport shrinks, so that is what is measured. A
+  // closed panel resets it, so the next one does not open raised by a keyboard long gone.
+  keyboardInset: entry(
+    { isPanelOpen: Schema.Boolean },
+    {
+      modelToDependencies: model => ({
+        isPanelOpen: Editor.Panel.guards.Open(model.editor.panel),
+      }),
+      dependenciesToStream: ({ isPanelOpen }) =>
+        Option.match(
+          Option.filter(
+            Option.fromNullishOr(window.visualViewport),
+            () => isPanelOpen,
+          ),
+          {
+            onNone: () => Stream.succeed(0),
+            onSome: viewport =>
+              Stream.concat(
+                Stream.sync(() => keyboardInsetOf(viewport)),
+                Stream.mergeAll(
+                  [
+                    Dom.streamFromEvent({
+                      target: viewport,
+                      type: 'resize',
+                      mapEvent: () => keyboardInsetOf(viewport),
+                    }),
+                    Dom.streamFromEvent({
+                      target: viewport,
+                      type: 'scroll',
+                      mapEvent: () => keyboardInsetOf(viewport),
+                    }),
+                  ],
+                  { concurrency: 'unbounded' },
+                ),
+              ).pipe(Stream.changes),
+          },
+        ).pipe(
+          Stream.map(keyboardInset =>
+            Message.ChangedKeyboardInset({ keyboardInset }),
+          ),
+        ),
+    },
+  ),
 }))
+
+/** The pixels of the window's bottom below the visual viewport: the keyboard's, unless the page has
+ *  been panned down to look under it. */
+const keyboardInsetOf = (viewport: VisualViewport): number =>
+  Math.max(
+    0,
+    Math.round(
+      window.innerHeight -
+        viewport.offsetTop -
+        viewport.height * viewport.scale,
+    ),
+  )
 
 /** What another device changed, heard on every page, so the calendar is current when it shows. */
 export const documentSubscriptions = Subscription.make<Model, Message>()(

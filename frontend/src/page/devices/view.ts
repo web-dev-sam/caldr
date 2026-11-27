@@ -33,7 +33,7 @@ export type ViewInputs = Readonly<{
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
   (model, { calendarHref }, h) =>
     h.main(
-      [h.Class('mx-auto flex min-h-screen w-full max-w-xl flex-col gap-6 p-4')],
+      [h.Class('mx-auto flex min-h-safe w-full max-w-xl flex-col gap-6 p-4')],
       [
         h.div(
           [h.Class('flex flex-col gap-3')],
@@ -42,7 +42,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
               [
                 h.Href(calendarHref),
                 h.Class(
-                  'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
                 ),
               ],
               [icon(h, ChevronLeft), 'Calendar'],

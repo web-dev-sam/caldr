@@ -164,4 +164,8 @@ export const editorCases = (model: Model) =>
         : openEvent(model, occurrence, elementId),
 
     GotEditorMessage: ({ message }) => foldEditor(model, message),
+
+    ChangedKeyboardInset: ({ keyboardInset }) => ({
+      model: modifyFields(model, { keyboardInset: () => keyboardInset }),
+    }),
   }) satisfies Partial<Cases>

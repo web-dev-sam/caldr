@@ -123,9 +123,13 @@ export const monthGridView = (
       ),
       h.div(
         [
-          h.Class('grid flex-1'),
+          // NOTE: on a touch screen the day's number gets a row a fingertip tall, its reach (see
+          // `dayNumberView`); a week grows by as much, so its lines for events keep their room.
+          h.Class(
+            'grid flex-1 [--number-row:1.5rem] pointer-coarse:[--number-row:2.75rem]',
+          ),
           h.Style({
-            gridTemplateRows: `repeat(${weeks.length}, minmax(5.25rem, 1fr))`,
+            gridTemplateRows: `repeat(${weeks.length}, minmax(calc(3.75rem + var(--number-row)), 1fr))`,
           }),
         ],
         Array.map(weeks, (days, week) =>
@@ -157,7 +161,7 @@ const weekView = (
         'relative grid grid-cols-7 gap-y-0.5 border-t border-border pb-1 [--lane:0.375rem] sm:[--lane:1rem]',
       ),
       h.Style({
-        gridTemplateRows: `1.5rem ${'var(--lane) '.repeat(lanes)}minmax(0, 1fr)`,
+        gridTemplateRows: `var(--number-row) ${'var(--lane) '.repeat(lanes)}minmax(0, 1fr)`,
       }),
     ],
     [
@@ -224,7 +228,7 @@ const dayNumberView = (
           ...(isToday ? [h.AriaCurrent('date')] : []),
           h.Class(
             cn(
-              'pointer-events-auto grid size-5 place-items-center rounded-full text-xs font-medium tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+              "pointer-events-auto relative grid size-5 place-items-center rounded-full text-xs font-medium tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:-top-1 pointer-coarse:before:-right-5 pointer-coarse:before:-bottom-5 pointer-coarse:before:-left-1 pointer-coarse:before:content-['']",
               isToday
                 ? 'bg-primary text-primary-foreground hover:bg-primary'
                 : isInMonth

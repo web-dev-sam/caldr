@@ -17,6 +17,7 @@ import { defaultLeadOf } from '../reminder'
 import { scopeChoiceView } from '../view/scopeChoice'
 import {
   deleteButtonId,
+  eventPanelId,
   saveButtonId,
   scopeChoiceId,
   titleInputId,
@@ -40,6 +41,8 @@ import { repeatView } from './repeatView'
 export type ViewInputs = Readonly<{
   types: ReadonlyArray<Type>
   homeZone: string
+  /** Pixels of the window's bottom under the on-screen keyboard; the bottom sheet sits above them. */
+  keyboardInset: number
 }>
 
 /** Every field in one panel, never a second screen: on the right on a wide window, a bottom sheet on a
@@ -74,9 +77,11 @@ const panelView = (
     : Option.none()
   return h.div(
     [
+      h.Id(eventPanelId),
       h.Class(
-        'fixed inset-x-0 bottom-0 z-30 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card p-4 shadow-2xl sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:shadow-none',
+        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-[calc(1rem+max(0px,var(--safe-bottom)-var(--keyboard)))] pl-[calc(1rem+var(--safe-left))] shadow-2xl sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none',
       ),
+      h.Style({ '--keyboard': `${inputs.keyboardInset}px` }),
     ],
     [
       h.form(
@@ -289,7 +294,7 @@ const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
           h.For('event-completable'),
           h.Class(
             cn(
-              'flex w-fit items-center gap-2 text-sm',
+              'flex w-fit items-center gap-2 text-sm pointer-coarse:h-11',
               isAfterCompleted && 'text-muted-foreground',
             ),
           ),
@@ -360,7 +365,7 @@ const typeOptionView = (
     [
       h.For(typeOptionId(type.id)),
       h.Class(
-        'flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring',
+        'flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-11',
       ),
     ],
     [
@@ -395,7 +400,7 @@ const timingView = (
       h.label(
         [
           h.For('event-all-day'),
-          h.Class('flex w-fit items-center gap-2 text-sm'),
+          h.Class('flex w-fit items-center gap-2 text-sm pointer-coarse:h-11'),
         ],
         [
           // NOTE: a native checkbox, not @foldkit/ui's Checkbox: see `completableView`.

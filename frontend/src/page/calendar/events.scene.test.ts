@@ -33,6 +33,7 @@ import {
   FocusOpener,
   FocusTitle,
   UpdateEvent,
+  eventPanelId,
 } from './editor/command'
 import {
   answer,
@@ -296,6 +297,19 @@ describe('the panel', () => {
       ),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
       Command.resolveAll(...refetchedWeek),
+    )
+  })
+
+  test('the open panel rises above the on-screen keyboard, and back down when it goes', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      expect(selector(`#${eventPanelId}`)).toHaveStyle('--keyboard', '0px'),
+      Subscription.emit(Message.ChangedKeyboardInset({ keyboardInset: 364 })),
+      expect(selector(`#${eventPanelId}`)).toHaveStyle('--keyboard', '364px'),
+      Subscription.emit(Message.ChangedKeyboardInset({ keyboardInset: 0 })),
+      expect(selector(`#${eventPanelId}`)).toHaveStyle('--keyboard', '0px'),
     )
   })
 

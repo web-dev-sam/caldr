@@ -23,6 +23,7 @@ import { Message } from './message'
 
 // COMMAND
 
+export const eventPanelId = 'event-panel'
 export const titleInputId = 'event-title'
 export const saveButtonId = 'event-save'
 export const deleteButtonId = 'event-delete'

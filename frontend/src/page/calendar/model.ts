@@ -366,5 +366,8 @@ export const Model = Schema.Struct({
   maybeElsewhereCheck: Schema.Option(
     Schema.Struct({ place: Place, occurrence: Occurrence }),
   ),
+  /** How much of the window's bottom the on-screen keyboard hides while the panel is open: the
+   *  WebView keeps the page its full height under the keyboard, so the bottom sheet rises by this. */
+  keyboardInset: Schema.Number,
 })
 export type Model = typeof Model.Type

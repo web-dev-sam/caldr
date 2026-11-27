@@ -13,7 +13,7 @@ import { type Message } from './message'
 export const rowClass = 'flex flex-wrap items-center gap-1.5 text-sm'
 
 /** How a unit ("weeks", "minutes") is sized inside a sentence. */
-export const unitSelectClass = 'h-9 w-auto pr-7 sm:h-7'
+export const unitSelectClass = 'h-7 w-auto pr-7'
 
 /** A small number field read by Rust as typed.
  *  NOTE: a bare input, not the foldcn `input`: it sits inside a sentence ("Every [2] weeks"), which
@@ -34,6 +34,6 @@ export const numberView = (
     h.Autocomplete('off'),
     h.AriaLabel(config.label),
     h.Value(config.value),
-    h.Class(cn(inputClass, 'h-9 w-14 text-center sm:h-7')),
+    h.Class(cn(inputClass, 'h-7 w-14 text-center')),
     h.OnInput(config.onInput),
   ])

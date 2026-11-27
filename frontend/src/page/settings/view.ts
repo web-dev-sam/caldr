@@ -23,13 +23,13 @@ export type ViewInputs = Readonly<{
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
   (model, { calendarHref }, h) =>
     h.main(
-      [h.Class('mx-auto flex min-h-screen w-full max-w-xl flex-col gap-3 p-4')],
+      [h.Class('mx-auto flex min-h-safe w-full max-w-xl flex-col gap-3 p-4')],
       [
         h.a(
           [
             h.Href(calendarHref),
             h.Class(
-              'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
             ),
           ],
           [icon(h, ChevronLeft), 'Calendar'],
@@ -196,7 +196,11 @@ const switchRow = (
               [h.Class('flex flex-col gap-1')],
               [
                 h.div(
-                  [h.Class('flex items-center justify-between gap-4')],
+                  [
+                    h.Class(
+                      'flex items-center justify-between gap-4 pointer-coarse:min-h-11',
+                    ),
+                  ],
                   [
                     h.label(
                       [...attributes.label, h.Class('text-sm select-none')],
@@ -206,7 +210,7 @@ const switchRow = (
                       [
                         ...attributes.button,
                         h.Class(
-                          'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-muted-foreground/30 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[checked]:bg-primary data-[readonly]:cursor-progress',
+                          "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-muted-foreground/30 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[checked]:bg-primary data-[readonly]:cursor-progress pointer-coarse:scale-125 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']",
                         ),
                       ],
                       [

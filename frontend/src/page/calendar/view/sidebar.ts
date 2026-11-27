@@ -62,10 +62,10 @@ export const sidebarView = (
         cn(
           'shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground',
           isPanelBeside(model)
-            ? 'min-[1100px]:static min-[1100px]:z-auto min-[1100px]:flex min-[1100px]:w-60 min-[1100px]:max-w-none min-[1100px]:shadow-none'
-            : 'sm:static sm:z-auto sm:flex sm:w-60 sm:max-w-none sm:shadow-none',
+            ? 'min-[1100px]:static min-[1100px]:z-auto min-[1100px]:flex min-[1100px]:w-60 min-[1100px]:max-w-none min-[1100px]:p-3 min-[1100px]:shadow-none'
+            : 'sm:static sm:z-auto sm:flex sm:w-60 sm:max-w-none sm:p-3 sm:shadow-none',
           Drawer.guards.Open(model.drawer)
-            ? 'fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shadow-2xl'
+            ? 'fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] pt-[calc(0.75rem+var(--safe-top))] pb-[calc(0.75rem+var(--safe-bottom))] pl-[calc(0.75rem+var(--safe-left))] shadow-2xl'
             : 'hidden',
         ),
       ),
@@ -128,7 +128,7 @@ const footLink = (
       h.Href(href),
       h.Class(
         cn(
-          'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
           className,
         ),
       ),
@@ -216,7 +216,7 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
       h.div(
         [
           h.Class(
-            'flex h-8 items-center rounded-md hover:bg-sidebar-accent has-[input]:bg-transparent',
+            'flex h-8 items-center rounded-md hover:bg-sidebar-accent has-[input]:bg-transparent pointer-coarse:h-11',
           ),
         ],
         [

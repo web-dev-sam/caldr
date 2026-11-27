@@ -72,7 +72,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
 
 const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
   h.main(
-    [h.Class('mx-auto flex min-h-screen max-w-md flex-col gap-4 p-4')],
+    [h.Class('mx-auto flex min-h-safe max-w-md flex-col gap-4 p-4')],
     [
       h.h1([h.Class('text-2xl font-semibold')], ['Nothing here']),
       h.p(
@@ -80,7 +80,12 @@ const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
         [`caldr has no page at ${path}.`],
       ),
       h.a(
-        [h.Href(homeRouter()), h.Class('text-primary underline')],
+        [
+          h.Href(homeRouter()),
+          h.Class(
+            'text-primary underline pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:items-center',
+          ),
+        ],
         ['Back to the calendar'],
       ),
     ],

@@ -114,6 +114,9 @@ export const Message = defineMessageUnion({
   CompletedLogNavTiming: {},
 
   ClickedNewEvent: {},
+  /** The on-screen keyboard now hides `keyboardInset` pixels of the window's bottom under the open
+   *  panel (0 when it is down, or the panel closed). */
+  ChangedKeyboardInset: { keyboardInset: Schema.Number },
   /** An empty part of a day in the month view. */
   PressedDay: { date: Schema.String },
   /** An empty part of day column `day` in the day or week view. */

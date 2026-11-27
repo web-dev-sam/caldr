@@ -63,7 +63,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
     const types = AsyncData.getOrElse(model.types, () => [])
     const maybeClock = AsyncData.getData(model.clock)
     return h.div(
-      [h.Class('flex h-dvh overflow-hidden')],
+      [h.Class('flex h-safe overflow-hidden')],
       [
         h.h1([h.Class('sr-only')], ['caldr']),
         sidebarView(model, { settingsHref, transferHref, devicesHref }, h),
@@ -87,6 +87,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
               onNone: () => '',
               onSome: clock => clock.zone,
             }),
+            keyboardInset: model.keyboardInset,
           },
           toParentMessage: message => Message.GotEditorMessage({ message }),
         }),
