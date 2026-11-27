@@ -33,7 +33,8 @@ src/
   page/index.ts                      export * as <Page> from './<page>'
   components/ui/  lib/               foldcn registry items (`@/` = `src/`), the only shared view code
   page/<page>/                       index.ts barrel, model, message, command, update (init + update),
-                                     view (Submodel.defineView), story.test.ts, scene.test.ts
+                                     view (Submodel.defineView), story.test.ts, scene.test.ts; update/
+                                     and view/ folders once a page has several concerns (see below)
 ```
 
 - A screen is a page folder plus one route in `route.ts`, so Android's back button returns to it.
@@ -42,8 +43,23 @@ src/
 - Lint-enforced: the root imports a page only through `./page`; a page never imports the root or another
   page (share through `domain/`, report upward with an OutMessage); only `backend.ts` imports
   `./generated`.
-- Files appear when the page has that concern; a page that outgrows its files splits into `update/` and
-  `view/` folders, never into a shared `components/` dump.
+- Files appear when the page has that concern, never in a shared `components/` dump.
+- Line limit, enforced by `just max-lines` (part of `just check`): at most 600 lines per source file and
+  1000 per test file (`*.test.ts`), generated files excluded. A file nearing it splits by concern, not by
+  size: one module per feature, so the next feature touches its own file.
+  - `update/` (see `page/calendar/update/`): each concern's module handles its own Messages in a
+    `<concern>Cases(model)` record checked with `satisfies Partial<Cases>`; `update/update.ts` holds
+    `init` and spreads the records into one `Message.match`, which keeps it exhaustive, and lists them
+    in a `HandledTwice` check (`handledOnce.ts`) so two concerns cannot handle one Message. `index.ts`
+    is a barrel. Concern modules import downwards only (`grid` at the bottom, `gestures` at the top).
+  - `view/`: one module per region of the screen (`timeGrid`, `eventBlock`, `floating`, `sidebar`).
+  - A Submodel inside a page (`page/calendar/editor/`) splits into sibling files the same way
+    (`places.ts`, `preview.ts`, `save.ts`, `locationView.ts`): the import lint allows no deeper folder.
+  - Tests split by topic (`gestures`/`touch`, `series`/`delete`); helpers both halves need go to the
+    page's `fixture.ts`. Constructing a child's Message is lint-refused outside `*.test.ts`, so steps
+    that do (`openStandup`) stay in the test files.
+- Requests whose answers can arrive out of order (grid loads, previews, place searches, saves, drops)
+  are numbered with `domain/latestRequest.ts`: `next` for a new request, `isLatest` for its answer.
 
 ### UI components (foldcn)
 

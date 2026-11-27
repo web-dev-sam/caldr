@@ -45,7 +45,9 @@ The check in brackets fails `just check` when a rule is broken.
    [`bindings-check`]. Only `frontend/src/backend.ts` imports it; pages import neither the root nor each
    other [oxlint `no-restricted-imports`].
 7. A new crate only where dependencies differ, never one per feature [review].
-8. A rule worth keeping becomes a type, a lint or a check, not more prose here.
+8. Source files stay within 600 lines, test files (`tests.rs`, `tests/`, `*.test.ts`) within 1000; split by
+   concern, a submodule per feature, tests beside the code they test [`max-lines`].
+9. A rule worth keeping becomes a type, a lint or a check, not more prose here.
 
 ## Why is this so?
 

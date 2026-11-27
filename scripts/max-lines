@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Every Rust and TypeScript file git tracks (or would: untracked, not ignored) stays within a line limit:
+# 600 for source, 1000 for tests (`tests.rs`, anything under a `tests/` folder, `*.test.ts`).
+# Generated files are left out. Prints each file over its limit; exits 1 if there is one.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+source_limit=600
+test_limit=1000
+
+over=0
+while IFS= read -r -d '' path; do
+    [[ -f $path ]] || continue
+    case $path in
+        frontend/src/generated/* | src-tauri/gen/*) continue ;;
+        tests.rs | */tests.rs | tests/* | */tests/* | *.test.ts) limit=$test_limit ;;
+        *) limit=$source_limit ;;
+    esac
+    # awk counts a last line that lacks its newline, which `wc -l` misses.
+    lines=$(awk 'END { print NR }' "$path")
+    if ((lines > limit)); then
+        echo "$path: $lines lines (limit $limit)"
+        over=1
+    fi
+done < <(git ls-files -z --cached --others --exclude-standard -- '*.rs' '*.ts' | sort -zu)
+
+if ((over)); then
+    echo "max-lines: split the files above by concern (see \`just why line-limit\`)" >&2
+    exit 1
+fi

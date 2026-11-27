@@ -6,7 +6,7 @@ ndk_bin := env("NDK_HOME", "") / "toolchains/llvm/prebuilt/linux-x86_64/bin"
 web := "pnpm --dir frontend"
 
 # The one gate before a commit.
-check: fmt-check clippy arch-check ipc-check test android-check bindings-check web-typecheck web-lint web-fmt-check web-test
+check: fmt-check clippy arch-check ipc-check max-lines test android-check bindings-check web-typecheck web-lint web-fmt-check web-test
 
 dev:
     cargo tauri dev
@@ -54,6 +54,10 @@ arch-check:
         echo "arch-check: caldr-store must not depend on" $tauri >&2
         exit 1
     fi
+
+# Rust and TypeScript files within 600 lines, tests within 1000: split by concern before a file outgrows it.
+max-lines:
+    scripts/max-lines
 
 # IPC rules no compiler sees. A sync Tauri command runs on the main thread, the UI thread on Android.
 # `#[specta(type = ...)]` makes the generated schemas disagree with what serde sends.
