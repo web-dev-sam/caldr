@@ -220,7 +220,13 @@ impl<'z, Z: Zones + ?Sized> Importer<'z, Z> {
         });
     }
 
+    /// A note from the syntax layer. Properties the import never keeps, even when valid, are left
+    /// out: a broken one loses nothing, and a feed writing every `DTSTAMP` without its `Z` would
+    /// otherwise fill the report with a line per event.
     fn skipped(&mut self, who: &Who, skipped: &Skipped) {
+        if NEVER_KEPT.contains(&skipped.property.as_str()) {
+            return;
+        }
         self.push(ReportLine {
             uid: who.uid.clone(),
             summary: who.summary.clone(),
@@ -230,3 +236,6 @@ impl<'z, Z: Zones + ?Sized> Importer<'z, Z> {
         });
     }
 }
+
+/// When a file or an event was written and how often it changed: the store keeps none of them.
+const NEVER_KEPT: [&str; 3] = ["DTSTAMP", "LAST-MODIFIED", "SEQUENCE"];

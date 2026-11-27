@@ -335,6 +335,22 @@ fn importing_the_same_file_again_gives_the_same_events() {
 }
 
 #[test]
+fn a_broken_stamp_is_not_reported_since_no_stamp_is_kept() {
+    // As a municipal waste calendar writes it: DTSTAMP without its Z.
+    let text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n\
+        BEGIN:VEVENT\r\nUID:grau-2026-01-02@mags.de\r\nSUMMARY:Restmüll\r\n\
+        DTSTART;VALUE=DATE:20260102\r\nDTEND;VALUE=DATE:20260103\r\n\
+        DTSTAMP:20261109T183141\r\nLAST-MODIFIED:20261109T183141\r\nSEQUENCE:x\r\n\
+        END:VEVENT\r\nEND:VCALENDAR\r\n";
+    let imported = import(text);
+    assert_eq!(
+        event(&imported, "grau-2026-01-02@mags.de").when,
+        all_day(date(2026, 1, 2), 1)
+    );
+    assert_eq!(imported.report, []);
+}
+
+#[test]
 fn overrides_without_their_series_and_extra_dates_become_events_of_their_own() {
     let text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-TIMEZONE:Europe/Berlin\r\n\
         BEGIN:VEVENT\r\nUID:lonely\r\nRECURRENCE-ID;TZID=Europe/Berlin:20270104T090000\r\n\
