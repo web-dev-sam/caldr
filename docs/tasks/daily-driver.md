@@ -43,7 +43,8 @@ Done:
   Android `e3400d5` (Rust side and both runtimes).
 - M4: `caldr-ics` `cea9545`; mapping `cd564b5`; import and export `229cb3e`.
 - Tooling: `just mac-check` `686d023`; files split, `just max-lines` `cb08e59`..`df35730`;
-  `just check-head`, retries `d096964`; `just seed` and `just shot` `2d9b098`.
+  `just check-head`, retries `d096964`; `just seed` and `just shot` `2d9b098`; review findings as
+  checks (`record-ids`, `release-clean`, core clippy bans, two oxlint rules) `7330c2e`.
 
 Remaining, each with its done-condition:
 
