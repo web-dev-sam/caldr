@@ -8,13 +8,14 @@ import { describe, expect, test } from 'vitest'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar } from './page'
+import { Calendar, Settings } from './page'
 import {
   AppRoute,
   homeRouter,
   monthRouter,
   placeOf,
   placeRouter,
+  settingsRouter,
   urlToAppRoute,
 } from './route'
 import { NavigateInternal, RedirectInternal, update } from './update'
@@ -22,6 +23,7 @@ import { NavigateInternal, RedirectInternal, update } from './update'
 const at = (route: AppRoute): Model => ({
   route,
   calendar: Calendar.init(Option.none()).model,
+  settings: Settings.init().model,
 })
 
 const url = (path: string) =>
@@ -145,6 +147,7 @@ describe('update', () => {
       given({
         route: AppRoute.Calendar(shown),
         calendar: Calendar.init(Option.some(shown)).model,
+        settings: Settings.init().model,
       }),
       message(
         calendarMessage(
@@ -222,6 +225,7 @@ describe('update', () => {
         calendar: modifyFields(Calendar.init(Option.some(shown)).model, {
           clock: () => AsyncData.Success({ data: clock }),
         }),
+        settings: Settings.init().model,
       }),
       message(
         calendarMessage(
@@ -274,6 +278,7 @@ describe('update', () => {
         calendar: modifyFields(Calendar.init(Option.some(shown)).model, {
           clock: () => AsyncData.Success({ data: clock }),
         }),
+        settings: Settings.init().model,
       }),
       message(Message.ChangedUrl({ url: url('/week/2026-02-30') })),
       Command.expectNone(),
@@ -305,6 +310,39 @@ describe('update', () => {
         NavigateInternal({ url: `http://tauri.localhost${homeRouter()}` }),
       ),
       Command.resolve(NavigateInternal, Message.CompletedNavigateInternal()),
+    )
+  })
+
+  test('following the Settings link opens the settings page, which asks Rust for them', () => {
+    const settings = { closeToTray: true, startAtLogin: false, desktop: true }
+    story(
+      update,
+      given(at(AppRoute.Home())),
+      message(
+        Message.ClickedLink({
+          request: UrlRequest.Internal({ url: url(settingsRouter()) }),
+        }),
+      ),
+      Command.expectExact(
+        NavigateInternal({ url: `http://tauri.localhost${settingsRouter()}` }),
+      ),
+      Command.resolve(NavigateInternal, Message.CompletedNavigateInternal()),
+      message(Message.ChangedUrl({ url: url(settingsRouter()) })),
+      model(model => {
+        expect(model.route).toEqual(AppRoute.Settings())
+      }),
+      Command.expectExact(Settings.LoadSettings()),
+      Command.resolve(
+        Settings.LoadSettings,
+        Settings.Message.SettledLoadSettings({
+          result: Result.succeed(settings),
+        }),
+      ),
+      model(model => {
+        expect(model.settings.settings).toEqual(
+          AsyncData.Success({ data: settings }),
+        )
+      }),
     )
   })
 })

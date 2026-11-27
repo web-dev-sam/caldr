@@ -6,7 +6,7 @@ import { toString as urlToString } from 'foldkit/url'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar } from './page'
+import { Calendar, Settings } from './page'
 import { AppRoute, placeOf, placeRouter, urlToAppRoute } from './route'
 
 // COMMAND
@@ -80,6 +80,22 @@ const foldCalendar = foldCalendarEntry(Calendar.update)
 
 const foldCalendarPlace = foldCalendarEntry(Calendar.changedPlace)
 
+const foldSettings = Update.foldChild({
+  update: Settings.update,
+  read: (model: Model) => Option.some(model.settings),
+  write: (model, nextSettings) =>
+    modifyFields(model, { settings: () => nextSettings }),
+  toParentMessage: message => Message.GotSettingsMessage({ message }),
+})
+
+/** The settings page opens afresh, asking Rust again: a setting may have changed meanwhile. */
+const openSettings = (model: Model): UpdateReturn =>
+  Update.foldChildInit(Settings.init(), {
+    toParentModel: settings =>
+      modifyFields(model, { settings: () => settings }),
+    toParentMessage: message => Message.GotSettingsMessage({ message }),
+  })
+
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     ClickedLink: ({ request }) =>
@@ -97,12 +113,18 @@ export const update = (model: Model, message: Message) =>
     ChangedUrl: ({ url }) => {
       const nextRoute = urlToAppRoute(url)
       const routed = modifyFields(model, { route: () => nextRoute })
-      return AppRoute.guards.NotFound(nextRoute)
-        ? { model: routed }
-        : foldCalendarPlace(routed, placeOf(nextRoute))
+      return AppRoute.match<UpdateReturn>(nextRoute, {
+        NotFound: () => ({ model: routed }),
+        Settings: () => openSettings(routed),
+        Home: () => foldCalendarPlace(routed, placeOf(nextRoute)),
+        Calendar: () => foldCalendarPlace(routed, placeOf(nextRoute)),
+        Month: () => foldCalendarPlace(routed, placeOf(nextRoute)),
+      })
     },
 
     GotCalendarMessage: ({ message }) => foldCalendar(model, message),
+
+    GotSettingsMessage: ({ message }) => foldSettings(model, message),
 
     CompletedNavigateInternal: () => ({ model }),
     CompletedLoadExternal: () => ({ model }),

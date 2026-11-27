@@ -18,6 +18,7 @@ import {
   RepeatSchema,
   RuleSchema,
   ScopeSchema,
+  SettingsSchema,
   TimeGridSchema,
   TypeSchema,
   WhenInputSchema,
@@ -88,6 +89,10 @@ export type Place = typeof Place.Type
 export const PlaceSuggestions = PlaceSuggestionsSchema
 export type PlaceSuggestions = typeof PlaceSuggestions.Type
 export type PlaceSuggestion = PlaceSuggestions['suggestions'][number]
+
+/** This device's own settings; `desktop` is false on a phone, which has no tray and no login start. */
+export const Settings = SettingsSchema
+export type Settings = typeof Settings.Type
 
 const describeFailure = (rejection: unknown): string =>
   Option.match(Schema.decodeUnknownOption(AppErrorSchema)(rejection), {
@@ -162,6 +167,8 @@ const describeFailure = (rejection: unknown): string =>
           notALink: () => 'caldr opens only web and email links.',
           couldNotOpenLink: () => "Couldn't open the link.",
           couldNotChangeStartAtLogin: () => "Couldn't change start at login.",
+          couldNotSaveSetting: ({ message }) =>
+            `Couldn't save the setting: ${message}`,
         }),
       ),
   })
@@ -302,3 +309,13 @@ export const openLink = (url: string) =>
  *  line that does not arrive is no loss, so a failure is ignored. */
 export const logNavTiming = (line: string): Effect.Effect<void> =>
   Effect.tryPromise(() => emit('nav-timing', line)).pipe(Effect.ignore)
+
+export const loadSettings = call(Settings, () => commands.settings())
+
+/** Each change answers every setting: one may have changed with it (a mended `device.json`). */
+export const setCloseToTray = (isOn: boolean) =>
+  call(Settings, () => commands.setCloseToTray(isOn))
+
+/** Registers caldr with the system to start, in the tray, at login, or removes it. */
+export const setStartAtLogin = (isOn: boolean) =>
+  call(Settings, () => commands.setStartAtLogin(isOn))

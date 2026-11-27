@@ -1,7 +1,8 @@
 //! The window's own background, which shows before the page paints and while the window resizes:
 //! it follows the system theme as the page does, so a dark desktop never sees a white frame. The
-//! config creates the window hidden; it appears once painted. On Android the webview is transparent
-//! (`tauri.android.conf.json`) and the activity's `DayNight` background shows through instead.
+//! config creates the window hidden; `desktop::setup` shows it once painted. On Android the webview is
+//! transparent (`tauri.android.conf.json`) and the activity's `DayNight` background shows through
+//! instead.
 
 use tauri::window::Color;
 use tauri::{App, Manager, Theme, WebviewWindow, WindowEvent};
@@ -10,13 +11,12 @@ use tauri::{App, Manager, Theme, WebviewWindow, WindowEvent};
 const LIGHT: Color = Color(0xfb, 0xfb, 0xfc, 0xff);
 const DARK: Color = Color(0x17, 0x17, 0x1a, 0xff);
 
-/// Paints every window for the current theme and shows it, then repaints it on each theme change.
-pub fn follow_system(app: &App) -> tauri::Result<()> {
+/// Paints every window for the current theme, then repaints it on each theme change.
+pub fn follow_system(app: &App) {
     for window in app.webview_windows().into_values() {
         if let Err(error) = window.theme().and_then(|theme| paint(&window, theme)) {
             eprintln!("caldr: couldn't paint the window for the theme: {error}");
         }
-        window.show()?;
         let painted = window.clone();
         window.on_window_event(move |event| {
             if let WindowEvent::ThemeChanged(theme) = event
@@ -26,7 +26,6 @@ pub fn follow_system(app: &App) -> tauri::Result<()> {
             }
         });
     }
-    Ok(())
 }
 
 fn paint(window: &WebviewWindow, theme: Theme) -> tauri::Result<()> {

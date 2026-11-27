@@ -39,6 +39,7 @@ export const AppRoute = defineRouteUnion({
   Home: {},
   Calendar: { view: DayView, date: DateSegment },
   Month: { month: MonthSegment },
+  Settings: {},
   NotFound: { path: Schema.String },
 })
 export type AppRoute = typeof AppRoute.Type
@@ -57,6 +58,11 @@ export const monthRouter = pipe(
   Route.mapTo(AppRoute.Month),
 )
 
+export const settingsRouter = pipe(
+  literal('settings'),
+  Route.mapTo(AppRoute.Settings),
+)
+
 /** A view with a date that is no day or month (`/week/2026-02-30`, `/month/2026-11-26`) opens like
  *  `/`, on today. */
 const unreadableDateRouter = pipe(
@@ -69,7 +75,13 @@ const unreadableDateRouter = pipe(
 )
 
 export const urlToAppRoute = Route.parseUrlWithFallback(
-  Route.oneOf(monthRouter, calendarRouter, unreadableDateRouter, homeRouter),
+  Route.oneOf(
+    settingsRouter,
+    monthRouter,
+    calendarRouter,
+    unreadableDateRouter,
+    homeRouter,
+  ),
   AppRoute.NotFound,
 )
 
@@ -85,5 +97,6 @@ export const placeOf = (route: AppRoute): Option.Option<Calendar.Place> =>
     Calendar: ({ view, date }) => Option.some({ view, date }),
     Month: ({ month }) => Option.some({ view: 'month', date: `${month}-01` }),
     Home: () => Option.none(),
+    Settings: () => Option.none(),
     NotFound: () => Option.none(),
   })

@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 
-import { Calendar } from './page'
+import { Calendar, Settings } from './page'
 import { AppRoute } from './route'
 
 // MODEL
@@ -8,5 +8,7 @@ import { AppRoute } from './route'
 export const Model = Schema.Struct({
   route: AppRoute,
   calendar: Calendar.Model,
+  /** Opened afresh each time the address turns to `/settings`. */
+  settings: Settings.Model,
 })
 export type Model = typeof Model.Type

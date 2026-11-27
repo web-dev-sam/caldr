@@ -12,7 +12,9 @@
 //! the others.
 #![forbid(unsafe_code)]
 
+mod device;
 mod events;
+pub use device::{Device, DeviceError, DeviceSettings};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Write};

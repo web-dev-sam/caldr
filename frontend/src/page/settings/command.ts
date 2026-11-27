@@ -1,0 +1,39 @@
+import { Effect, Schema } from 'effect'
+import { Command } from 'foldkit'
+
+import { loadSettings, setCloseToTray, setStartAtLogin } from '../../backend'
+import { Message } from './message'
+
+// COMMAND
+
+export const LoadSettings = Command.define('LoadSettings', {
+  messages: [Message.SettledLoadSettings],
+  execute: loadSettings.pipe(
+    Effect.result,
+    Effect.map(result => Message.SettledLoadSettings({ result })),
+  ),
+})
+
+export const SetCloseToTray = Command.define('SetCloseToTray', {
+  args: { isOn: Schema.Boolean },
+  messages: [Message.SucceededSetCloseToTray, Message.FailedSetCloseToTray],
+  execute: ({ isOn }) =>
+    setCloseToTray(isOn).pipe(
+      Effect.map(settings => Message.SucceededSetCloseToTray({ settings })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetCloseToTray({ reason })),
+      ),
+    ),
+})
+
+export const SetStartAtLogin = Command.define('SetStartAtLogin', {
+  args: { isOn: Schema.Boolean },
+  messages: [Message.SucceededSetStartAtLogin, Message.FailedSetStartAtLogin],
+  execute: ({ isOn }) =>
+    setStartAtLogin(isOn).pipe(
+      Effect.map(settings => Message.SucceededSetStartAtLogin({ settings })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetStartAtLogin({ reason })),
+      ),
+    ),
+})

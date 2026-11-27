@@ -39,7 +39,10 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         preview_repeat,
         search_places,
         open_place,
-        open_link
+        open_link,
+        crate::settings::settings,
+        crate::settings::set_close_to_tray,
+        crate::settings::set_start_at_login
     ])
 }
 
@@ -303,7 +306,7 @@ fn checked_link(text: &str) -> Option<String> {
     matches!(url.scheme(), "http" | "https" | "mailto").then(|| url.into())
 }
 
-async fn on_worker<T: Send + 'static>(
+pub(crate) async fn on_worker<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
     tauri::async_runtime::spawn_blocking(work)

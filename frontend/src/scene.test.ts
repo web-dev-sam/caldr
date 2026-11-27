@@ -1,9 +1,18 @@
 import { Option } from 'effect'
-import { expect, given, label, role, scene, text, type } from 'foldkit/scene'
+import {
+  expect,
+  given,
+  label,
+  role,
+  scene,
+  text,
+  type,
+  within,
+} from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
 import { type Model } from './model'
-import { Calendar } from './page'
+import { Calendar, Settings } from './page'
 import { AppRoute } from './route'
 import { update } from './update'
 import { view } from './view'
@@ -11,6 +20,7 @@ import { view } from './view'
 const at = (route: AppRoute): Model => ({
   route,
   calendar: Calendar.init(Option.none()).model,
+  settings: Settings.init().model,
 })
 
 describe('app', () => {
@@ -26,6 +36,19 @@ describe('app', () => {
     )
   })
 
+  test('the calendar links to the settings page from the foot of its sidebar', () => {
+    scene(
+      { update, view },
+      given(at(AppRoute.Home())),
+      expect(
+        within(
+          role('complementary', { name: 'Types' }),
+          role('link', { name: 'Settings' }),
+        ),
+      ).toHaveAttr('href', '/settings'),
+    )
+  })
+
   test('an unknown address offers the way back', () => {
     scene(
       { update, view },
@@ -35,6 +58,16 @@ describe('app', () => {
         'href',
         '/',
       ),
+    )
+  })
+
+  test('the settings address shows the settings page, not the calendar', () => {
+    scene(
+      { update, view },
+      given(at(AppRoute.Settings())),
+      expect(role('heading', { name: 'Settings' })).toExist(),
+      expect(role('link', { name: 'Calendar' })).toHaveAttr('href', '/'),
+      expect(role('button', { name: 'New event' })).not.toExist(),
     )
   })
 })

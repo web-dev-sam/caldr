@@ -44,7 +44,8 @@ serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
 sys-locale.workspace = true
-tauri.workspace = true
+# `tray-icon`: the desktop tray; its dependency is limited to desktop targets.
+tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-opener.workspace = true
 tauri-specta.workspace = true
 webpki-roots.workspace = true
@@ -54,3 +55,13 @@ specta-typescript = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+# Desktop only: the crate compiles to nothing elsewhere.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-single-instance = "2.5.5"
+
+# Linux tray over D-Bus (StatusNotifierItem) instead of tauri's libappindicator, which aborts when the
+# library is missing; with both features tray-icon uses ksni. Without a tray host, building the tray fails.
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }

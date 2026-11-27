@@ -2,22 +2,42 @@ import { type Document, Html, HtmlBuilder } from 'foldkit/html'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar } from './page'
-import { AppRoute, homeRouter } from './route'
+import { Calendar, Settings } from './page'
+import { AppRoute, homeRouter, settingsRouter } from './route'
 
 // VIEW
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
-  title: AppRoute.guards.NotFound(model.route) ? 'Not found · caldr' : 'caldr',
-  body: AppRoute.guards.NotFound(model.route)
-    ? notFoundView(model.route.path, h)
-    : h.submodel({
-        slotId: 'calendar',
-        model: model.calendar,
-        view: Calendar.view,
-        toParentMessage: message => Message.GotCalendarMessage({ message }),
+export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
+  const calendar = (): Document => ({
+    title: 'caldr',
+    body: h.submodel({
+      slotId: 'calendar',
+      model: model.calendar,
+      view: Calendar.view,
+      viewInputs: { settingsHref: settingsRouter() },
+      toParentMessage: message => Message.GotCalendarMessage({ message }),
+    }),
+  })
+  return AppRoute.match<Document>(model.route, {
+    Home: calendar,
+    Calendar: calendar,
+    Month: calendar,
+    Settings: () => ({
+      title: 'Settings · caldr',
+      body: h.submodel({
+        slotId: 'settings',
+        model: model.settings,
+        view: Settings.view,
+        viewInputs: { calendarHref: homeRouter() },
+        toParentMessage: message => Message.GotSettingsMessage({ message }),
       }),
-})
+    }),
+    NotFound: ({ path }) => ({
+      title: 'Not found · caldr',
+      body: notFoundView(path, h),
+    }),
+  })
+}
 
 const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
   h.main(

@@ -1,5 +1,5 @@
 use caldr_core::{EventError, NameError};
-use caldr_store::StoreError;
+use caldr_store::{DeviceError, StoreError};
 use serde::Serialize;
 use specta::Type;
 
@@ -27,11 +27,26 @@ pub(crate) enum AppError {
     NotALink,
     /// The system would not open the browser or the mail app.
     CouldNotOpenLink,
+    /// The system would not add or remove caldr from the programs started at login.
+    CouldNotChangeStartAtLogin,
+    /// This device's settings file could not be written, or was unreadable and is left as it is.
+    CouldNotSaveSetting {
+        message: String,
+    },
 }
 
 impl From<NameError> for AppError {
     fn from(reason: NameError) -> Self {
         Self::InvalidName { reason }
+    }
+}
+
+impl From<DeviceError> for AppError {
+    fn from(error: DeviceError) -> Self {
+        eprintln!("caldr device state: {error}");
+        Self::CouldNotSaveSetting {
+            message: error.to_string(),
+        }
     }
 }
 

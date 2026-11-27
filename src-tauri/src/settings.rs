@@ -1,0 +1,118 @@
+//! The settings page's commands: this device's own settings, kept in `device.json` beside the
+//! document and never synced.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use caldr_store::{Device, DeviceSettings};
+use serde::Serialize;
+use tauri::{AppHandle, State};
+
+use crate::commands::on_worker;
+use crate::error::AppError;
+
+/// This device's state, shared by the commands and the desktop's window handling.
+#[derive(Clone)]
+pub(crate) struct DeviceState(Arc<Mutex<Device>>);
+
+impl DeviceState {
+    pub(crate) fn new(device: Device) -> Self {
+        Self(Arc::new(Mutex::new(device)))
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Device> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Settings {
+    close_to_tray: bool,
+    start_at_login: bool,
+    desktop: bool,
+}
+
+impl From<DeviceSettings> for Settings {
+    fn from(settings: DeviceSettings) -> Self {
+        Self {
+            close_to_tray: settings.close_to_tray,
+            start_at_login: settings.start_at_login,
+            desktop: cfg!(desktop),
+        }
+    }
+}
+
+/// This device's settings, as `device.json` holds them (its defaults when it is missing or unreadable).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn settings(device: State<'_, DeviceState>) -> Result<Settings, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || Ok(device.lock().settings().into())).await
+}
+
+/// Whether closing the window keeps caldr running in the tray (desktop). Answers every setting: a
+/// file mended since caldr started is read again first, so another setting may have changed too.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_close_to_tray(
+    device: State<'_, DeviceState>,
+    on: bool,
+) -> Result<Settings, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || {
+        let mut device = device.lock();
+        device.set_close_to_tray(on)?;
+        Ok(device.settings().into())
+    })
+    .await
+}
+
+/// Registers or removes caldr as a program the system starts at login, then keeps the choice; if it
+/// cannot be kept, the system's registration is put back as it was. Answers every setting.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_start_at_login(
+    app: AppHandle,
+    device: State<'_, DeviceState>,
+    on: bool,
+) -> Result<Settings, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || {
+        let was = start_at_login(&app, on)?;
+        let mut device = device.lock();
+        if let Err(error) = device.set_start_at_login(on) {
+            if let Err(undo) = start_at_login(&app, was) {
+                eprintln!("caldr: couldn't undo the start at login change: {undo:?}");
+            }
+            return Err(error.into());
+        }
+        Ok(device.settings().into())
+    })
+    .await
+}
+
+/// Changes the system's registration and answers whether it was on before.
+#[cfg(desktop)]
+fn start_at_login(app: &AppHandle, on: bool) -> Result<bool, AppError> {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let launcher = app.autolaunch();
+    // Unknown, it was most likely the other way, or nobody would have asked.
+    let was = launcher.is_enabled().unwrap_or(!on);
+    let changed = if on {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    changed.map(|()| was).map_err(|error| {
+        eprintln!("caldr: couldn't change start at login: {error}");
+        AppError::CouldNotChangeStartAtLogin
+    })
+}
+
+/// A phone starts nothing at login.
+#[cfg(mobile)]
+fn start_at_login(_: &AppHandle, _: bool) -> Result<bool, AppError> {
+    Err(AppError::CouldNotChangeStartAtLogin)
+}

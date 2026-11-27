@@ -14,7 +14,8 @@ export const subscriptions = Subscription.lift(Calendar.subscriptions)<
   Message
 >({
   read: model =>
-    AppRoute.guards.NotFound(model.route)
+    AppRoute.guards.NotFound(model.route) ||
+    AppRoute.guards.Settings(model.route)
       ? Option.none()
       : Option.some(model.calendar),
   toParentMessage: message => Message.GotCalendarMessage({ message }),

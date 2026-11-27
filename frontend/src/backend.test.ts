@@ -11,6 +11,7 @@ import {
   deleteOccurrence,
   editOccurrence,
   listTypes,
+  loadSettings,
   nowAndZone,
   occurrences,
   openLink,
@@ -22,6 +23,8 @@ import {
   restoreEvent,
   restoreOccurrence,
   searchPlaces,
+  setCloseToTray,
+  setStartAtLogin,
   uncompleteOccurrence,
   updateEvent,
 } from './backend'
@@ -414,7 +417,40 @@ describe('backend', () => {
       'Moving the whole series to another day needs new repeat days.',
     ])
   })
+
+  test("this device's settings decode, and a refused change reads as a sentence", async () => {
+    const settings = { closeToTray: true, startAtLogin: false, desktop: true }
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return settings
+    })
+    await expect(Effect.runPromise(loadSettings)).resolves.toEqual(settings)
     await expect(Effect.runPromise(setCloseToTray(true))).resolves.toEqual(
       settings,
     )
+    await Effect.runPromise(setStartAtLogin(false))
+    expect(sent).toEqual([
+      ['settings', {}],
+      ['set_close_to_tray', { on: true }],
+      ['set_start_at_login', { on: false }],
+    ])
+    mockIPC(() => {
+      throw { kind: 'couldNotChangeStartAtLogin' }
+    })
+    await expect(
+      Effect.runPromise(Effect.flip(setStartAtLogin(true))),
+    ).resolves.toBe("Couldn't change start at login.")
+    mockIPC(() => {
+      throw {
+        kind: 'couldNotSaveSetting',
+        message: 'cannot write device.json: read-only file system',
+      }
+    })
+    await expect(
+      Effect.runPromise(Effect.flip(setCloseToTray(false))),
+    ).resolves.toBe(
+      "Couldn't save the setting: cannot write device.json: read-only file system",
+    )
+  })
 })
