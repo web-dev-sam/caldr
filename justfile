@@ -157,6 +157,11 @@ nav-timing data="" rounds="15":
 startup-time runs="5":
     scripts/startup-time "{{ runs }}"
 
+# Installs the debug APK and seeds the `reminder` scenario into it (the phone's calendar is copied off and put back).
+# A reminder fires on the phone (USB) with caldr swiped away and the screen off; about three minutes.
+phone-reminder-check:
+    scripts/phone-reminder-check
+
 # On the Mac (`just check` cannot cover macOS from Linux): the release app bundle, then launch it.
 mac-check:
     {{ web }} install --frozen-lockfile

@@ -22,7 +22,8 @@ network, with no server.
 - `just bindings` after changing any Rust type that crosses IPC (`bindings-check` in the gate catches it).
 - `just dev`, `just android-dev`, `just apk`, `just logcat`; `just reminder-check` proves a reminder fires on
   Linux with the window closed (stand-in tray and notification server, about two minutes); `just
-  startup-time` prints the release APK's cold start on the connected phone or emulator.
+  startup-time` prints the release APK's cold start on the connected phone or emulator; `just
+  phone-reminder-check` proves a reminder fires on the phone with caldr swiped away and the screen off.
 - The real app in any state, on a 1200x800 virtual display: `just shot [--dark] <png> [scenario | data
   folder] [route] [steps]` (seeded data, start route, `scripts/drive` input steps; no rebuild when nothing
   changed); `just seed <scenario> <folder>` writes a scenario alone (`empty`, `week`, `series`, `busy`,

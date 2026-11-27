@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# A reminder fires on the connected phone with caldr swiped away and the screen off:
+# `scripts/phone-reminder-check`. Builds and installs the debug APK for the phone's ABI (debuggable, so
+# `run-as` can reach caldr's data folder), seeds the `reminder` scenario on this computer (one event two
+# to three minutes ahead, its reminder a minute before), copies it into the app, starts caldr once so it
+# schedules the alarm, sends it away as a swipe from recent apps does, turns the screen off with the
+# phone in deep Doze, and watches `dumpsys notification` until a minute after the reminder time.
+# The phone's own calendar is copied to ~/.local/state/caldr/phone-backups first (checked by md5) and
+# put back afterwards. Needs Android 11 or later.
+# ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+# Run directly, .env fills in what is unset, as just's dotenv-load does: an exported JAVA_HOME wins.
+if [[ -f .env ]]; then
+    while IFS='=' read -r key value; do
+        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
+    done <.env
+fi
+
+: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
+adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
+[[ -x $adb ]] || { echo "No adb at $adb: set ADB, or ANDROID_HOME to the Android SDK." >&2; exit 1; }
+[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
+android=src-tauri/gen/android
+
+# Fail before the build: it takes minutes and is useless without a device.
+devices=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
+if ! grep -qx device <<<"$devices"; then
+    if grep -qx unauthorized <<<"$devices"; then
+        echo "The phone has not allowed this computer yet: accept the USB debugging prompt on the phone." >&2
+    else
+        echo "No Android device or emulator is connected: plug in the phone with USB debugging on, or start an emulator." >&2
+    fi
+    exit 1
+fi
+
+package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
+activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
+[[ -n $package && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
+
+abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
+case $abi in
+    arm64-v8a) target=aarch64 ;;
+    x86_64) target=x86_64 ;;
+    *) echo "The device's ABI ($abi) is neither arm64-v8a nor x86_64." >&2; exit 1 ;;
+esac
+# `am stack remove` below takes a task id from Android 11 on; before, it takes a stack id.
+sdk=$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')
+[[ $sdk =~ ^[0-9]+$ ]] && ((sdk >= 30)) || { echo "The check needs Android 11 or later (this phone reports SDK ${sdk:-none})." >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+log=$work/log
+echo "Building the debug APK for $target..."
+# `just apk` for the phone's ABI alone.
+cargo tauri android build --apk --debug --target "$target" >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+apk=$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+"$adb" install -r "$apk" >"$log" 2>&1 || {
+    cat "$log" >&2
+    echo "Couldn't install $apk. If the error says the signatures differ, export the calendar from caldr's import and export page first, then uninstall $package (this deletes its data)." >&2
+    exit 1
+}
+echo "Installed $apk"
+
+# `run-as` starts in the app's data folder, /data/user/0/$package: Tauri's app_data_dir on Android
+# (`activity.dataDir`), where caldr keeps caldr.automerge.
+document=caldr.automerge
+# Outside target/, which `cargo clean` wipes: after a failed restore this copy is the only one.
+backups=${XDG_STATE_HOME:-$HOME/.local/state}/caldr/phone-backups
+backup=$backups/$document.$(date +%Y%m%d-%H%M%S)
+had_calendar=0
+seeded=0
+idle=0
+
+# The calendar file's md5 on the phone; empty when it cannot be read.
+phone_md5() {
+    "$adb" shell run-as "$package" md5sum "$document" 2>/dev/null | tr -d '\r' | cut -d' ' -f1 || true
+}
+
+# The phone as it was: Doze and charging back to normal, its own calendar back in place (or none, as
+# before), and caldr started once so it schedules that calendar's reminders again (the force-stops
+# cancelled them) or, with no calendar, cancels the seeded reminder the notification plugin still keeps
+# for after a reboot.
+restore() {
+    if ((idle)); then
+        "$adb" shell dumpsys deviceidle unforce >/dev/null || true
+        "$adb" shell dumpsys battery reset >/dev/null || true
+    fi
+    if ((seeded)); then
+        "$adb" shell am force-stop "$package" || true
+        if ((had_calendar)); then
+            "$adb" exec-in run-as "$package" sh -c "cat > $document" <"$backup" || true
+            if [[ $(phone_md5) == "$(md5sum <"$backup" | cut -d' ' -f1)" ]]; then
+                "$adb" shell input keyevent KEYCODE_WAKEUP || true
+                "$adb" shell am start -n "$package/$activity" >/dev/null || true
+                echo "The phone's calendar is back in place (a copy stays in $backup)."
+            else
+                echo "Couldn't put the phone's calendar back: it is in $backup." >&2
+            fi
+        else
+            "$adb" shell run-as "$package" rm -f "$document" || true
+            "$adb" shell input keyevent KEYCODE_WAKEUP || true
+            "$adb" shell am start -W -n "$package/$activity" >/dev/null || true
+            sleep 5
+            "$adb" shell am force-stop "$package" || true
+        fi
+    fi
+    rm -rf "$work"
+}
+trap restore EXIT
+
+# Force-stop cancels caldr's alarms and notifications: it is only used here, before the check (so the
+# store is closed while its file is replaced and no earlier notification counts) and in restore(),
+# never to send caldr away.
+"$adb" shell am force-stop "$package"
+# Only an explicit answer counts: a failed adb or run-as must not pass for "no calendar".
+# (`adb shell` joins its arguments into one command line, so the inner quotes reach the phone's shell.)
+presence=$("$adb" shell run-as "$package" sh -c "'[ -e $document ] && echo present || echo absent'" 2>&1 | tr -d '\r' || true)
+case $presence in
+    present)
+        mkdir -p "$backups"
+        "$adb" exec-out run-as "$package" cat "$document" >"$backup" || true
+        if ! [[ -s $backup && $(md5sum <"$backup" | cut -d' ' -f1) == "$(phone_md5)" ]]; then
+            rm -f "$backup"
+            echo "Couldn't copy the phone's calendar intact (the copy doesn't match the phone's file); nothing was changed." >&2
+            exit 1
+        fi
+        had_calendar=1
+        echo "Copied the phone's calendar to $backup"
+        ;;
+    absent) ;;
+    *) echo "run-as can't read caldr's data folder: ${presence:-no answer}" >&2; exit 1 ;;
+esac
+
+# The UI asks for this permission when a reminder is first set; a seeded calendar skips the UI.
+# Before Android 13 there is nothing to grant.
+"$adb" shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+
+seeded=1
+mkdir -p "$work/data"
+seed_out=$(just seed reminder "$work/data")
+echo "$seed_out"
+fire_at=$(sed -n 's/^reminder: .*, reminder at \(.*\)$/\1/p' <<<"$seed_out")
+[[ -n $fire_at ]] || { echo "The seed printed no reminder time." >&2; exit 1; }
+fire_s=$(date -u -d "$fire_at" +%s)
+# Unlike `adb shell`, `adb exec-in` quotes each argument itself: one level of quotes here.
+"$adb" exec-in run-as "$package" sh -c "cat > $document" <"$work/data/$package/$document"
+
+echo "Starting caldr so it schedules the reminder..."
+"$adb" shell input keyevent KEYCODE_WAKEUP
+"$adb" shell am start -W -n "$package/$activity" >/dev/null
+for _ in $(seq 20); do
+    alarm=$("$adb" shell dumpsys alarm | tr -d '\r' | grep -m1 "Alarm{.*$package" || true)
+    [[ -n $alarm ]] && break
+    sleep 1
+done
+echo "alarm: ${alarm:-none listed by dumpsys alarm after 20 s}"
+
+# Away as a swipe from recent apps does: home, then the task removed (`am stack remove` takes the task
+# id from Android 11 on: 12 and later call the launcher's removeTask, 11 removes the task's root, the
+# same task for caldr). Not `am force-stop`: that cancels every alarm caldr set, which a swipe does not.
+recent() {
+    "$adb" shell dumpsys activity recents | tr -d '\r' | grep 'Recent #' | grep -F "$package" || true
+}
+"$adb" shell input keyevent KEYCODE_HOME
+task=$(recent | sed -n 's/.* #\([0-9][0-9]*\) .*/\1/p' | head -1)
+[[ -n $task ]] || { echo "caldr is not in the recent apps; the check needs it there to swipe it away." >&2; exit 1; }
+"$adb" shell am stack remove "$task"
+sleep 2
+if [[ -n $(recent) ]]; then
+    echo "Couldn't remove caldr from the recent apps (task $task)." >&2
+    exit 1
+fi
+pid=$("$adb" shell pidof "$package" | tr -d '\r' || true)
+if [[ -n $pid ]]; then process="still running (pid $pid)"; else process=gone; fi
+echo "swiped away: task $task removed, process $process"
+
+# Screen off, then deep Doze: on USB the phone charges and would never doze by itself.
+"$adb" shell input keyevent KEYCODE_SLEEP
+idle=1
+"$adb" shell dumpsys battery unplug
+echo "doze: $("$adb" shell dumpsys deviceidle force-idle | tr -d '\r')"
+
+# Every caldr notification in a `dumpsys notification --noredact` dump, with its title and text.
+caldr_notifications() {
+    tr -d '\r' | awk -v pkg="pkg=$package " '
+        /NotificationRecord\(/ { mine = index($0, pkg) > 0; if (mine) print }
+        mine && /android\.(title|text)=/ { print }'
+}
+
+# The phone's clock from this computer's, read once: the loop keeps time while adb is unreachable.
+phone_s=$("$adb" shell date +%s | tr -d '\r')
+[[ $phone_s =~ ^[0-9]+$ ]] || { echo "Couldn't read the phone's clock: ${phone_s:-no answer}" >&2; exit 1; }
+offset=$((phone_s - $(date +%s)))
+clock() { date -d "@$1" +%H:%M:%S; }
+deadline=$((fire_s + 60))
+echo "Waiting for the reminder due at $(clock "$fire_s"), until $(clock "$deadline") on the phone's clock..."
+seen=
+failed=0
+reachable=1
+# A failed adb call (a USB blip) is counted and the polling goes on.
+while :; do
+    if dump=$("$adb" shell dumpsys notification --noredact); then
+        reachable=1
+        seen=$(caldr_notifications <<<"$dump")
+        [[ -n $seen ]] && break
+    else
+        reachable=0
+        failed=$((failed + 1))
+    fi
+    (($(date +%s) + offset <= deadline)) || break
+    sleep 5
+done
+if ((failed)); then echo "adb couldn't reach the phone on $failed of the polls."; fi
+
+if [[ -n $seen ]]; then
+    echo "PASS: caldr's notification is up at $(clock $(($(date +%s) + offset))) (due $(clock "$fire_s")):"
+    sed 's/^ */  /' <<<"$seen"
+elif ((!reachable)); then
+    echo "FAIL: lost the phone: adb couldn't reach it at the last poll, a minute after the reminder was due ($(clock "$fire_s"))."
+    exit 1
+else
+    echo "FAIL: no notification from caldr a minute after the reminder was due ($(clock "$fire_s"))."
+    echo "  alarm when scheduled: ${alarm:-none listed}"
+    now_alarm=$("$adb" shell dumpsys alarm | tr -d '\r' | grep -m1 "Alarm{.*$package" || true)
+    echo "  now in dumpsys alarm: ${now_alarm:-none}"
+    exit 1
+fi
