@@ -102,15 +102,19 @@ export const NavTiming = Schema.Struct({
 })
 export type NavTiming = typeof NavTiming.Type
 
-/** Whether the window is phone-narrow: `/` opens the day view there and the week view elsewhere. */
+/** The window's width, as the layout reads it: phone-narrow (below 640 px: `/` opens the day view, the
+ *  panel is a bottom sheet), medium (up to 1099 px: the sidebar fits beside the grid, but not beside
+ *  the grid and the open panel), or wide. Unmeasured until the first reading. */
 export const Screen = defineTaggedUnion({
   Unmeasured: {},
   Narrow: {},
+  Medium: {},
   Wide: {},
 })
 
-/** The types sidebar on a phone-narrow window: a drawer over the grid, opened from the top bar. A wide
- *  window always shows the sidebar. */
+/** The types sidebar where it does not fit beside the grid: a drawer opened from the top bar, lying
+ *  over the page, inert under it. It is open only while the sidebar does not fit
+ *  (`isSidebarBeside`); a wider window or a panel closing puts it away. */
 export const Drawer = defineTaggedUnion({
   Closed: {},
   Open: {},
@@ -382,3 +386,10 @@ export const Model = Schema.Struct({
   keyboardInset: Schema.Number,
 })
 export type Model = typeof Model.Type
+
+/** Whether the types sidebar fits beside the grid: on a wide window, or a medium one while the panel
+ *  is closed. Elsewhere it is the drawer. */
+export const isSidebarBeside = (model: Model): boolean =>
+  Screen.guards.Wide(model.screen) ||
+  (Screen.guards.Medium(model.screen) &&
+    Editor.Panel.guards.Closed(model.editor.panel))

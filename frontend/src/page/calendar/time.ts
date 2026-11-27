@@ -126,6 +126,10 @@ export const weekdayIndex = (date: string): number =>
 export const daysInMonth = (date: string): number =>
   dayOfMonth(addDays(addMonths(date, 1), -1))
 
+/** `Thu 26`: a day of the shown days, as an event list, a check-off and a landed drop name it. */
+export const weekdayAndDay = (date: string): string =>
+  `${weekdayName(date)} ${dayOfMonth(date)}`
+
 /** `Thu 26 Nov`. */
 export const shortDate = (date: string): string =>
   shortDayFormat.format(asUtcNoon(date))

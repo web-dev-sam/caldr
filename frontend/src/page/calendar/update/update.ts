@@ -1,5 +1,6 @@
 import { Array, Option } from 'effect'
 import { Update } from 'foldkit'
+import { modifyFields } from 'foldkit/struct'
 
 import * as LatestRequest from '../../../domain/latestRequest'
 import { ListTypes, LoadClock } from '../command'
@@ -24,6 +25,7 @@ import {
   Toast,
   TypeDeleting,
   TypesData,
+  isSidebarBeside,
   noDraftLayout,
 } from '../model'
 import { backCases } from './back'
@@ -94,8 +96,9 @@ export const init = (
 
 // UPDATE
 
-/** Each concern handles its own Messages, in the module named after it; then the open draft is laid
- *  out again if what it was laid out for changed. */
+/** Each concern handles its own Messages, in the module named after it; then a drawer the sidebar
+ *  no longer needs is put away, and the open draft is laid out again if what it was laid out for
+ *  changed. */
 export const update = (model: Model, message: Message): UpdateReturn =>
   withDraftLayout(
     Message.match<UpdateReturn>(message, {
@@ -116,7 +119,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 
 // NOTE: threaded by hand, keeping the handler's OutMessage, which `Update.combine` drops.
 const withDraftLayout = (handled: UpdateReturn): UpdateReturn => {
-  const laidOut = askDraftLayout(handled.model)
+  const laidOut = askDraftLayout(withDrawerFitted(handled.model))
   return Update.withOutMessage(
     {
       model: laidOut.model,
@@ -125,6 +128,16 @@ const withDraftLayout = (handled: UpdateReturn): UpdateReturn => {
     handled.outMessage,
   )
 }
+
+// NOTE: a drawer left open as the window widens, or as the panel beside it closes, is put away once
+// the sidebar fits beside the grid; left open, it would lie over the page and keep it inert. No focus
+// is moved, since the top bar's Types button is hidden there: focus in the sidebar stays put, and
+// focus on the drawer's close button, which goes, falls to the body. Below that line (on a narrow
+// window, or, beside the open panel, a medium one) the drawer stays open and still overlays.
+const withDrawerFitted = (model: Model): Model =>
+  Drawer.guards.Open(model.drawer) && isSidebarBeside(model)
+    ? modifyFields(model, { drawer: () => Drawer.Closed() })
+    : model
 
 /** The address changed (back, forward, or the page choosing its home): the place it names is shown,
  *  and the open draft laid out again for the grid now on screen. */

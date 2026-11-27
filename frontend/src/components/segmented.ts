@@ -3,9 +3,12 @@ import { Html, HtmlBuilder } from 'foldkit/html'
 
 // VIEW
 
-export type Choice<V extends string> = Readonly<{ value: V; label: string }>
+export type Choice<Value extends string> = Readonly<{
+  value: Value
+  label: string
+}>
 
-export type SegmentedConfig<M, V extends string> = Readonly<{
+export type SegmentedConfig<Message, Value extends string> = Readonly<{
   /** The radios' group name, and the prefix of their ids. */
   name: string
   /** Names the group with an aria-label; unset when a legend or `labelledBy` already does. */
@@ -14,18 +17,19 @@ export type SegmentedConfig<M, V extends string> = Readonly<{
   labelledBy?: string
   /** The id of a refusal describing the group. */
   describedBy?: string
-  choices: ReadonlyArray<Choice<V>>
-  chosen: V
-  onChoose: (value: V) => M
+  choices: ReadonlyArray<Choice<Value>>
+  chosen: Value
+  onChoose: (value: Value) => Message
 }>
 
 /** A row of choices that reads as one control.
- *  NOTE: native radios rather than Foldkit's RadioGroup Submodel: the browser gives arrow keys between
- *  them and a tap picks one, and the choice lives in the caller's Model, so a Submodel would only hold
- *  a second copy of it. */
-export const segmentedView = <M, V extends string>(
-  config: SegmentedConfig<M, V>,
-  h: HtmlBuilder<M>,
+ *  NOTE: native radios rather than Foldkit's RadioGroup Submodel: the browser already gives arrow
+ *  keys between them and a tap picks one, while the Submodel would add a Model of its own (its id
+ *  and a roving focus cursor), its Messages and their wiring to every group, for no behaviour the
+ *  native radios lack. */
+export const segmentedView = <Message, Value extends string>(
+  config: SegmentedConfig<Message, Value>,
+  h: HtmlBuilder<Message>,
 ): Html =>
   h.div(
     [

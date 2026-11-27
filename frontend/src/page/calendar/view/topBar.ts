@@ -19,9 +19,9 @@ import { type GridView } from '../../../backend'
 import { type SyncIndicator } from '../../../domain/syncIndicator'
 import { drawerButtonId, newEventButtonId } from '../command'
 import { Message } from '../message'
-import { Drawer, type Model } from '../model'
+import { Drawer, type Model, isSidebarBeside } from '../model'
 import { gridTitle } from '../time'
-import { isPanelBeside, typesDrawerId } from './sidebar'
+import { typesDrawerId } from './sidebar'
 
 // VIEW
 
@@ -84,9 +84,10 @@ const syncView = (
 
 /** The types drawer (when the sidebar is not beside the grid), Today and the arrows on the left, the
  *  shown days as the title (compact when the room is short), sync, the view switch and a new event on
- *  the right. Beside the open panel below 1100 px, the room is as short as on a phone-narrow window.
- *  On a phone, Today, the arrows and New event sit in a bar at the bottom of the screen instead, in
- *  a thumb's reach, and the top keeps the drawer, the title, sync and the view switch. */
+ *  the right. The room is short exactly where the sidebar does not fit beside the grid: a narrow
+ *  window, or a medium one beside the open panel. On a phone, Today, the arrows and New event sit in a
+ *  bar at the bottom of the screen instead, in a thumb's reach, and the top keeps the drawer, the
+ *  title, sync and the view switch. */
 export const topBarView = (
   model: Model,
   {
@@ -100,8 +101,8 @@ export const topBarView = (
 ): Html => {
   const maybeView = Option.map(model.maybePlace, place => place.view)
   const unit = Option.getOrElse(maybeView, (): GridView => 'week')
-  const title = Option.map(AsyncData.getData(model.grid), gridTitle)
-  const isCrowded = isPanelBeside(model)
+  const maybeTitle = Option.map(AsyncData.getData(model.grid), gridTitle)
+  const isRoomy = isSidebarBeside(model)
   return h.header(
     [
       h.Class(
@@ -114,10 +115,7 @@ export const topBarView = (
           onClick: Message.ClickedOpenDrawer(),
           variant: 'ghost',
           size: 'icon-sm',
-          className: cn(
-            narrowOnTouch,
-            isCrowded ? 'min-[1100px]:hidden' : 'sm:hidden',
-          ),
+          className: cn(narrowOnTouch, isRoomy ? 'hidden' : ''),
           attributes: [
             h.Id(drawerButtonId),
             h.AriaLabel('Types'),
@@ -191,26 +189,16 @@ export const topBarView = (
           h.Class(
             'ml-1 min-w-0 truncate text-sm font-medium phone:flex-1 phone:text-base phone:font-semibold',
           ),
-          ...Option.match(title, {
+          ...Option.match(maybeTitle, {
             onNone: () => [],
             onSome: ({ full }) => [h.AriaLabel(full)],
           }),
         ],
-        Option.match(title, {
+        Option.match(maybeTitle, {
           onNone: () => [],
           onSome: ({ full, compact }) => [
-            h.span(
-              [
-                h.Class(
-                  isCrowded ? 'hidden min-[1100px]:inline' : 'hidden sm:inline',
-                ),
-              ],
-              [full],
-            ),
-            h.span(
-              [h.Class(isCrowded ? 'min-[1100px]:hidden' : 'sm:hidden')],
-              [compact],
-            ),
+            h.span([h.Class(isRoomy ? 'inline' : 'hidden')], [full]),
+            h.span([h.Class(isRoomy ? 'hidden' : 'inline')], [compact]),
           ],
         }),
       ),
@@ -291,13 +279,7 @@ export const topBarView = (
             [
               icon(h, Plus, 'size-3.5 phone:size-4', 'inline-start'),
               h.span(
-                [
-                  h.Class(
-                    isCrowded
-                      ? 'hidden min-[1100px]:inline phone:inline'
-                      : 'hidden sm:inline phone:inline',
-                  ),
-                ],
+                [h.Class(isRoomy ? 'inline' : 'hidden phone:inline')],
                 ['New event'],
               ),
             ],

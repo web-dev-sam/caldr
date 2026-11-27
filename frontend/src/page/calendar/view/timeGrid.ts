@@ -4,7 +4,11 @@ import { modifyFields } from 'foldkit/struct'
 
 import { cn } from '@/lib/utils'
 
-import { type AllDayBar } from '../../../backend'
+import {
+  type AllDayBar,
+  type TimeGrid,
+  type TimedBlock,
+} from '../../../backend'
 import {
   eventElementId,
   gridHoursId,
@@ -15,7 +19,7 @@ import {
 import { type Draft } from '../draft'
 import { Message } from '../message'
 import { isSameOccurrence, occurrenceName } from '../series'
-import { clockTime, dayOfMonth, weekdayName } from '../time'
+import { clockTime, dayOfMonth, weekdayAndDay, weekdayName } from '../time'
 import { checkBoxView, checkStateLooks, checkStateOf } from './checkOff'
 import {
   blockContentView,
@@ -272,37 +276,10 @@ const dayColumnView = (
   )
   // NOTE: Rust's layout counts only where the draft is drawn: on its first day, up to midnight. On the
   // days it runs on into, the events keep their own columns.
-  const maybeLayout = Option.filter(inputs.maybeDraftLayout, () =>
-    Option.isSome(maybeDraft),
-  )
-  const laidBlocks = Option.match(maybeLayout, {
-    onNone: () => [],
-    onSome: laid => Array.filter(laid.timed, block => block.day === day),
-  })
-  // NOTE: beside the draft, an event takes the column Rust's last layout gave it; one that layout
-  // does not hold (read since) keeps its own until the next layout lands.
-  const blocks = Array.map(
-    Array.filter(inputs.grid.timed, block => block.day === day),
-    block =>
-      Option.match(
-        Array.findFirst(laidBlocks, laid =>
-          isSameOccurrence(laid.occurrence, block.occurrence),
-        ),
-        {
-          onNone: () => block,
-          onSome: laid =>
-            modifyFields(block, {
-              column: () => laid.column,
-              columns: () => laid.columns,
-            }),
-        },
-      ),
-  )
-  const lane = Option.getOrElse(
-    Option.flatMap(maybeLayout, laid =>
-      Array.findFirst(laid.draft, piece => piece.day === day),
-    ),
-    () => wholeDay,
+  const { blocks, lane } = laidOutDay(
+    inputs.grid.timed,
+    Option.filter(inputs.maybeDraftLayout, () => Option.isSome(maybeDraft)),
+    day,
   )
   return h.div(
     [h.Class('relative border-l border-border')],
@@ -339,7 +316,7 @@ const dayColumnView = (
       h.div(
         [
           h.Role('list'),
-          h.AriaLabel(`Events on ${weekdayName(date)} ${dayOfMonth(date)}`),
+          h.AriaLabel(`Events on ${weekdayAndDay(date)}`),
           h.Class('pointer-events-none absolute inset-0'),
         ],
         Array.map(blocks, block => timedBlockView(block, inputs, h)),
@@ -358,6 +335,46 @@ const dayColumnView = (
       isToday ? nowLineView(inputs.nowMinute, h) : h.empty,
     ],
   )
+}
+
+/** Day `day`'s timed blocks and the draft's lane on it, with Rust's layout of the draft merged in.
+ *  Beside the draft, an event takes the column that layout gave it; one the layout does not hold
+ *  (read since) keeps its own until the next layout lands. Without a layout, the blocks keep their
+ *  columns and the draft spans the whole day. */
+const laidOutDay = (
+  timed: ReadonlyArray<TimedBlock>,
+  maybeLayout: Option.Option<TimeGrid>,
+  day: number,
+): Readonly<{ blocks: ReadonlyArray<TimedBlock>; lane: Lane }> => {
+  const laidBlocks = Option.match(maybeLayout, {
+    onNone: () => [],
+    onSome: laid => Array.filter(laid.timed, block => block.day === day),
+  })
+  return {
+    blocks: Array.map(
+      Array.filter(timed, block => block.day === day),
+      block =>
+        Option.match(
+          Array.findFirst(laidBlocks, laid =>
+            isSameOccurrence(laid.occurrence, block.occurrence),
+          ),
+          {
+            onNone: () => block,
+            onSome: laid =>
+              modifyFields(block, {
+                column: () => laid.column,
+                columns: () => laid.columns,
+              }),
+          },
+        ),
+    ),
+    lane: Option.getOrElse(
+      Option.flatMap(maybeLayout, laid =>
+        Array.findFirst(laid.draft, piece => piece.day === day),
+      ),
+      () => wholeDay,
+    ),
+  }
 }
 
 type Lane = Readonly<{ column: number; columns: number }>

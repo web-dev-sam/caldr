@@ -19,7 +19,9 @@ import {
   drawerCloseId,
   nameButtonId,
 } from './command'
-import { gridAtRest, home, work } from './fixture'
+import * as Editor from './editor'
+import { FocusOpener } from './editor/command'
+import { dentist, gridAtRest, home, work } from './fixture'
 import { Message } from './message'
 import {
   Adding,
@@ -30,6 +32,7 @@ import {
   Reminding,
   RenameTrigger,
   Renaming,
+  Screen,
   TypeDeleting,
   TypesData,
 } from './model'
@@ -47,6 +50,10 @@ const loaded = (newName = ''): Model => ({
   typeDeleting: TypeDeleting.Idle(),
   ...gridAtRest,
 })
+
+/** `loaded` on a phone-narrow window, where the types are a drawer. */
+const narrow = (): Model =>
+  modifyFields(loaded(), { screen: () => Screen.Narrow() })
 
 const renamingWork = (value: string): Model =>
   modifyFields(loaded(), {
@@ -447,7 +454,7 @@ describe('update', () => {
   test('on a narrow window the types open in a drawer, focused, and Escape puts away an edit before the drawer', () => {
     story(
       update,
-      given(loaded()),
+      given(narrow()),
       message(Message.ClickedOpenDrawer()),
       Command.expectExact(FocusDrawerControl({ elementId: drawerCloseId })),
       Command.resolve(
@@ -482,7 +489,7 @@ describe('update', () => {
   test("Android's Back puts away an edit, then the drawer", () => {
     story(
       update,
-      given(loaded()),
+      given(narrow()),
       message(Message.ClickedOpenDrawer()),
       Command.resolve(
         FocusDrawerControl,
@@ -503,6 +510,34 @@ describe('update', () => {
         Message.CompletedFocusDrawerControl(),
       ),
       model(model => {
+        expect(model.drawer).toEqual(Drawer.Closed())
+      }),
+    )
+  })
+
+  test('a drawer beside the open panel on a medium window is put away once the panel closes', () => {
+    story(
+      update,
+      given(
+        modifyFields(loaded(), {
+          screen: () => Screen.Medium(),
+          drawer: () => Drawer.Open(),
+          editor: editor =>
+            Editor.openExisting(
+              editor,
+              dentist,
+              'Europe/Amsterdam',
+              'event-dentist',
+              false,
+            ).model,
+        }),
+      ),
+      message(
+        Message.GotEditorMessage({ message: Editor.Message.PressedEscape() }),
+      ),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+      model(model => {
+        expect(Editor.Panel.guards.Closed(model.editor.panel)).toBe(true)
         expect(model.drawer).toEqual(Drawer.Closed())
       }),
     )

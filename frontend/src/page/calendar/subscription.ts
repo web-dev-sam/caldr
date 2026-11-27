@@ -21,6 +21,7 @@ import {
   type Model,
   PressTarget,
   ScopePrompt,
+  Screen,
   Toast,
 } from './model'
 
@@ -64,6 +65,9 @@ const shortcutOf = (event: KeyboardEvent): Option.Option<Shortcut> =>
 
 /** Phone-narrow: below Tailwind's `sm` breakpoint, where the panel becomes a bottom sheet. */
 const narrowScreenQuery = '(max-width: 639px)'
+
+/** Wide: room for the types sidebar beside both the grid and the open panel. */
+const wideScreenQuery = '(min-width: 1100px)'
 
 /** Pixels from the time grid's top (below its sticky headers) or bottom edge where a drag scrolls it. */
 const edgePixels = 40
@@ -212,8 +216,9 @@ const heldDefaults = (
  *  the grid from scrolling, and a finger down keeps the long-press menu away. While dragging, the grid
  *  scrolls near its edges.
  *
- *  The window's width: whether it is phone-narrow, as the calendar shows and whenever a resize crosses
- *  the line, so `/` opens on the day view there and an event opened there focuses its bottom sheet. */
+ *  The window's width: narrow, medium or wide, as the calendar shows and whenever a resize crosses a
+ *  line, so `/` opens on the day view on a narrow one, an event opened there focuses its bottom sheet,
+ *  and the types sidebar sits beside the grid where it fits. */
 export const subscriptions = Subscription.make<Model, Message>()(entry => ({
   shortcuts: entry(
     { isListening: Schema.Boolean },
@@ -436,10 +441,24 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
   ),
 
   screen: Subscription.persistentEntry(
-    Dom.streamFromMediaQuery({
-      query: narrowScreenQuery,
-      mapMatches: isNarrow => Message.ChangedScreen({ isNarrow }),
-    }),
+    Stream.zipLatestWith(
+      Dom.streamFromMediaQuery({
+        query: narrowScreenQuery,
+        mapMatches: isNarrow => isNarrow,
+      }),
+      Dom.streamFromMediaQuery({
+        query: wideScreenQuery,
+        mapMatches: isWide => isWide,
+      }),
+      (isNarrow, isWide) =>
+        Message.ChangedScreen({
+          screen: isNarrow
+            ? Screen.Narrow()
+            : isWide
+              ? Screen.Wide()
+              : Screen.Medium(),
+        }),
+    ),
   ),
 
   // NOTE: listening takes Back over from the WebView, so only while something is open to put away;

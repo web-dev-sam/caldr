@@ -17,20 +17,20 @@ const scopeLabels: Readonly<Record<Scope, string>> = {
 export const scopeButtonId = (idPrefix: string, scope: Scope) =>
   `${idPrefix}-${scope}`
 
-export type ScopeChoiceConfig<M> = Readonly<{
+export type ScopeChoiceConfig<Message> = Readonly<{
   idPrefix: string
   /** Says what is about to happen: `Gym repeats. Delete:`. */
   question: string
   scopes: ReadonlyArray<Scope>
-  onChoose: (scope: Scope) => M
-  onCancel: M
+  onChoose: (scope: Scope) => Message
+  onCancel: Message
 }>
 
 /** A change or delete of an occurrence of a series asks which occurrences it is for: a row of small
  *  buttons under the question, never a dialog. Escape is the caller's to listen for. */
-export const scopeChoiceView = <M>(
-  config: ScopeChoiceConfig<M>,
-  h: HtmlBuilder<M>,
+export const scopeChoiceView = <Message>(
+  config: ScopeChoiceConfig<Message>,
+  h: HtmlBuilder<Message>,
 ): Html => {
   const questionId = `${config.idPrefix}-question`
   return h.div(

@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 
 import { type Color, type Occurrence } from '../../../backend'
 import { Message } from '../message'
-import { dateOf, dayOfMonth, weekdayName } from '../time'
+import { dateOf, weekdayAndDay } from '../time'
 
 // VIEW
 
@@ -74,7 +74,7 @@ export const checkBoxView = (
         h.Type('checkbox'),
         h.Checked(isCompleted),
         h.AriaLabel(
-          `Check off ${occurrence.title}, ${shortDate(dateOf(occurrence.start))}`,
+          `Check off ${occurrence.title}, ${weekdayAndDay(dateOf(occurrence.start))}`,
         ),
         h.Class(
           'm-0 size-full cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -84,7 +84,3 @@ export const checkBoxView = (
       ]),
     ],
   )
-
-/** `Thu 26`: the day an occurrence is on, as its checkbox names it. */
-const shortDate = (date: string): string =>
-  `${weekdayName(date)} ${dayOfMonth(date)}`

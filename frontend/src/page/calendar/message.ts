@@ -13,7 +13,7 @@ import {
   Types,
 } from '../../backend'
 import * as Editor from './editor'
-import { EventPart, GridPoint, Place, PointerKind } from './model'
+import { EventPart, GridPoint, Place, PointerKind, Screen } from './model'
 import { Deleted, Undo } from './series'
 
 // MESSAGE
@@ -98,8 +98,9 @@ export const Message = defineMessageUnion({
 
   SettledLoadClock: { result: Schema.Result(Clock, Schema.String) },
   CompletedWaitForNextMinute: {},
-  /** Whether the window is phone-narrow, as the calendar starts listening and whenever that changes. */
-  ChangedScreen: { isNarrow: Schema.Boolean },
+  /** The window's width (narrow, medium or wide), as the calendar starts listening and whenever a
+   *  resize crosses a line. */
+  ChangedScreen: { screen: Screen },
   /** `generation`: the save count when it was asked for (see `Model.generation`). */
   SettledLoadGrid: {
     place: Place,

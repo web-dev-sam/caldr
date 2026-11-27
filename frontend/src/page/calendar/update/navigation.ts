@@ -249,12 +249,8 @@ export const navigationCases = (model: Model) =>
 
     CompletedWaitForNextMinute: () => ({ model, commands: [LoadClock()] }),
 
-    ChangedScreen: ({ isNarrow }) =>
-      chooseHome(
-        modifyFields(model, {
-          screen: () => (isNarrow ? Screen.Narrow() : Screen.Wide()),
-        }),
-      ),
+    ChangedScreen: ({ screen }) =>
+      chooseHome(modifyFields(model, { screen: () => screen })),
 
     // NOTE: an answer asked for before the latest save may be stale, so it is dropped; the save asked
     // again. One for a place left since still fills the cache.

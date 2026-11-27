@@ -1,6 +1,7 @@
 import { Option, Result } from 'effect'
 import {
   Command,
+  Subscription,
   change,
   click,
   expect,
@@ -17,6 +18,7 @@ import {
   type,
   withViewInputs,
 } from 'foldkit/scene'
+import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
 import {
@@ -40,7 +42,8 @@ import {
   drawerCloseId,
   nameButtonId,
 } from './command'
-import { gridAtRest, home, work } from './fixture'
+import * as Editor from './editor'
+import { dentist, gridAtRest, home, work } from './fixture'
 import { Message } from './message'
 import {
   Adding,
@@ -49,6 +52,7 @@ import {
   Recoloring,
   Reminding,
   Renaming,
+  Screen,
   Toast,
   TypeDeleting,
   TypesData,
@@ -84,6 +88,7 @@ const withTypes = (types: typeof TypesData.schema.Type): Model => ({
 
 const empty = withTypes(TypesData.Success({ data: [] }))
 const loaded = withTypes(TypesData.Success({ data: [home, work] }))
+const narrow = modifyFields(loaded, { screen: () => Screen.Narrow() })
 
 const sidebar = role('complementary', { name: 'Types' })
 
@@ -460,7 +465,7 @@ describe('view', () => {
     ] as const
     scene(
       { update, view },
-      given(loaded),
+      given(narrow),
       expect(typesButton).toHaveAttr('aria-controls', 'types-drawer'),
       expect(sidebar).toHaveClass('hidden'),
       ...openDrawer,
@@ -472,6 +477,91 @@ describe('view', () => {
       ...openDrawer,
       click(role('button', { name: 'Close types' })),
       ...drawerClosed,
+    )
+  })
+
+  test('the open drawer leaves the rest of the page inert until it closes, and a window widened under it closes it', () => {
+    const typesButton = role('button', { name: 'Types' })
+    const page = role('main')
+    const editorSlot = selector('#editor-slot')
+    const backdrop = selector('#types-drawer-backdrop')
+    const openDrawer = [
+      click(typesButton),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      expect(sidebar).toHaveClass('fixed'),
+      expect(sidebar).toHaveAttr('tabIndex', '-1'),
+      expect(backdrop).toExist(),
+      expect(page).toHaveAttr('inert', 'true'),
+      expect(editorSlot).toHaveAttr('inert', 'true'),
+    ] as const
+    const pageLive = [
+      expect(sidebar).not.toHaveClass('fixed'),
+      expect(backdrop).toBeAbsent(),
+      expect(page).toHaveAttr('inert', 'false'),
+      expect(editorSlot).toHaveAttr('inert', 'false'),
+    ] as const
+    const besideTheGrid = [
+      Command.expectNone(),
+      ...pageLive,
+      expect(sidebar).toHaveClass('flex'),
+      expect(typesButton).toHaveClass('hidden'),
+    ] as const
+    scene(
+      { update, view },
+      given(loaded),
+      expect(typesButton).toHaveClass('hidden'),
+      Subscription.emit(Message.ChangedScreen({ screen: Screen.Narrow() })),
+      expect(typesButton).not.toHaveClass('hidden'),
+      expect(page).toHaveAttr('inert', 'false'),
+      ...openDrawer,
+      keydown(sidebar, 'Escape'),
+      Command.expectExact(FocusDrawerControl({ elementId: drawerButtonId })),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      ...pageLive,
+      expect(sidebar).toHaveClass('hidden'),
+      ...openDrawer,
+      Subscription.emit(Message.ChangedScreen({ screen: Screen.Medium() })),
+      ...besideTheGrid,
+    )
+  })
+
+  test('beside the open panel a medium window keeps the types in a drawer, until the window is wide', () => {
+    const typesButton = role('button', { name: 'Types' })
+    const withPanel = modifyFields(loaded, {
+      screen: () => Screen.Medium(),
+      editor: editor =>
+        Editor.openExisting(
+          editor,
+          dentist,
+          'Europe/Amsterdam',
+          'event-dentist',
+          false,
+        ).model,
+    })
+    scene(
+      { update, view },
+      given(withPanel),
+      expect(sidebar).toHaveClass('hidden'),
+      click(typesButton),
+      Command.resolve(
+        FocusDrawerControl,
+        Message.CompletedFocusDrawerControl(),
+      ),
+      expect(sidebar).toHaveClass('fixed'),
+      expect(role('main')).toHaveAttr('inert', 'true'),
+      Subscription.emit(Message.ChangedScreen({ screen: Screen.Wide() })),
+      Command.expectNone(),
+      expect(sidebar).toHaveClass('flex'),
+      expect(sidebar).not.toHaveClass('fixed'),
+      expect(selector('#types-drawer-backdrop')).toBeAbsent(),
+      expect(role('main')).toHaveAttr('inert', 'false'),
+      expect(typesButton).toHaveClass('hidden'),
     )
   })
 })

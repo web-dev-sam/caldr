@@ -589,24 +589,44 @@ describe('the clock and the window', () => {
           screen: () => Screen.Unmeasured(),
         }),
       ),
-      message(Message.ChangedScreen({ isNarrow: true })),
+      message(Message.ChangedScreen({ screen: Screen.Narrow() })),
       expectOutMessage(
         OutMessage.ChoseHome({ place: { view: 'day', date: '2026-11-26' } }),
       ),
     )
   })
 
-  test('a resize across the phone-narrow line changes the window kept, and nothing moves', () => {
+  test('at / a medium window opens the week view, as a wide one does', () => {
+    story(
+      update,
+      given(
+        modifyFields(weekShown, {
+          maybePlace: () => Option.none(),
+          screen: () => Screen.Unmeasured(),
+        }),
+      ),
+      message(Message.ChangedScreen({ screen: Screen.Medium() })),
+      expectOutMessage(
+        OutMessage.ChoseHome({ place: { view: 'week', date: '2026-11-26' } }),
+      ),
+    )
+  })
+
+  test('a resize across a line changes the window kept, and nothing moves', () => {
     story(
       update,
       given(weekShown),
-      message(Message.ChangedScreen({ isNarrow: true })),
+      message(Message.ChangedScreen({ screen: Screen.Narrow() })),
       expectNoOutMessage(),
       Command.expectNone(),
       model(model => {
         expect(model.screen).toEqual(Screen.Narrow())
       }),
-      message(Message.ChangedScreen({ isNarrow: false })),
+      message(Message.ChangedScreen({ screen: Screen.Medium() })),
+      model(model => {
+        expect(model.screen).toEqual(Screen.Medium())
+      }),
+      message(Message.ChangedScreen({ screen: Screen.Wide() })),
       model(model => {
         expect(model.screen).toEqual(Screen.Wide())
       }),

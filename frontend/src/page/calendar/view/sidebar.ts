@@ -15,7 +15,6 @@ import {
   nameButtonId,
   renameInputId,
 } from '../command'
-import * as Editor from '../editor'
 import { Message } from '../message'
 import {
   Adding,
@@ -25,6 +24,7 @@ import {
   Recoloring,
   Reminding,
   Renaming,
+  isSidebarBeside,
 } from '../model'
 import {
   defaultLeadOf,
@@ -37,15 +37,15 @@ import { typeDeleteView } from './typeDelete'
 
 // VIEW
 
-/** Whether the editor panel is open beside the grid. The sidebar then fits beside them only on a wide
- *  window (from 1100 px); below that it is a drawer, as on a phone-narrow one. */
-export const isPanelBeside = (model: Model): boolean =>
-  Editor.Panel.guards.Open(model.editor.panel)
-
-/** The types, beside the grid on a wide window. On a phone-narrow one, or beside the open panel below
- *  1100 px, it is a drawer over the grid, opened from the top bar and closed with its close button,
- *  Escape, or a tap beside it. Escape anywhere in it first puts away the rename field or the
- *  palette. The import and export, devices and settings links sit at its foot. */
+/** The types, beside the grid where they fit (`isSidebarBeside`). Elsewhere (a narrow window, or a
+ *  medium one beside the open panel) they are a drawer, opened from the top bar and closed with its
+ *  close button, Escape, or a tap beside it; open, it lies over the page, inert under it, until it
+ *  closes or the sidebar fits beside the grid again. Escape anywhere in it (a tap on its bare
+ *  background keeps focus in it) first puts away the rename field or the palette. The import and
+ *  export, devices and settings links sit at its foot.
+ *  NOTE: one element rather than Foldkit's Dialog: the drawer is the sidebar itself, which a wider
+ *  window shows beside the grid, so only its classes change; the page under it is made inert (`view`)
+ *  instead. */
 export const sidebarView = (
   model: Model,
   links: Readonly<{
@@ -54,20 +54,21 @@ export const sidebarView = (
     devicesHref: string
   }>,
   h: HtmlBuilder<Message>,
-): Html =>
-  h.aside(
+): Html => {
+  const isDrawerOpen = Drawer.guards.Open(model.drawer)
+  return h.aside(
     [
       h.Id(typesDrawerId),
       h.AriaLabelledBy(typesHeadingId),
+      ...(isDrawerOpen ? [h.Tabindex(-1)] : []),
       h.Class(
         cn(
-          'shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground',
-          isPanelBeside(model)
-            ? 'min-[1100px]:static min-[1100px]:z-auto min-[1100px]:flex min-[1100px]:w-60 min-[1100px]:max-w-none min-[1100px]:p-3 min-[1100px]:shadow-none'
-            : 'sm:static sm:z-auto sm:flex sm:w-60 sm:max-w-none sm:p-3 sm:shadow-none',
-          Drawer.guards.Open(model.drawer)
-            ? 'fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] pt-[calc(0.75rem+var(--safe-top))] pb-[calc(0.75rem+var(--safe-bottom))] pl-[calc(0.75rem+var(--safe-left))] shadow-2xl'
-            : 'hidden',
+          'shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-3 text-sidebar-foreground outline-none',
+          isDrawerOpen
+            ? 'fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] pt-[calc(0.75rem+var(--safe-top))] pb-[calc(0.75rem+var(--safe-bottom))] pl-[calc(0.75rem+var(--safe-left))] shadow-2xl'
+            : isSidebarBeside(model)
+              ? 'flex w-60'
+              : 'hidden',
         ),
       ),
       h.OnKeyDownPreventDefault(key =>
@@ -87,19 +88,18 @@ export const sidebarView = (
             ],
             ['Types'],
           ),
-          button(
-            {
-              onClick: Message.ClickedCloseDrawer(),
-              variant: 'ghost',
-              size: 'icon-sm',
-              className: isPanelBeside(model)
-                ? 'min-[1100px]:hidden'
-                : 'sm:hidden',
-              attributes: [h.Id(drawerCloseId), h.AriaLabel('Close types')],
-            },
-            icon(h, X),
-            h,
-          ),
+          isDrawerOpen
+            ? button(
+                {
+                  onClick: Message.ClickedCloseDrawer(),
+                  variant: 'ghost',
+                  size: 'icon-sm',
+                  attributes: [h.Id(drawerCloseId), h.AriaLabel('Close types')],
+                },
+                icon(h, X),
+                h,
+              )
+            : h.empty,
         ],
       ),
       typesView(model, h),
@@ -115,6 +115,7 @@ export const sidebarView = (
       footLink(links.settingsHref, '', icon(h, Settings), 'Settings', h),
     ],
   )
+}
 
 /** A quiet link at the sidebar's foot, to a page of its own. */
 const footLink = (
@@ -139,7 +140,8 @@ const footLink = (
 
 export const typesDrawerId = 'types-drawer'
 
-/** Dims the grid under the open drawer; a tap on it closes the drawer. */
+/** Dims the page under the open drawer, the bottom sheet and the notices too; a tap on it closes the
+ *  drawer. */
 export const drawerBackdropView = (
   model: Model,
   h: HtmlBuilder<Message>,
@@ -148,12 +150,7 @@ export const drawerBackdropView = (
     ? h.div([
         h.Id('types-drawer-backdrop'),
         h.AriaHidden(true),
-        h.Class(
-          cn(
-            'fixed inset-0 z-30 bg-black/40',
-            isPanelBeside(model) ? 'min-[1100px]:hidden' : 'sm:hidden',
-          ),
-        ),
+        h.Class('fixed inset-0 z-45 bg-black/40'),
         h.OnClick(Message.ClickedDrawerBackdrop()),
       ])
     : h.empty

@@ -9,24 +9,24 @@ import { cn } from '@/lib/utils'
 
 // VIEW
 
-export type NativeSelectConfig<M, V extends string> = Readonly<{
+export type NativeSelectConfig<Message, Value extends string> = Readonly<{
   id: string
-  choices: ReadonlyArray<Choice<V>>
-  chosen: V
-  onChoose: (value: V) => M
+  choices: ReadonlyArray<Choice<Value>>
+  chosen: Value
+  onChoose: (value: Value) => Message
   /** Sizes the select on top of the theme's input look. */
   className: string
   /** Names it: an aria-label, or a description of a refusal. */
-  attributes: ReadonlyArray<Attribute<M>>
+  attributes: ReadonlyArray<Attribute<Message>>
 }>
 
 /** A small choice among a few values: the system's own picker on a touch screen, arrow keys on a
  *  keyboard.
  *  NOTE: a native select with its own chevron: WebKitGTK cuts the text of a natively drawn one at the
  *  heights these sit at. */
-export const nativeSelectView = <M, V extends string>(
-  config: NativeSelectConfig<M, V>,
-  h: HtmlBuilder<M>,
+export const nativeSelectView = <Message, Value extends string>(
+  config: NativeSelectConfig<Message, Value>,
+  h: HtmlBuilder<Message>,
 ): Html =>
   h.span(
     [h.Class('relative flex min-w-0 items-center')],
