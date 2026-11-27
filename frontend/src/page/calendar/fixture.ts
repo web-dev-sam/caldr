@@ -15,7 +15,9 @@ import {
   Adding,
   ClockData,
   Drawer,
+  DropNote,
   Editing,
+  Gesture,
   GridData,
   type Model,
   type Place,
@@ -50,6 +52,10 @@ export const gridAtRest = {
   maybeNavTiming: Option.none(),
   drawer: Drawer.Closed(),
   editor: Editor.closed,
+  gesture: Gesture.Idle(),
+  drops: [],
+  dropNote: DropNote.None(),
+  lastDropRequest: 0,
 }
 
 /** A grid of `view` with no events, its `count` days from `first`, as Rust lays it out. */
@@ -73,8 +79,19 @@ export const clock: Clock = {
   zone: 'Europe/Amsterdam',
 }
 
+/** The fields of an event that neither repeats nor can be completed. */
+const unrepeated = {
+  series: false,
+  repeat: { kind: 'none' },
+  repeatEnd: { kind: 'never' },
+  completable: false,
+  completed: false,
+  missed: false,
+} as const
+
 export const dentist: Occurrence = {
   eventId: '00000000-0000-4000-8000-0000000000e1',
+  key: '2026-11-26T09:00:00',
   typeId: work.id,
   title: 'Dentist',
   when: {
@@ -87,10 +104,12 @@ export const dentist: Occurrence = {
   description: 'Bring the card',
   start: '2026-11-26T09:00:00',
   end: '2026-11-26T09:30:00',
+  ...unrepeated,
 }
 
 export const holiday: Occurrence = {
   eventId: '00000000-0000-4000-8000-0000000000e2',
+  key: '2026-11-27T00:00:00',
   typeId: home.id,
   title: 'Holiday',
   when: { kind: 'allDay', start: '2026-11-27', days: 2 },
@@ -98,6 +117,7 @@ export const holiday: Occurrence = {
   description: '',
   start: '2026-11-27T00:00:00',
   end: '2026-11-29T00:00:00',
+  ...unrepeated,
 }
 
 const weekDays = [
@@ -154,6 +174,7 @@ const meeting = (n: number): Occurrence => {
   const start = `2026-11-10T${String(8 + n).padStart(2, '0')}:00:00`
   return {
     eventId: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`,
+    key: start,
     typeId: work.id,
     title: `Meeting ${n}`,
     when: { kind: 'timed', start, zone: 'Europe/Amsterdam', duration: 30 },
@@ -161,6 +182,7 @@ const meeting = (n: number): Occurrence => {
     description: '',
     start,
     end: start.replace(':00:00', ':30:00'),
+    ...unrepeated,
   }
 }
 

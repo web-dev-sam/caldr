@@ -1,6 +1,7 @@
 import { Option } from 'effect'
 import {
   Command,
+  Subscription,
   click,
   expect,
   expectOutMessage,
@@ -14,13 +15,14 @@ import {
   submit,
   text,
   type,
+  withViewInputs,
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
 import {
   LoadGrid,
-  LocateSlot,
+  LocatePress,
   ScrollToMorning,
   gridScrollerId,
 } from './command'
@@ -46,7 +48,9 @@ import {
 import { Message, OutMessage } from './message'
 import { GridData } from './model'
 import { update } from './update'
-import { view } from './view'
+import { view as pageView } from './view'
+
+const view = withViewInputs(pageView, { settingsHref: '/settings' })()
 
 const shown = weekShown
 
@@ -55,16 +59,19 @@ const newEventPanel = role('form', { name: 'New event' })
 
 const refetchCommands = refetchedWeek.map(([command]) => command)
 
-/** Presses the slot at 14:10 on Friday and lets the page place a draft there. */
+/** Clicks the slot at 14:10 on Friday and lets the page place a draft there. */
 const pressFridayAfternoon = [
   pointerDown(selector('#time-grid-slots-2026-11-27'), { clientY: 412 }),
-  Command.expectExact(LocateSlot({ date: '2026-11-27', clientY: 412 })),
+  Command.expectExact(LocatePress({ pressedAt: 0, clientX: 0, clientY: 412 })),
   Command.resolve(
-    LocateSlot,
-    Message.CompletedLocateSlot({
-      date: '2026-11-27',
-      maybeMinute: Option.some(14 * 60 + 10),
+    LocatePress,
+    Message.CompletedLocatePress({
+      pressedAt: 0,
+      maybePoint: Option.some({ day: 4, minute: 14 * 60 + 14 }),
     }),
+  ),
+  Subscription.emit(
+    Message.ReleasedPointer({ pointerId: 0, clientX: 0, clientY: 412 }),
   ),
   Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
 ] as const

@@ -11,7 +11,7 @@ import { drawerButtonId, newEventButtonId } from '../command'
 import { Message } from '../message'
 import { Drawer, type Model } from '../model'
 import { gridTitle } from '../time'
-import { typesDrawerId } from './sidebar'
+import { isPanelBeside, typesDrawerId } from './sidebar'
 
 // VIEW
 
@@ -30,21 +30,23 @@ const shortcutAttributes = (
   keys: string,
 ) => [h.Title(title), h.AriaKeyshortcuts(keys)]
 
-/** The types drawer (phone-narrow windows only), Today and the arrows on the left, the shown days as
- *  the title (compact on a narrow window), the view switch and a new event on the right. */
+/** The types drawer (when the sidebar is not beside the grid), Today and the arrows on the left, the
+ *  shown days as the title (compact when the room is short), the view switch and a new event on the
+ *  right. Beside the open panel below 1100 px, the room is as short as on a phone-narrow window. */
 export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const maybeView = Option.map(model.maybePlace, place => place.view)
   const unit = Option.getOrElse(maybeView, (): GridView => 'week')
   const title = Option.map(AsyncData.getData(model.grid), gridTitle)
+  const isCrowded = isPanelBeside(model)
   return h.header(
-    [h.Class('flex h-12 shrink-0 items-center gap-1 px-2 sm:px-3')],
+    [h.Class('flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3')],
     [
       button(
         {
           onClick: Message.ClickedOpenDrawer(),
           variant: 'ghost',
           size: 'icon-sm',
-          className: 'sm:hidden',
+          className: isCrowded ? 'min-[1100px]:hidden' : 'sm:hidden',
           attributes: [
             h.Id(drawerButtonId),
             h.AriaLabel('Types'),
@@ -106,8 +108,18 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
         Option.match(title, {
           onNone: () => [],
           onSome: ({ full, compact }) => [
-            h.span([h.Class('hidden sm:inline')], [full]),
-            h.span([h.Class('sm:hidden')], [compact]),
+            h.span(
+              [
+                h.Class(
+                  isCrowded ? 'hidden min-[1100px]:inline' : 'hidden sm:inline',
+                ),
+              ],
+              [full],
+            ),
+            h.span(
+              [h.Class(isCrowded ? 'min-[1100px]:hidden' : 'sm:hidden')],
+              [compact],
+            ),
           ],
         }),
       ),
@@ -176,7 +188,16 @@ export const topBarView = (model: Model, h: HtmlBuilder<Message>): Html => {
             },
             [
               icon(h, Plus, 'size-3.5', 'inline-start'),
-              h.span([h.Class('hidden sm:inline')], ['New event']),
+              h.span(
+                [
+                  h.Class(
+                    isCrowded
+                      ? 'hidden min-[1100px]:inline'
+                      : 'hidden sm:inline',
+                  ),
+                ],
+                ['New event'],
+              ),
             ],
             h,
           ),

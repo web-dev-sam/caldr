@@ -4,7 +4,7 @@ import { Command, given, message, model, story } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
-import { LocateSlot, gridScrollerId, newEventButtonId } from './command'
+import { LocatePress, gridScrollerId, newEventButtonId } from './command'
 import * as Editor from './editor'
 import {
   AddEvent,
@@ -60,18 +60,34 @@ const withEditor = (panel: Panel, lastSaveRequest: number): Model =>
   modifyFields(shown, { editor: () => ({ panel, lastSaveRequest }) })
 
 describe('creating an event', () => {
-  test('a press on an empty slot opens a draft there, of the first type, with the title focused', () => {
+  test('a click on an empty slot opens a draft there, of the first type, with the title focused', () => {
     story(
       update,
       given(shown),
-      message(Message.PressedSlot({ date: '2026-11-27', clientY: 412 })),
-      Command.expectExact(LocateSlot({ date: '2026-11-27', clientY: 412 })),
-      Command.resolve(
-        LocateSlot,
-        Message.CompletedLocateSlot({
-          date: '2026-11-27',
-          maybeMinute: Option.some(14 * 60 + 10),
+      message(
+        Message.PressedSlot({
+          press: {
+            pointerId: 1,
+            kind: 'mouse',
+            pressedAt: 5,
+            clientX: 600,
+            clientY: 412,
+          },
+          day: 4,
         }),
+      ),
+      Command.expectExact(
+        LocatePress({ pressedAt: 5, clientX: 600, clientY: 412 }),
+      ),
+      Command.resolve(
+        LocatePress,
+        Message.CompletedLocatePress({
+          pressedAt: 5,
+          maybePoint: Option.some({ day: 4, minute: 14 * 60 + 14 }),
+        }),
+      ),
+      message(
+        Message.ReleasedPointer({ pointerId: 1, clientX: 600, clientY: 412 }),
       ),
       Command.expectExact(FocusTitle()),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),

@@ -1,10 +1,11 @@
-import { Duration, Effect, Option, Schema } from 'effect'
+import { Array, Duration, Effect, Option, Schema } from 'effect'
 import { Command } from 'foldkit'
 import * as Dom from 'foldkit/dom'
 import { afterCommit, afterPaint } from 'foldkit/render'
 
 import {
   Color,
+  EventPatch,
   addType,
   listTypes,
   logNavTiming,
@@ -12,9 +13,11 @@ import {
   occurrences,
   recolorType,
   renameType,
+  updateEvent,
 } from '../../backend'
 import { Message } from './message'
-import { NavTiming, Place } from './model'
+import { type GridPoint, NavTiming, Place } from './model'
+import { minutesPerDay } from './time'
 
 // COMMAND
 
@@ -128,28 +131,73 @@ const morningLabelClearance = 10
 
 export const slotLayerId = (date: string) => `time-grid-slots-${date}`
 
-const minutesPerDay = 24 * 60
+/** Marks a day column's slot layer with its column number, for `locateGridPoint`. */
+export const slotDayAttribute = 'slot-day'
 
-/** Where in its day a press on the grid landed, snapped down to 10 minutes. */
-export const LocateSlot = Command.define('LocateSlot', {
-  args: { date: Schema.String, clientY: Schema.Number },
-  messages: [Message.CompletedLocateSlot],
-  execute: ({ date, clientY }) =>
-    Effect.sync(() =>
-      Message.CompletedLocateSlot({
-        date,
-        maybeMinute: Option.map(
-          Option.fromNullishOr(document.getElementById(slotLayerId(date))),
-          layer => {
-            const { top, height } = layer.getBoundingClientRect()
-            const minute = ((clientY - top) / height) * minutesPerDay
-            return Math.min(
-              Math.max(Math.floor(minute / 10) * 10, 0),
-              minutesPerDay - 10,
-            )
-          },
+/** Where on the time grid the window point (`clientX`, `clientY`) is; `None` without a time grid. */
+export const locateGridPoint = (
+  clientX: number,
+  clientY: number,
+): Option.Option<GridPoint> =>
+  Option.map(
+    Option.fromNullishOr(document.getElementById(gridHoursId)),
+    hours => {
+      const { top, height } = hours.getBoundingClientRect()
+      const columns = Array.fromIterable(
+        hours.querySelectorAll(`[data-${slotDayAttribute}]`),
+      )
+      const day = Option.getOrElse(
+        Array.findFirstIndex(
+          columns,
+          column => clientX < column.getBoundingClientRect().right,
         ),
+        () => columns.length - 1,
+      )
+      return {
+        day: Math.max(day, 0),
+        minute: ((clientY - top) / height) * minutesPerDay,
+      }
+    },
+  )
+
+/** Where on the grid the press made at `pressedAt` landed. */
+export const LocatePress = Command.define('LocatePress', {
+  args: {
+    pressedAt: Schema.Number,
+    clientX: Schema.Number,
+    clientY: Schema.Number,
+  },
+  messages: [Message.CompletedLocatePress],
+  execute: ({ pressedAt, clientX, clientY }) =>
+    Effect.sync(() =>
+      Message.CompletedLocatePress({
+        pressedAt,
+        maybePoint: locateGridPoint(clientX, clientY),
       }),
+    ),
+})
+
+/** A short buzz, on a phone that can: a long press taking hold, or a dragged event snapping a step. */
+export const TickHaptic = Command.define('TickHaptic', {
+  messages: [Message.CompletedTickHaptic],
+  execute: Effect.sync(() => {
+    if ('vibrate' in navigator) {
+      navigator.vibrate(5)
+    }
+    return Message.CompletedTickHaptic()
+  }),
+})
+
+/** Saves an event dragged to a new time or length. */
+export const SaveDrop = Command.define('SaveDrop', {
+  args: { id: Schema.String, patch: EventPatch, request: Schema.Number },
+  messages: [Message.SucceededSaveDrop, Message.FailedSaveDrop],
+  execute: ({ id, patch, request }) =>
+    updateEvent(id, patch).pipe(
+      Effect.as(Message.SucceededSaveDrop({ request })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSaveDrop({ request, reason })),
+      ),
     ),
 })
 

@@ -1,9 +1,19 @@
-import { Effect, Option, Schema, Stream } from 'effect'
-import { Dom, Subscription } from 'foldkit'
+import {
+  Duration,
+  Effect,
+  Equivalence,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+} from 'effect'
+import { AsyncData, Dom, Subscription } from 'foldkit'
 
+import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
+import { draggingPointer, isFingerDown, trackedPointer } from './gesture'
 import { Message, type Shortcut } from './message'
-import { Drawer, type Model } from './model'
+import { ClientPoint, Drawer, Gesture, type Model, PressTarget } from './model'
 
 // SUBSCRIPTION
 
@@ -40,8 +50,46 @@ const shortcutOf = (event: KeyboardEvent): Option.Option<Shortcut> =>
         shortcuts[event.key.length === 1 ? event.key.toLowerCase() : event.key],
       )
 
+/** Pixels from the time grid's top (below its sticky headers) or bottom edge where a drag scrolls it. */
+const edgePixels = 40
+
+/** Pixels a frame the grid scrolls with the pointer at, or past, its edge. */
+const edgeSpeed = 12
+
+/** How long a finger rests on the grid before it creates or lifts. */
+const longPressMillis = 400
+
+/** Scrolls the time grid one frame's worth when `clientY` is near its top or bottom edge, faster the
+ *  nearer; whether it moved. */
+const scrollNearEdge = (clientY: number): boolean => {
+  const scroller = document.getElementById(gridScrollerId)
+  if (scroller === null) {
+    return false
+  }
+  const { top, bottom } = scroller.getBoundingClientRect()
+  const headersBottom =
+    scroller.firstElementChild?.getBoundingClientRect().bottom ?? top
+  const intoTop = headersBottom + edgePixels - clientY
+  const intoBottom = clientY - (bottom - edgePixels)
+  const speed =
+    intoTop > 0
+      ? -edgeSpeed * Math.min(1, intoTop / edgePixels)
+      : intoBottom > 0
+        ? edgeSpeed * Math.min(1, intoBottom / edgePixels)
+        : 0
+  const before = scroller.scrollTop
+  scroller.scrollTop = before + speed
+  return scroller.scrollTop !== before
+}
+
 /** The keyboard shortcuts, a desktop extra beside the buttons: listened to while the panel and the
- *  types drawer are closed. The press time is read as the key arrives, for the dev timing log. */
+ *  types drawer are closed. The press time is read as the key arrives, for the dev timing log.
+ *
+ *  Gestures on the grid: while a grid is on screen, every pointer let go or taken over by the browser,
+ *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape while a
+ *  gesture is under way. The listeners stay for as long as a grid is on screen, so a quick click is
+ *  not let go before they listen. A finger dragging a lifted event keeps the grid from scrolling, and
+ *  a finger down keeps the long-press menu away. While dragging, the grid scrolls near its edges. */
 export const subscriptions = Subscription.make<Model, Message>()(entry => ({
   shortcuts: entry(
     { isListening: Schema.Boolean },
@@ -65,6 +113,190 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
               ),
           }),
           Effect.sync(() => isListening),
+        ),
+    },
+  ),
+
+  longPress: entry(
+    { maybePressedAt: Schema.Option(Schema.Number) },
+    {
+      modelToDependencies: model => ({
+        maybePressedAt:
+          Gesture.guards.Holding(model.gesture) &&
+          !PressTarget.guards.Month(model.gesture.target)
+            ? Option.some(model.gesture.pressedAt)
+            : Option.none(),
+      }),
+      dependenciesToStream: ({ maybePressedAt }) =>
+        Option.match(maybePressedAt, {
+          onNone: () => Stream.empty,
+          onSome: pressedAt =>
+            Stream.fromEffect(
+              Effect.sleep(Duration.millis(longPressMillis)).pipe(
+                Effect.as(Message.ReachedLongPress({ pressedAt })),
+              ),
+            ),
+        }),
+    },
+  ),
+
+  gesture: entry(
+    {
+      isGridShown: Schema.Boolean,
+      maybePointerId: Schema.Option(Schema.Number),
+      isUnderWay: Schema.Boolean,
+      isScrollHeld: Schema.Boolean,
+      isContextMenuHeld: Schema.Boolean,
+    },
+    {
+      modelToDependencies: model => ({
+        isGridShown: Option.isSome(AsyncData.getData(model.grid)),
+        maybePointerId: trackedPointer(model.gesture),
+        isUnderWay: !Gesture.guards.Idle(model.gesture),
+        isScrollHeld:
+          Gesture.guards.Dragging(model.gesture) &&
+          model.gesture.kind === 'touch',
+        isContextMenuHeld: isFingerDown(model.gesture),
+      }),
+      keepAliveEquivalence: Equivalence.Struct({
+        isGridShown: Equivalence.Boolean,
+      }),
+      dependenciesToStream: ({ isGridShown }, readDependencies) =>
+        Stream.when(
+          Stream.mergeAll(
+            [
+              Dom.streamFromEventFilterMap({
+                target: document,
+                type: 'pointermove',
+                filterMapEvent: event => {
+                  if (
+                    !Option.contains(
+                      readDependencies().maybePointerId,
+                      event.pointerId,
+                    )
+                  ) {
+                    return Option.none()
+                  }
+                  // NOTE: a mouse or pen moving with no button down was let go where no pointerup
+                  // reached the page (outside the window, say).
+                  return event.pointerType !== 'touch' && event.buttons === 0
+                    ? Option.some(
+                        Message.CancelledPointer({
+                          pointerId: event.pointerId,
+                        }),
+                      )
+                    : Option.some(
+                        Message.MovedPointer({
+                          pointerId: event.pointerId,
+                          clientX: event.clientX,
+                          clientY: event.clientY,
+                          maybePoint: locateGridPoint(
+                            event.clientX,
+                            event.clientY,
+                          ),
+                        }),
+                      )
+                },
+              }),
+              Dom.streamFromEventFilterMap({
+                target: document,
+                type: 'pointerup',
+                filterMapEvent: event =>
+                  Option.some(
+                    Message.ReleasedPointer({
+                      pointerId: event.pointerId,
+                      clientX: event.clientX,
+                      clientY: event.clientY,
+                    }),
+                  ),
+              }),
+              Dom.streamFromEventFilterMap({
+                target: document,
+                type: 'pointercancel',
+                filterMapEvent: event =>
+                  Option.some(
+                    Message.CancelledPointer({ pointerId: event.pointerId }),
+                  ),
+              }),
+              Dom.streamFromEventFilterMapPreventDefault({
+                target: document,
+                type: 'keydown',
+                filterMapEvent: event =>
+                  event.key === 'Escape' && readDependencies().isUnderWay
+                    ? Option.some(Message.PressedGestureEscape())
+                    : Option.none(),
+              }),
+              Dom.streamFromEventFilterMap({
+                target: window,
+                type: 'blur',
+                filterMapEvent: () =>
+                  readDependencies().isUnderWay
+                    ? Option.some(Message.PressedGestureEscape())
+                    : Option.none(),
+              }),
+              Dom.streamFromEventFilterMapPreventDefault({
+                target: document,
+                type: 'touchmove',
+                filterMapEvent: event =>
+                  readDependencies().isScrollHeld
+                    ? Option.some(event)
+                    : Option.none(),
+              }).pipe(Stream.drain),
+              Dom.streamFromEventFilterMapPreventDefault({
+                target: document,
+                type: 'contextmenu',
+                filterMapEvent: event =>
+                  readDependencies().isContextMenuHeld
+                    ? Option.some(event)
+                    : Option.none(),
+              }).pipe(Stream.drain),
+            ],
+            { concurrency: 'unbounded' },
+          ),
+          Effect.sync(() => isGridShown),
+        ),
+    },
+  ),
+
+  autoScroll: entry(
+    { maybePointer: Schema.Option(ClientPoint) },
+    {
+      modelToDependencies: model => ({
+        maybePointer: draggingPointer(model.gesture),
+      }),
+      keepAliveEquivalence: Equivalence.mapInput(
+        Equivalence.Boolean,
+        ({ maybePointer }) => Option.isSome(maybePointer),
+      ),
+      dependenciesToStream: ({ maybePointer }, readDependencies) =>
+        Stream.when(
+          Stream.callback<Message>(queue =>
+            Effect.acquireRelease(
+              Effect.sync(() => {
+                const frame = { id: 0 }
+                const scrollFrame = () => {
+                  Option.match(readDependencies().maybePointer, {
+                    onNone: () => {},
+                    onSome: ({ x, y }) => {
+                      if (scrollNearEdge(y)) {
+                        Queue.offerUnsafe(
+                          queue,
+                          Message.AutoScrolledGrid({
+                            maybePoint: locateGridPoint(x, y),
+                          }),
+                        )
+                      }
+                    },
+                  })
+                  frame.id = requestAnimationFrame(scrollFrame)
+                }
+                frame.id = requestAnimationFrame(scrollFrame)
+                return frame
+              }),
+              frame => Effect.sync(() => cancelAnimationFrame(frame.id)),
+            ).pipe(Effect.flatMap(() => Effect.never)),
+          ),
+          Effect.sync(() => Option.isSome(maybePointer)),
         ),
     },
   ),

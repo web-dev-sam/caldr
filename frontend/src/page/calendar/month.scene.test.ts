@@ -10,6 +10,7 @@ import {
   scene,
   selector,
   text,
+  withViewInputs,
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
@@ -22,8 +23,10 @@ import { Message, OutMessage } from './message'
 import { GridData } from './model'
 import { longDate } from './time'
 import { update } from './update'
-import { view } from './view'
+import { view as pageView } from './view'
 import { monthDraftId } from './view/monthGrid'
+
+const view = withViewInputs(pageView, { settingsHref: '/settings' })()
 
 const monthShown = modifyFields(weekShown, {
   maybePlace: () => Option.some({ view: 'month' as const, date: '2026-11-26' }),

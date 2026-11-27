@@ -2,7 +2,14 @@ import { Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
-import { Clock, GridView, TimeGrid, Types } from '../../backend'
+import {
+  Clock,
+  GridView,
+  Occurrence,
+  TimeGrid,
+  Types,
+  WhenInput,
+} from '../../backend'
 import * as Editor from './editor'
 
 // MODEL
@@ -80,6 +87,129 @@ export const Drawer = defineTaggedUnion({
   Open: {},
 })
 
+/** A spot on the time grid where a pointer is: its day column (the nearest, beside the grid) and the
+ *  minutes since that day's midnight, unsnapped; above or below the grid they run past 0 or 1440. */
+export const GridPoint = Schema.Struct({
+  day: Schema.Number,
+  minute: Schema.Number,
+})
+export type GridPoint = typeof GridPoint.Type
+
+/** A pointer's place in the window, in CSS pixels. */
+export const ClientPoint = Schema.Struct({ x: Schema.Number, y: Schema.Number })
+export type ClientPoint = typeof ClientPoint.Type
+
+/** A mouse or pen drags after a few pixels; a finger scrolls, and drags only after a long press. */
+export const PointerKind = Schema.Literals(['mouse', 'touch'])
+export type PointerKind = typeof PointerKind.Type
+
+/** An event picked up from the grid: `start` and `end` in minutes from the first shown day's
+ *  midnight on the home clock, where it sits now. */
+export const Grabbed = Schema.Struct({
+  occurrence: Occurrence,
+  start: Schema.Number,
+  end: Schema.Number,
+})
+export type Grabbed = typeof Grabbed.Type
+
+/** The part of an event a press took: the block moves it, its bottom edge changes its length. */
+export const EventPart = Schema.Literals(['body', 'edge'])
+export type EventPart = typeof EventPart.Type
+
+/** What a press landed on: an empty slot in day column `day`, an event, or the month grid. */
+export const PressTarget = defineTaggedUnion({
+  Slot: { day: Schema.Number },
+  Event: { grabbed: Grabbed, part: EventPart },
+  Month: {},
+})
+export type PressTarget = typeof PressTarget.Type
+
+/** A press on the grid, from pointer down to pointer up. `pressedAt` (the pointer-down time stamp)
+ *  names the press, so a late answer about an earlier one is dropped; `maybePoint` is where on the
+ *  grid it landed, once read. `pointer` is the pointer's last place, for scrolling near an edge. */
+export const Gesture = defineTaggedUnion({
+  Idle: {},
+  /** A mouse or pen down, not moved past the drag threshold yet; or a finger on a lifted event. */
+  Pressing: {
+    pointerId: Schema.Number,
+    kind: PointerKind,
+    pressedAt: Schema.Number,
+    origin: ClientPoint,
+    target: PressTarget,
+    maybePoint: Schema.Option(GridPoint),
+  },
+  /** A finger down, waiting for the long press; moving it lets the grid scroll, or swipes. */
+  Holding: {
+    pointerId: Schema.Number,
+    pressedAt: Schema.Number,
+    origin: ClientPoint,
+    target: PressTarget,
+    maybePoint: Schema.Option(GridPoint),
+  },
+  /** A finger moving sideways: on release, far enough, the next or previous day, week or month. */
+  Swiping: { pointerId: Schema.Number, origin: ClientPoint },
+  /** Dragging over empty slots in day column `day`: a new event from `start` to `end` minutes,
+   *  always holding the slot pressed (`anchor`). */
+  Creating: {
+    pointerId: Schema.Number,
+    day: Schema.Number,
+    anchor: Schema.Number,
+    start: Schema.Number,
+    end: Schema.Number,
+    pointer: ClientPoint,
+  },
+  /** Dragging an event, or its bottom edge, from `grabPoint`: it would land at `start`–`end`. */
+  Dragging: {
+    pointerId: Schema.Number,
+    kind: PointerKind,
+    grabbed: Grabbed,
+    part: EventPart,
+    grabPoint: GridPoint,
+    start: Schema.Number,
+    end: Schema.Number,
+    /** Where the pointer was when the drag began, and where it is now. */
+    origin: ClientPoint,
+    pointer: ClientPoint,
+  },
+  /** Touch: an event lifted by a long press, the finger up. It shows its resize handle and drags at
+   *  once; a tap elsewhere puts it down. */
+  Lifted: { grabbed: Grabbed },
+})
+export type Gesture = typeof Gesture.Type
+
+/** A move or resize let go of, at most one per event: drawn where it was dropped (`start`–`end`,
+ *  home clock date-times) while Rust saves it (`when`, as sent) and until a grid read after the save
+ *  (`generation`) shows it there. */
+export const Dropped = defineTaggedUnion({
+  Saving: {
+    request: Schema.Number,
+    occurrence: Occurrence,
+    start: Schema.String,
+    end: Schema.String,
+    when: WhenInput,
+  },
+  Saved: {
+    generation: Schema.Number,
+    occurrence: Occurrence,
+    start: Schema.String,
+    end: Schema.String,
+  },
+})
+export type Dropped = typeof Dropped.Type
+
+/** What the last drop left to say, until the next press: where it landed, or why Rust refused it
+ *  (the event is back where it was). */
+export const DropNote = defineTaggedUnion({
+  None: {},
+  Landed: {
+    occurrence: Occurrence,
+    start: Schema.String,
+    end: Schema.String,
+  },
+  Refused: { reason: Schema.String },
+})
+export type DropNote = typeof DropNote.Type
+
 export const Model = Schema.Struct({
   types: TypesData.schema,
   newName: Schema.String,
@@ -103,5 +233,10 @@ export const Model = Schema.Struct({
   maybeNavTiming: Schema.Option(NavTiming),
   drawer: Drawer,
   editor: Editor.Model,
+  gesture: Gesture,
+  drops: Schema.Array(Dropped),
+  dropNote: DropNote,
+  /** Numbers the saves of drops, so each answer finds its own drop. */
+  lastDropRequest: Schema.Number,
 })
 export type Model = typeof Model.Type

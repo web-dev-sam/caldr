@@ -32,14 +32,15 @@ const defaultTime = '09:00'
 export const closed: Model = { panel: Panel.Closed(), lastSaveRequest: 0 }
 
 /** A draft on `date` in the home zone, of the first type, with the title field focused: timed from
- *  `time`, or all-day (`time` is where the all-day switch then puts it). `opener` is the id of the
- *  control that asked for it. */
+ *  `time` for `minutes`, or all-day (`time` and `minutes` are where the all-day switch then puts it).
+ *  `opener` is the id of the control that asked for it. */
 export const openNew = (
   model: Model,
   draft: {
     kind: Kind
     date: string
     time: string
+    minutes: number
     maybeTypeId: Option.Option<string>
     zone: string
     opener: string
@@ -53,7 +54,7 @@ export const openNew = (
       kind: draft.kind,
       date: draft.date,
       time: draft.time,
-      duration: String(newEventMinutes),
+      duration: String(draft.minutes),
       days: '1',
       zone: draft.zone,
       location: '',
@@ -117,6 +118,55 @@ const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {
         days: String(when.days),
         zone: homeZone,
       }
+}
+
+/** The event open in the panel was dragged to `when` and Rust saved it. The panel takes the new start
+ *  and length as what it opened with, and its date, start and minutes follow unless they were edited
+ *  since, so a later save does not undo the drag. */
+export const followDrop = (
+  model: Model,
+  eventId: string,
+  when: WhenInput,
+): Model => {
+  const { panel } = model
+  if (
+    when.kind !== 'timed' ||
+    !Panel.guards.Open(panel) ||
+    !Target.guards.Existing(panel.target) ||
+    panel.target.eventId !== eventId
+  ) {
+    return model
+  }
+  const { original } = panel.target
+  const moved = {
+    date: when.date,
+    time: when.time,
+    duration: String(when.duration),
+  }
+  const follow =
+    (key: 'date' | 'time' | 'duration') =>
+    (value: string): string =>
+      value === original[key] ? moved[key] : value
+  return modifyFields(model, {
+    panel: () =>
+      modifyFields(panel, {
+        target: () =>
+          Target.Existing({
+            eventId,
+            original: modifyDraft(original, {
+              date: () => moved.date,
+              time: () => moved.time,
+              duration: () => moved.duration,
+            }),
+          }),
+        fields: fields =>
+          modifyDraft(fields, {
+            date: follow('date'),
+            time: follow('time'),
+            duration: follow('duration'),
+          }),
+      }),
+  })
 }
 
 // UPDATE

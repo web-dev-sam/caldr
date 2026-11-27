@@ -26,6 +26,7 @@ import {
   shownMonth,
   weekdayName,
 } from '../time'
+import { pressOf } from './press'
 
 // VIEW
 
@@ -55,7 +56,8 @@ const mostBarLanes = linesPerDay - 1
 /** The month view: a row per week, Monday first, each day listing its events as one-line chips (dots
  *  on a phone-narrow window) under the bars of the all-day and multi-day events. Days outside the
  *  month are dimmed. Clicking or tapping an empty part of a day creates an all-day draft there
- *  (`PressedDay`); a day's number or its "+N more" opens it in the day view. */
+ *  (`PressedDay`); a day's number or its "+N more" opens it in the day view. A finger pressing it may
+ *  be starting a swipe (`PressedMonth`); vertical scrolling stays the browser's. */
 export const monthGridView = (
   inputs: MonthGridInputs,
   h: HtmlBuilder<Message>,
@@ -67,7 +69,32 @@ export const monthGridView = (
       h.Id(monthGridId),
       h.Tabindex(-1),
       h.Class(
-        'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain outline-none',
+        'flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-contain outline-none',
+      ),
+      h.OnPointerDown(
+        (
+          pointerType,
+          button,
+          _screenX,
+          _screenY,
+          timeStamp,
+          clientX,
+          clientY,
+          pointerId,
+        ) =>
+          pointerType === 'touch'
+            ? Option.map(
+                pressOf(
+                  pointerType,
+                  button,
+                  timeStamp,
+                  clientX,
+                  clientY,
+                  pointerId,
+                ),
+                press => Message.PressedMonth({ press }),
+              )
+            : Option.none(),
       ),
     ],
     [

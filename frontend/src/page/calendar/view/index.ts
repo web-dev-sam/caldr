@@ -7,46 +7,67 @@ import { button } from '@/components/ui/button'
 import { type Color, type TimeGrid } from '../../../backend'
 import * as Editor from '../editor'
 import { Message } from '../message'
-import { type Model } from '../model'
-import { minuteOf, minutesPerDay, today } from '../time'
+import { DropNote, Gesture, type Model, PressTarget } from '../model'
+import {
+  clockTime,
+  dateOf,
+  dateTimeAt,
+  dayOfMonth,
+  minuteOf,
+  minutesFrom,
+  minutesPerDay,
+  today,
+  weekdayName,
+} from '../time'
 import { type MonthDraft, monthGridView } from './monthGrid'
 import { drawerBackdropView, sidebarView } from './sidebar'
-import { type Draft, timeGridView } from './timeGrid'
+import { type Draft, type Floating, timeGridView } from './timeGrid'
 import { topBarView } from './topBar'
 
 // VIEW
 
+export type ViewInputs = Readonly<{
+  /** The settings page's address, for the link at the foot of the sidebar. */
+  settingsHref: string
+}>
+
 /** The types on the left (a drawer on a narrow window), the top bar and the grid in the middle, the
  *  editor panel on the right (a bottom sheet on a narrow window). */
-export const view = Submodel.defineView<Model, Message>((model, h) => {
-  const types = AsyncData.getOrElse(model.types, () => [])
-  const maybeClock = AsyncData.getData(model.clock)
-  return h.div(
-    [h.Class('flex h-dvh overflow-hidden')],
-    [
-      h.h1([h.Class('sr-only')], ['caldr']),
-      sidebarView(model, h),
-      drawerBackdropView(model, h),
-      h.main(
-        [h.Class('flex min-w-0 flex-1 flex-col')],
-        [topBarView(model, h), gridAreaView(model, h)],
-      ),
-      h.submodel({
-        slotId: 'editor',
-        model: model.editor,
-        view: Editor.view,
-        viewInputs: {
-          types,
-          homeZone: Option.match(maybeClock, {
-            onNone: () => '',
-            onSome: clock => clock.zone,
-          }),
-        },
-        toParentMessage: message => Message.GotEditorMessage({ message }),
-      }),
-    ],
-  )
-})
+export const view = Submodel.defineView<Model, Message, ViewInputs>(
+  (model, { settingsHref }, h) => {
+    const types = AsyncData.getOrElse(model.types, () => [])
+    const maybeClock = AsyncData.getData(model.clock)
+    return h.div(
+      [h.Class('flex h-dvh overflow-hidden')],
+      [
+        h.h1([h.Class('sr-only')], ['caldr']),
+        sidebarView(model, settingsHref, h),
+        drawerBackdropView(model, h),
+        h.main(
+          [h.Class('flex min-w-0 flex-1 flex-col')],
+          [
+            topBarView(model, h),
+            gridAreaView(model, h),
+            dropStatusView(model, h),
+          ],
+        ),
+        h.submodel({
+          slotId: 'editor',
+          model: model.editor,
+          view: Editor.view,
+          viewInputs: {
+            types,
+            homeZone: Option.match(maybeClock, {
+              onNone: () => '',
+              onSome: clock => clock.zone,
+            }),
+          },
+          toParentMessage: message => Message.GotEditorMessage({ message }),
+        }),
+      ],
+    )
+  },
+)
 
 const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
   AsyncData.matchDataSplitEmpty(model.grid, {
@@ -103,7 +124,11 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
                 onNone: () => 0,
                 onSome: clock => minuteOf(clock.now),
               }),
-              maybeDraft: draftOf(model.editor, grid),
+              maybeDraft: Option.orElse(creatingDraftOf(model.gesture), () =>
+                draftOf(model.editor, grid),
+              ),
+              floating: floatingOf(model, grid),
+              maybeDragCursor: dragCursorOf(model.gesture),
             },
             h,
           )
@@ -152,3 +177,138 @@ const draftOf = (editor: Editor.Model, grid: TimeGrid): Option.Option<Draft> =>
       })
     },
   })
+
+/** The new event a mouse or pen is dragging out. */
+const creatingDraftOf = (gesture: Gesture): Option.Option<Draft> =>
+  Gesture.guards.Creating(gesture)
+    ? Option.some({
+        day: gesture.day,
+        startMinute: gesture.start,
+        endMinute: gesture.end,
+        title: '',
+      })
+    : Option.none()
+
+/** The pointer while a mouse or pen drags: setting a time (a new event, or an event's end), or moving
+ *  an event. */
+const dragCursorOf = (gesture: Gesture): Option.Option<'grabbing' | 'resize'> =>
+  Gesture.matchOrElse(
+    gesture,
+    {
+      Creating: () => Option.some<'grabbing' | 'resize'>('resize'),
+      Dragging: ({ kind, part }) =>
+        kind === 'mouse'
+          ? Option.some<'grabbing' | 'resize'>(
+              part === 'edge' ? 'resize' : 'grabbing',
+            )
+          : Option.none(),
+    },
+    () => Option.none(),
+  )
+
+/** Events drawn away from their blocks: the one a gesture holds (a lifted one stays raised while a
+ *  finger presses it again), and the dropped ones on their way to Rust. */
+const floatingOf = (model: Model, grid: TimeGrid): ReadonlyArray<Floating> => {
+  const held: ReadonlyArray<Floating> = Gesture.matchOrElse(
+    model.gesture,
+    {
+      Dragging: ({ grabbed, start, end, kind }): ReadonlyArray<Floating> => [
+        {
+          occurrence: grabbed.occurrence,
+          start,
+          end,
+          look: kind === 'touch' ? 'carried' : 'dragged',
+        },
+      ],
+      Lifted: ({ grabbed }): ReadonlyArray<Floating> => [
+        { ...grabbed, look: 'lifted' },
+      ],
+      Pressing: ({ kind, target }): ReadonlyArray<Floating> =>
+        kind === 'touch' && PressTarget.guards.Event(target)
+          ? [{ ...target.grabbed, look: 'lifted' }]
+          : [],
+    },
+    (): ReadonlyArray<Floating> => [],
+  )
+  const dropped: ReadonlyArray<Floating> = Option.match(Array.head(grid.days), {
+    onNone: () => [],
+    onSome: firstDay =>
+      Array.map(model.drops, dropped => ({
+        occurrence: dropped.occurrence,
+        start: minutesFrom(firstDay, dropped.start),
+        end: minutesFrom(firstDay, dropped.end),
+        look: 'dropped' as const,
+      })),
+  })
+  return [
+    ...Array.filter(
+      dropped,
+      drop =>
+        !Array.some(
+          held,
+          floating => floating.occurrence.eventId === drop.occurrence.eventId,
+        ),
+    ),
+    ...held,
+  ]
+}
+
+/** `09:00–09:30`: the times from `start` to `end`, home clock date-times. */
+const timesText = (start: string, end: string): string =>
+  `${clockTime(minuteOf(start))}–${clockTime(minuteOf(end))}`
+
+/** What a screen reader hears about a gesture's event: `Dentist lifted, 09:00–09:30` while a finger
+ *  has it lifted, then `Dentist, Thu 26, 10:00–10:30` once a drop has landed. */
+const gestureStatusText = (
+  model: Model,
+  grid: TimeGrid,
+): ReadonlyArray<string> => {
+  if (Gesture.guards.Lifted(model.gesture)) {
+    const { grabbed } = model.gesture
+    return Option.match(Array.head(grid.days), {
+      onNone: () => [],
+      onSome: firstDay => [
+        `${grabbed.occurrence.title} lifted, ${timesText(dateTimeAt(firstDay, grabbed.start), dateTimeAt(firstDay, grabbed.end))}`,
+      ],
+    })
+  }
+  return DropNote.matchOrElse(
+    model.dropNote,
+    {
+      Landed: ({ occurrence, start, end }) => {
+        const date = dateOf(start)
+        return [
+          `${occurrence.title}, ${weekdayName(date)} ${dayOfMonth(date)}, ${timesText(start, end)}`,
+        ]
+      },
+    },
+    () => [],
+  )
+}
+
+/** Where a gesture's event is, said to a screen reader; Rust's refusal of a drop, shown until the next
+ *  press. */
+const dropStatusView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [],
+    [
+      h.div(
+        [h.Role('status'), h.Class('sr-only')],
+        Option.match(AsyncData.getData(model.grid), {
+          onNone: () => [],
+          onSome: grid => gestureStatusText(model, grid),
+        }),
+      ),
+      DropNote.guards.Refused(model.dropNote)
+        ? h.p(
+            [
+              h.Role('alert'),
+              h.Class(
+                'border-t border-border px-4 py-2 text-sm text-destructive',
+              ),
+            ],
+            [`Couldn't save the event: ${model.dropNote.reason}`],
+          )
+        : h.empty,
+    ],
+  )

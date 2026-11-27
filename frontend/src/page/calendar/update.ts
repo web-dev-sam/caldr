@@ -2,7 +2,13 @@ import { Array, Option, Result } from 'effect'
 import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
-import { type Clock, type GridView, type TimeGrid } from '../../backend'
+import {
+  type Clock,
+  type GridView,
+  type Occurrence,
+  type TimeGrid,
+  type WhenInput,
+} from '../../backend'
 import {
   AddType,
   CheckWindowFocus,
@@ -12,11 +18,11 @@ import {
   ListTypes,
   LoadClock,
   LoadGrid,
-  LocateSlot,
   LogNavTiming,
   MeasureScreen,
   RecolorType,
   RenameType,
+  SaveDrop,
   ScrollToMorning,
   WaitForNextMinute,
   colorButtonId,
@@ -28,15 +34,33 @@ import {
   newEventButtonId,
 } from './command'
 import * as Editor from './editor'
-import { Message, OutMessage, type Shortcut } from './message'
+import {
+  Follow,
+  type GestureStep,
+  cancel,
+  cancelPointer,
+  locate,
+  longPress,
+  move,
+  press,
+  release,
+  scroll,
+} from './gesture'
+import { Message, OutMessage, type Press, type Shortcut } from './message'
 import {
   Adding,
   ClockData,
   Drawer,
+  DropNote,
+  Dropped,
   Editing,
+  type EventPart,
+  Gesture,
+  type Grabbed,
   GridData,
   type Model,
   type Place,
+  PressTarget,
   Recoloring,
   RenameTrigger,
   Renaming,
@@ -45,9 +69,13 @@ import {
 } from './model'
 import {
   addDays,
+  addMinutes,
   addMonths,
   clockTime,
+  dateOf,
+  dateTimeAt,
   minuteOf,
+  minutesFrom,
   minutesPerDay,
   monthOf,
   shownMonth,
@@ -83,6 +111,10 @@ export const init = (
     maybeNavTiming: Option.none(),
     drawer: Drawer.Closed(),
     editor: Editor.closed,
+    gesture: Gesture.Idle(),
+    drops: [],
+    dropNote: DropNote.None(),
+    lastDropRequest: 0,
   }
   return Update.combine(model, [
     opened => ({
@@ -324,7 +356,7 @@ export const update = (model: Model, message: Message) =>
         onSuccess: grid =>
           Update.combine(
             modifyFields(settled, { cache: cache => remember(cache, grid) }),
-            [show, logTimingIfShown],
+            [show, logTimingIfShown, settleDrop(place, generation)],
           ),
       })
     },
@@ -355,10 +387,115 @@ export const update = (model: Model, message: Message) =>
 
     ClickedNewEvent: () => newEvent(model),
 
-    PressedSlot: ({ date, clientY }) => ({
-      model,
-      commands: [LocateSlot({ date, clientY })],
+    PressedSlot: ({ press: pressed, day }) =>
+      pressGrid(model, pressed, PressTarget.Slot({ day })),
+
+    PressedEvent: ({ press: pressed, occurrence, part }) =>
+      pressEvent(model, pressed, occurrence, part),
+
+    PressedMonth: ({ press: pressed }) =>
+      pressGrid(model, pressed, PressTarget.Month()),
+
+    CompletedLocatePress: ({ pressedAt, maybePoint }) => ({
+      model: modifyFields(model, {
+        gesture: gesture => locate(gesture, pressedAt, maybePoint),
+      }),
     }),
+
+    ReachedLongPress: ({ pressedAt }) =>
+      followGesture(model, longPress(model.gesture, pressedAt)),
+
+    MovedPointer: ({ pointerId, clientX, clientY, maybePoint }) =>
+      followGesture(
+        model,
+        move(
+          model.gesture,
+          pointerId,
+          { x: clientX, y: clientY },
+          maybePoint,
+          shownDays(model),
+        ),
+      ),
+
+    AutoScrolledGrid: ({ maybePoint }) =>
+      followGesture(model, scroll(model.gesture, maybePoint, shownDays(model))),
+
+    ReleasedPointer: ({ pointerId, clientX, clientY }) =>
+      followGesture(
+        model,
+        release(model.gesture, pointerId, { x: clientX, y: clientY }),
+      ),
+
+    CancelledPointer: ({ pointerId }) => {
+      const cancelled = cancelPointer(model.gesture, pointerId)
+      return cancelled === model.gesture
+        ? { model }
+        : { model: modifyFields(model, { gesture: () => cancelled }) }
+    },
+
+    PressedGestureEscape: () => ({
+      model: modifyFields(model, { gesture: cancel }),
+    }),
+
+    CompletedTickHaptic: () => ({ model }),
+
+    // NOTE: the dropped event stays drawn where it was dropped until a grid read after the save shows it;
+    // the panel, if it shows that event, takes the new time as saved.
+    SucceededSaveDrop: ({ request }) => {
+      const maybeSaving = savingOf(model.drops, request)
+      return Update.combine(model, [
+        refetch,
+        stepModel => ({
+          model: modifyFields(stepModel, {
+            drops: Array.map(dropped =>
+              Dropped.guards.Saving(dropped) && dropped.request === request
+                ? Dropped.Saved({
+                    generation: stepModel.generation,
+                    occurrence: dropped.occurrence,
+                    start: dropped.start,
+                    end: dropped.end,
+                  })
+                : dropped,
+            ),
+            editor: editor =>
+              Option.match(maybeSaving, {
+                onNone: () => editor,
+                onSome: saving =>
+                  Editor.followDrop(
+                    editor,
+                    saving.occurrence.eventId,
+                    saving.when,
+                  ),
+              }),
+          }),
+        }),
+      ])
+    },
+
+    // NOTE: the event goes back where it was, and is put down if it rests lifted. A refusal shows even
+    // when a later drop of the same event has replaced this one.
+    FailedSaveDrop: ({ request, reason }) => {
+      const maybeSaving = savingOf(model.drops, request)
+      return {
+        model: modifyFields(model, {
+          drops: Array.filter(
+            dropped =>
+              !(Dropped.guards.Saving(dropped) && dropped.request === request),
+          ),
+          dropNote: () => DropNote.Refused({ reason }),
+          gesture: gesture =>
+            Gesture.guards.Lifted(gesture) &&
+            Option.exists(
+              maybeSaving,
+              saving =>
+                saving.occurrence.eventId ===
+                gesture.grabbed.occurrence.eventId,
+            )
+              ? Gesture.Idle()
+              : gesture,
+        }),
+      }
+    },
 
     // NOTE: a day in the month names no time, so the draft is all-day, as noting something for a day
     // is; the panel's all-day switch makes it timed, at 09:00.
@@ -370,45 +507,37 @@ export const update = (model: Model, message: Message) =>
             kind: 'allDay',
             date,
             time: morningTime,
+            minutes: Editor.newEventMinutes,
             opener: monthGridId,
           }),
       }),
 
-    CompletedLocateSlot: ({ date, maybeMinute }) =>
-      Option.match(
-        Option.product(maybeMinute, AsyncData.getData(model.clock)),
-        {
-          onNone: () => ({ model }),
-          onSome: ([minute, clock]) =>
-            openDraft(model, clock, {
-              kind: 'timed',
-              date,
-              time: clockTime(minute),
-              opener: gridScrollerId,
-            }),
-        },
-      ),
-
+    // NOTE: a lifted event is put down by a tap elsewhere; a click on it is the end of its long press.
     ClickedEvent: ({ occurrence, elementId }) =>
-      Option.match(AsyncData.getData(model.clock), {
-        onNone: () => ({ model }),
-        onSome: clock =>
-          Update.foldChildInit(
-            Editor.openExisting(
-              model.editor,
-              occurrence,
-              clock.zone,
-              elementId,
-            ),
-            {
-              toParentModel: nextEditor =>
-                modifyFields(model, { editor: () => nextEditor }),
-              toParentMessage: message => Message.GotEditorMessage({ message }),
-            },
-          ),
-      }),
+      Gesture.guards.Lifted(model.gesture) &&
+      model.gesture.grabbed.occurrence.eventId === occurrence.eventId
+        ? { model }
+        : openEvent(model, occurrence, elementId),
 
     GotEditorMessage: ({ message }) => foldEditor(model, message),
+  })
+
+const openEvent = (
+  model: Model,
+  occurrence: Occurrence,
+  elementId: string,
+): UpdateReturn =>
+  Option.match(AsyncData.getData(model.clock), {
+    onNone: () => ({ model }),
+    onSome: clock =>
+      Update.foldChildInit(
+        Editor.openExisting(model.editor, occurrence, clock.zone, elementId),
+        {
+          toParentModel: nextEditor =>
+            modifyFields(model, { editor: () => nextEditor }),
+          toParentMessage: message => Message.GotEditorMessage({ message }),
+        },
+      ),
   })
 
 const morningTime = '09:00'
@@ -523,13 +652,15 @@ const show = (model: Model): Update.Return<Model, Message> =>
   )
 
 /** Shows `place`: from the cache at once when it was read before, else as soon as Rust answers. Its
- *  neighbours are asked for behind it. */
+ *  neighbours are asked for behind it. A gesture under way stops; a drop's refusal goes. */
 const goTo = (model: Model, place: Place): Update.Return<Model, Message> =>
   Update.combine(
     modifyFields(model, {
       maybePlace: () => Option.some(place),
       grid: awaitingGrid,
       maybeNavTiming: () => Option.none(),
+      gesture: () => Gesture.Idle(),
+      dropNote: dismissDropNote,
     }),
     [show, fetch(around(place))],
   )
@@ -612,6 +743,7 @@ const newEvent = (model: Model): UpdateReturn =>
         kind: 'timed',
         date,
         time,
+        minutes: Editor.newEventMinutes,
         opener: newEventButtonId,
       })
     },
@@ -730,8 +862,8 @@ const refetch = (model: Model): Update.Return<Model, Message> => {
   })
 }
 
-/** A draft on `date` in the home zone, of the first type in the list. `opener` is the id of the
- *  control that asked for it. */
+/** A draft on `date` in the home zone, `minutes` long, of the first type in the list. `opener` is the
+ *  id of the control that asked for it. */
 const openDraft = (
   model: Model,
   clock: Clock,
@@ -739,6 +871,7 @@ const openDraft = (
     kind: Editor.Kind
     date: string
     time: string
+    minutes: number
     opener: string
   }>,
 ): UpdateReturn =>
@@ -768,6 +901,232 @@ const foldEditor = Update.foldChild({
     SavedEvent: () => refetch,
   }),
 })
+
+// GESTURE
+
+const shownDays = (model: Model): number =>
+  Option.match(AsyncData.getData(model.grid), {
+    onNone: () => 1,
+    onSome: grid => grid.days.length,
+  })
+
+/** A drop's refusal, or the new time of one that landed, goes as the next thing is tried. */
+const dismissDropNote = (): DropNote => DropNote.None()
+
+/** A press on the grid. */
+const pressGrid = (
+  model: Model,
+  pressed: Press,
+  target: PressTarget,
+): UpdateReturn =>
+  followGesture(
+    modifyFields(model, { dropNote: dismissDropNote }),
+    press(model.gesture, pressed, target),
+  )
+
+/** A press on an event's block or bottom edge, picking it up where Rust has it. */
+const pressEvent = (
+  model: Model,
+  pressed: Press,
+  occurrence: Occurrence,
+  part: EventPart,
+): UpdateReturn =>
+  Option.match(shownFirstDay(model), {
+    onNone: () => ({ model }),
+    onSome: firstDay =>
+      pressGrid(
+        model,
+        pressed,
+        PressTarget.Event({
+          grabbed: {
+            occurrence,
+            start: minutesFrom(firstDay, occurrence.start),
+            end: minutesFrom(firstDay, occurrence.end),
+          },
+          part,
+        }),
+      ),
+  })
+
+const shownFirstDay = (model: Model): Option.Option<string> =>
+  Option.flatMap(AsyncData.getData(model.grid), grid => Array.head(grid.days))
+
+/** Takes a gesture's step and does what it asks for: a draft in the panel, a swipe to the next or
+ *  previous place, or a dragged event saved. A step that changes nothing keeps the model as it is, so
+ *  a click anywhere in the window does not draw the page again. */
+const followGesture = (
+  model: Model,
+  gestureStep: GestureStep,
+): UpdateReturn => {
+  const { gesture, commands, maybeFollow } = gestureStep
+  if (
+    gesture === model.gesture &&
+    Array.isReadonlyArrayEmpty(commands) &&
+    Option.isNone(maybeFollow)
+  ) {
+    return { model }
+  }
+  const stepped = modifyFields(model, { gesture: () => gesture })
+  const followed: UpdateReturn = Option.match(maybeFollow, {
+    onNone: () => ({ model: stepped }),
+    onSome: follow =>
+      Follow.match<UpdateReturn>(follow, {
+        OpenDraft: ({ day, start, minutes }) =>
+          openDraftAt(stepped, day, start, minutes),
+        Swipe: ({ direction }) => step(stepped, direction),
+        Drop: ({ grabbed, start, end }) =>
+          dropEvent(stepped, grabbed, start, end),
+      }),
+  })
+  return Update.withOutMessage(
+    {
+      model: followed.model,
+      commands: [...commands, ...(followed.commands ?? [])],
+    },
+    followed.outMessage,
+  )
+}
+
+/** A timed draft `start` minutes into day column `day`, `minutes` long. */
+const openDraftAt = (
+  model: Model,
+  day: number,
+  start: number,
+  minutes: number,
+): UpdateReturn =>
+  Option.match(
+    Option.product(
+      AsyncData.getData(model.clock),
+      Option.flatMap(AsyncData.getData(model.grid), grid =>
+        Array.get(grid.days, day),
+      ),
+    ),
+    {
+      onNone: () => ({ model }),
+      onSome: ([clock, date]) =>
+        openDraft(model, clock, {
+          kind: 'timed',
+          date,
+          time: clockTime(start),
+          minutes,
+          opener: gridScrollerId,
+        }),
+    },
+  )
+
+// NOTE: the grid is on the home clock and the event on its own zone's: the event moves by as many
+// minutes as its block did, from where it was set, and a resize changes its length by as many minutes
+// as the block's, so a length that a DST change in either zone makes look longer or shorter stays.
+/** Where a timed event dragged to `start`–`end` (minutes from the first shown day's midnight) goes. */
+const movedWhen = (
+  grabbed: Grabbed,
+  when: Extract<Occurrence['when'], { kind: 'timed' }>,
+  start: number,
+  end: number,
+): WhenInput => {
+  const movedStart = addMinutes(when.start, start - grabbed.start)
+  return {
+    kind: 'timed',
+    date: dateOf(movedStart),
+    time: clockTime(minuteOf(movedStart)),
+    zone: when.zone,
+    duration: when.duration + (end - start) - (grabbed.end - grabbed.start),
+  }
+}
+
+/** Saves an event dragged to `start`–`end` (minutes from the first shown day's midnight) and draws it
+ *  there meanwhile, in place of an earlier drop of the same event. */
+const dropEvent = (
+  model: Model,
+  grabbed: Grabbed,
+  start: number,
+  end: number,
+): UpdateReturn => {
+  const { occurrence } = grabbed
+  const { when } = occurrence
+  if (when.kind !== 'timed') {
+    return { model }
+  }
+  return Option.match(shownFirstDay(model), {
+    onNone: () => ({ model }),
+    onSome: firstDay => {
+      const request = model.lastDropRequest + 1
+      const moved = movedWhen(grabbed, when, start, end)
+      return {
+        model: modifyFields(model, {
+          lastDropRequest: () => request,
+          drops: drops => [
+            ...Array.filter(
+              drops,
+              dropped => dropped.occurrence.eventId !== occurrence.eventId,
+            ),
+            Dropped.Saving({
+              request,
+              occurrence,
+              start: dateTimeAt(firstDay, start),
+              end: dateTimeAt(firstDay, end),
+              when: moved,
+            }),
+          ],
+        }),
+        commands: [
+          SaveDrop({
+            id: occurrence.eventId,
+            patch: {
+              typeId: null,
+              title: null,
+              when: moved,
+              location: null,
+              description: null,
+            },
+            request,
+          }),
+        ],
+      }
+    },
+  })
+}
+
+/** The drop whose save is numbered `request`, while it is on its way. */
+const savingOf = (
+  drops: ReadonlyArray<Dropped>,
+  request: number,
+): Option.Option<typeof Dropped.Saving.Type> =>
+  Array.findFirst(
+    drops,
+    (dropped): dropped is typeof Dropped.Saving.Type =>
+      Dropped.guards.Saving(dropped) && dropped.request === request,
+  )
+
+// NOTE: any grid read after the save will do: a later save (another drop, the panel) moves the count on
+// before this one's grid arrives.
+/** Saved drops are drawn from the grid again once a grid read after their save shows their place; the
+ *  last one to land has its new time said. */
+const settleDrop =
+  (place: Place, generation: number): Update.Step<Model, Message> =>
+  model => {
+    if (
+      !Option.exists(model.maybePlace, current => isSamePlace(current, place))
+    ) {
+      return { model }
+    }
+    const isLanded = (dropped: Dropped): dropped is typeof Dropped.Saved.Type =>
+      Dropped.guards.Saved(dropped) && dropped.generation <= generation
+    return Option.match(Array.findLast(model.drops, isLanded), {
+      onNone: () => ({ model }),
+      onSome: landed => ({
+        model: modifyFields(model, {
+          drops: Array.filter(dropped => !isLanded(dropped)),
+          dropNote: () =>
+            DropNote.Landed({
+              occurrence: landed.occurrence,
+              start: landed.start,
+              end: landed.end,
+            }),
+        }),
+      }),
+    })
+  }
 
 const clearRefusal = (renaming: typeof Renaming.Type): typeof Renaming.Type =>
   Renaming.guards.Failed(renaming) ? Renaming.Idle() : renaming

@@ -11,7 +11,7 @@ import {
   Types,
 } from '../../backend'
 import * as Editor from './editor'
-import { Place } from './model'
+import { EventPart, GridPoint, Place, PointerKind } from './model'
 
 // MESSAGE
 
@@ -27,6 +27,16 @@ export const Shortcut = Schema.Literals([
   'newEvent',
 ])
 export type Shortcut = typeof Shortcut.Type
+
+/** A pointer pressed on the grid: which one, when (its time stamp names the press) and where. */
+export const Press = Schema.Struct({
+  pointerId: Schema.Number,
+  kind: PointerKind,
+  pressedAt: Schema.Number,
+  clientX: Schema.Number,
+  clientY: Schema.Number,
+})
+export type Press = typeof Press.Type
 
 export const Message = defineMessageUnion({
   ClickedRetryListTypes: {},
@@ -84,13 +94,39 @@ export const Message = defineMessageUnion({
   CompletedLogNavTiming: {},
 
   ClickedNewEvent: {},
-  PressedSlot: { date: Schema.String, clientY: Schema.Number },
   /** An empty part of a day in the month view. */
   PressedDay: { date: Schema.String },
-  CompletedLocateSlot: {
-    date: Schema.String,
-    maybeMinute: Schema.Option(Schema.Number),
+  /** An empty part of day column `day` in the day or week view. */
+  PressedSlot: { press: Press, day: Schema.Number },
+  /** An event's block in the day or week view, or its bottom edge. */
+  PressedEvent: { press: Press, occurrence: Occurrence, part: EventPart },
+  /** A finger on the month grid: the start of a swipe. */
+  PressedMonth: { press: Press },
+  CompletedLocatePress: {
+    pressedAt: Schema.Number,
+    maybePoint: Schema.Option(GridPoint),
   },
+  /** A finger has rested on the press made at `pressedAt` for the long-press time. */
+  ReachedLongPress: { pressedAt: Schema.Number },
+  MovedPointer: {
+    pointerId: Schema.Number,
+    clientX: Schema.Number,
+    clientY: Schema.Number,
+    maybePoint: Schema.Option(GridPoint),
+  },
+  /** The grid scrolled under a dragging pointer that stood near its edge. */
+  AutoScrolledGrid: { maybePoint: Schema.Option(GridPoint) },
+  ReleasedPointer: {
+    pointerId: Schema.Number,
+    clientX: Schema.Number,
+    clientY: Schema.Number,
+  },
+  /** The browser took the pointer over, to scroll. */
+  CancelledPointer: { pointerId: Schema.Number },
+  PressedGestureEscape: {},
+  CompletedTickHaptic: {},
+  SucceededSaveDrop: { request: Schema.Number },
+  FailedSaveDrop: { request: Schema.Number, reason: Schema.String },
   /** `elementId`: the event's block or bar, where focus returns when the panel closes. */
   ClickedEvent: { occurrence: Occurrence, elementId: Schema.String },
   GotEditorMessage: { message: Editor.Message },

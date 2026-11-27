@@ -1,7 +1,8 @@
 import { type Clock, type GridView, type TimeGrid } from '../../backend'
 
 /** Civil dates and times arrive from Rust as ISO strings (`2026-11-26T09:05:00`); the page reads their
- *  parts and formats them. The only arithmetic here is stepping a date by whole days or months. */
+ *  parts and formats them. Its arithmetic is civil too: stepping a date by whole days or months, and a
+ *  date-time by minutes as a clock face shows them, for a drag on the grid. */
 
 export const minutesPerDay = 24 * 60
 
@@ -37,6 +38,26 @@ export const addMonths = (date: string, months: number): string => {
   noon.setUTCMonth(noon.getUTCMonth() + months)
   return noon.toISOString().slice(0, 10)
 }
+
+const millisPerMinute = 60_000
+
+/** A civil date-time's minutes on a clock running without zone changes, for civil arithmetic. */
+const civilMinutes = (dateTime: string): number =>
+  Date.parse(`${dateTime.slice(0, 16)}:00Z`) / millisPerMinute
+
+/** The civil date-time `minutes` minutes after (or before, when negative) `dateTime`. */
+export const addMinutes = (dateTime: string, minutes: number): string =>
+  new Date((civilMinutes(dateTime) + minutes) * millisPerMinute)
+    .toISOString()
+    .slice(0, 19)
+
+/** Minutes from midnight at the start of `firstDay` to the civil date-time `dateTime`. */
+export const minutesFrom = (firstDay: string, dateTime: string): number =>
+  civilMinutes(dateTime) - civilMinutes(`${firstDay}T00:00`)
+
+/** The civil date-time `minutes` minutes after midnight at the start of `firstDay`. */
+export const dateTimeAt = (firstDay: string, minutes: number): string =>
+  addMinutes(`${firstDay}T00:00`, minutes)
 
 /** The month a month grid shows. Rust lays it out from the week holding the 1st, at most six days
  *  before it, over at least four weeks, so its sixteenth day always falls in the month. */

@@ -14,16 +14,20 @@ import {
   eventElementId,
   gridHoursId,
   gridScrollerId,
+  slotDayAttribute,
   slotLayerId,
 } from '../command'
 import { Message } from '../message'
+import { type EventPart } from '../model'
 import {
   clockTime,
   dayOfMonth,
   minuteOf,
+  minutesFrom,
   minutesPerDay,
   weekdayName,
 } from '../time'
+import { pressOf } from './press'
 
 // VIEW
 
@@ -35,6 +39,17 @@ export type Draft = Readonly<{
   title: string
 }>
 
+/** An event drawn away from its blocks, `start` to `end` minutes from the first shown day's midnight:
+ *  dragged by a mouse or pen, carried by a finger, resting lifted (it takes presses and shows its
+ *  resize handle), or dropped and on its way to Rust. Its blocks stay, hidden, for the press that
+ *  picked it up. */
+export type Floating = Readonly<{
+  occurrence: Occurrence
+  start: number
+  end: number
+  look: 'dragged' | 'carried' | 'lifted' | 'dropped'
+}>
+
 export type TimeGridInputs = Readonly<{
   grid: TimeGrid
   colorOf: (typeId: string) => Color
@@ -44,6 +59,9 @@ export type TimeGridInputs = Readonly<{
   maybeDraft: Option.Option<Draft>
   /** The event open in the panel, marked on the grid. */
   maybeOpenEventId: Option.Option<string>
+  floating: ReadonlyArray<Floating>
+  /** The pointer while a mouse or pen drags: moving an event, or setting a time. */
+  maybeDragCursor: Option.Option<'grabbing' | 'resize'>
 }>
 
 const hourRem = 3
@@ -52,9 +70,9 @@ const percentOfDay = (minutes: number): string =>
   `${(minutes / minutesPerDay) * 100}%`
 
 /** The day and week views: 24 hours of 24-hour labels down the side, a column per day, and the
- *  all-day lane above. Shared by both views; only the number of days differs. Pressing an empty slot
- *  creates a draft there (`PressedSlot`); the slot layer sits under the events, so a press on an event
- *  opens it instead. */
+ *  all-day lane above. Shared by both views; only the number of days differs. Presses on an empty slot
+ *  (`PressedSlot`) and on an event (`PressedEvent`) start the gestures; the slot layer sits under the
+ *  events. The grid scrolls vertically by touch, and leaves sideways swipes and text selection alone. */
 export const timeGridView = (
   inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
@@ -63,7 +81,16 @@ export const timeGridView = (
   return h.div(
     [
       h.Id(gridScrollerId),
-      h.Class('relative min-h-0 flex-1 overflow-y-auto overscroll-contain'),
+      h.Class(
+        cn(
+          'relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain select-none',
+          Option.match(inputs.maybeDragCursor, {
+            onNone: () => '',
+            onSome: cursor =>
+              cursor === 'grabbing' ? 'cursor-grabbing' : 'cursor-ns-resize',
+          }),
+        ),
+      ),
     ],
     [
       h.div(
@@ -105,38 +132,46 @@ export const timeGridView = (
           ...Array.map(inputs.grid.days, (date, day) =>
             dayColumnView(date, day, inputs, h),
           ),
+          floatingLayerView(inputs, h),
         ],
       ),
     ],
   )
 }
 
+// NOTE: a column too narrow for the weekday beside the number (under 4rem) shows the number alone; the
+// weekday stays for screen readers.
 const dayHeaderView = (
   date: string,
   isToday: boolean,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.div(
+    [h.Class('@container min-w-0')],
     [
-      h.Class(
-        'flex items-center justify-center gap-1.5 py-2 text-xs text-muted-foreground',
-      ),
-    ],
-    [
-      h.span([], [weekdayName(date)]),
-      h.span(
+      h.div(
         [
           h.Class(
-            cn(
-              'grid size-6 place-items-center rounded-full text-sm font-medium',
-              isToday
-                ? 'bg-primary text-primary-foreground'
-                : 'text-foreground',
-            ),
+            'flex items-center justify-center gap-1.5 py-2 text-xs text-muted-foreground',
           ),
-          ...(isToday ? [h.AriaCurrent('date')] : []),
         ],
-        [String(dayOfMonth(date))],
+        [
+          h.span([h.Class('@max-[4rem]:sr-only')], [weekdayName(date)]),
+          h.span(
+            [
+              h.Class(
+                cn(
+                  'grid size-6 place-items-center rounded-full text-sm font-medium',
+                  isToday
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-foreground',
+                ),
+              ),
+              ...(isToday ? [h.AriaCurrent('date')] : []),
+            ],
+            [String(dayOfMonth(date))],
+          ),
+        ],
       ),
     ],
   )
@@ -195,6 +230,7 @@ const allDayBarView = (
         `${bar.occurrence.title}, all day`,
         'h-full w-full truncate px-1.5',
         [h.span([h.Class('truncate font-medium')], [bar.occurrence.title])],
+        false,
         inputs,
         h,
       ),
@@ -237,22 +273,30 @@ const dayColumnView = (
     [
       h.div([
         h.Id(slotLayerId(date)),
+        h.DataAttribute(slotDayAttribute, String(day)),
         h.Class('absolute inset-0'),
-        // NOTE: mouse and pen only: a finger touching down may be starting a scroll. Touch creates by
-        // long-press, which comes with the touch gestures.
         h.OnPointerDown(
           (
             pointerType,
             button,
             _screenX,
             _screenY,
-            _time,
-            _clientX,
+            timeStamp,
+            clientX,
             clientY,
+            pointerId,
           ) =>
-            pointerType !== 'touch' && button === 0
-              ? Option.some(Message.PressedSlot({ date, clientY }))
-              : Option.none(),
+            Option.map(
+              pressOf(
+                pointerType,
+                button,
+                timeStamp,
+                clientX,
+                clientY,
+                pointerId,
+              ),
+              press => Message.PressedSlot({ press, day }),
+            ),
         ),
       ]),
       // NOTE: the list lets presses through to the slot layer under it; only its events take them.
@@ -285,6 +329,84 @@ const oneLineBlockMinutes = 40
 const blockHeight = (minutes: number): string =>
   percentOfDay(Math.max(minutes, shortestBlockMinutes))
 
+const percentOfDays = (day: number, days: number): string =>
+  `${(day / days) * 100}%`
+
+/** A block's title and times: side by side on one line in a short block, else wrapped. */
+const blockContentView = (
+  title: string,
+  startMinute: number,
+  endMinute: number,
+  isOneLine: boolean,
+  h: HtmlBuilder<Message>,
+): ReadonlyArray<Html> => {
+  const start = clockTime(startMinute)
+  return isOneLine
+    ? [
+        h.span(
+          [h.Class('truncate')],
+          [
+            h.span([h.Class('font-medium')], [title]),
+            h.span(
+              [h.Class('tabular-nums text-foreground/70')],
+              [` · ${start}`],
+            ),
+          ],
+        ),
+      ]
+    : [
+        h.span([h.Class('truncate font-medium')], [title]),
+        h.span(
+          [h.Class('tabular-nums text-foreground/70')],
+          [`${start}–${clockTime(endMinute)}`],
+        ),
+      ]
+}
+
+const blockLayout = (isOneLine: boolean): string =>
+  isOneLine
+    ? 'flex h-full w-full items-start overflow-hidden whitespace-nowrap px-1.5 py-0.5'
+    : 'flex h-full w-full flex-wrap content-start gap-x-1.5 overflow-hidden px-1.5 py-0.5'
+
+/** A press on an event, or on its bottom edge, as a gesture's start. */
+const pressEvent = (
+  occurrence: Occurrence,
+  part: EventPart,
+  isAllowed: (pointerType: string) => boolean,
+  h: HtmlBuilder<Message>,
+) =>
+  h.OnPointerDown(
+    (
+      pointerType,
+      button,
+      _screenX,
+      _screenY,
+      timeStamp,
+      clientX,
+      clientY,
+      pointerId,
+    ) =>
+      isAllowed(pointerType)
+        ? Option.map(
+            pressOf(
+              pointerType,
+              button,
+              timeStamp,
+              clientX,
+              clientY,
+              pointerId,
+            ),
+            press => Message.PressedEvent({ press, occurrence, part }),
+          )
+        : Option.none(),
+  )
+
+const isMouseOrPen = (pointerType: string): boolean => pointerType !== 'touch'
+
+const isTouch = (pointerType: string): boolean => pointerType === 'touch'
+
+// NOTE: a block that is drawn away (see `Floating`) stays, see-through and out of the pointer's way,
+// so the finger that lifted it keeps its target and a screen reader still finds the event in the list.
 const timedBlockView = (
   block: TimedBlock,
   inputs: TimeGridInputs,
@@ -292,15 +414,28 @@ const timedBlockView = (
 ): Html => {
   const { occurrence } = block
   const width = 100 / block.columns
-  const start = clockTime(minuteOf(occurrence.start))
-  const times = `${start}–${clockTime(minuteOf(occurrence.end))}`
+  const times = `${clockTime(minuteOf(occurrence.start))}–${clockTime(minuteOf(occurrence.end))}`
   const minutes = block.endMinute - block.startMinute
   const isOneLine = minutes < oneLineBlockMinutes
+  const holdsEnd = Option.exists(
+    Array.head(inputs.grid.days),
+    firstDay =>
+      minutesFrom(firstDay, occurrence.end) ===
+      block.day * minutesPerDay + block.endMinute,
+  )
   return h.keyed('div')(
     `${occurrence.eventId}-${block.day}`,
     [
       h.Role('listitem'),
-      h.Class('pointer-events-auto absolute px-px pb-px'),
+      h.Class(
+        cn(
+          'group pointer-events-auto absolute px-px pb-px',
+          Array.some(
+            inputs.floating,
+            floating => floating.occurrence.eventId === occurrence.eventId,
+          ) && 'pointer-events-none opacity-0',
+        ),
+      ),
       h.Style({
         top: percentOfDay(block.startMinute),
         height: blockHeight(minutes),
@@ -313,40 +448,52 @@ const timedBlockView = (
         occurrence,
         eventElementId(occurrence.eventId, Option.some(block.day)),
         `${occurrence.title}, ${times}`,
-        isOneLine
-          ? 'flex h-full w-full items-start overflow-hidden whitespace-nowrap px-1.5 py-0.5'
-          : 'flex h-full w-full flex-wrap content-start gap-x-1.5 overflow-hidden px-1.5 py-0.5',
-        isOneLine
-          ? [
-              h.span(
-                [h.Class('truncate')],
-                [
-                  h.span([h.Class('font-medium')], [occurrence.title]),
-                  h.span(
-                    [h.Class('tabular-nums text-foreground/70')],
-                    [` · ${start}`],
-                  ),
-                ],
-              ),
-            ]
-          : [
-              h.span([h.Class('truncate font-medium')], [occurrence.title]),
-              h.span([h.Class('tabular-nums text-foreground/70')], [times]),
-            ],
+        blockLayout(isOneLine),
+        blockContentView(
+          occurrence.title,
+          minuteOf(occurrence.start),
+          minuteOf(occurrence.end),
+          isOneLine,
+          h,
+        ),
+        true,
         inputs,
         h,
       ),
+      holdsEnd ? hoverEdgeView(occurrence, h) : h.empty,
     ],
   )
 }
 
-/** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel. */
+/** The bottom edge of an event under a mouse or pen: a resize cursor, and a grip on hover. A finger
+ *  resizes only a lifted event, by its handle. */
+const hoverEdgeView = (occurrence: Occurrence, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [
+      h.AriaHidden(true),
+      h.Class(
+        'absolute inset-x-1 bottom-0 hidden h-1.5 cursor-ns-resize pointer-fine:block',
+      ),
+      pressEvent(occurrence, 'edge', isMouseOrPen, h),
+    ],
+    [
+      h.span([
+        h.Class(
+          'mx-auto block h-0.5 w-6 rounded-full bg-foreground/40 opacity-0 group-hover:opacity-100',
+        ),
+      ]),
+    ],
+  )
+
+/** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel.
+ *  A timed event's block (`isMovable`) also starts a drag. */
 const eventButtonView = (
   occurrence: Occurrence,
   elementId: string,
   label: string,
   className: string,
   content: ReadonlyArray<Html>,
+  isMovable: boolean,
   inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
 ): Html =>
@@ -366,24 +513,158 @@ const eventButtonView = (
       h.Style({
         backgroundColor: `var(--type-${inputs.colorOf(occurrence.typeId)})`,
       }),
+      pressEvent(occurrence, 'body', () => isMovable, h),
       h.OnClick(Message.ClickedEvent({ occurrence, elementId })),
     ],
     content,
   )
 
+/** The new event a press or a drag is making, with its times. */
 const draftView = (draft: Draft, h: HtmlBuilder<Message>): Html =>
   h.div(
     [
       h.AriaHidden(true),
       h.Class(
-        'pointer-events-none absolute inset-x-px overflow-hidden rounded-md bg-primary/20 px-1.5 py-0.5 text-xs leading-tight font-medium',
+        'pointer-events-none absolute inset-x-px flex flex-wrap content-start gap-x-1.5 overflow-hidden rounded-md bg-primary/20 px-1.5 py-0.5 text-xs leading-tight',
       ),
       h.Style({
         top: percentOfDay(draft.startMinute),
         height: blockHeight(draft.endMinute - draft.startMinute),
       }),
     ],
-    [draft.title === '' ? 'New event' : draft.title],
+    [
+      h.span(
+        [h.Class('truncate font-medium')],
+        [draft.title === '' ? 'New event' : draft.title],
+      ),
+      h.span(
+        [h.Class('tabular-nums text-foreground/70')],
+        [`${clockTime(draft.startMinute)}–${clockTime(draft.endMinute)}`],
+      ),
+    ],
+  )
+
+type Segment = Readonly<{ day: number; startMinute: number; endMinute: number }>
+
+/** A floating event's pieces, one per shown day it covers, in minutes of that day. */
+const segmentsOf = (floating: Floating, days: number): ReadonlyArray<Segment> =>
+  Array.filter(
+    Array.map(Array.range(0, days - 1), day => {
+      const midnight = day * minutesPerDay
+      return {
+        day,
+        startMinute: Math.max(floating.start, midnight) - midnight,
+        endMinute: Math.min(floating.end, midnight + minutesPerDay) - midnight,
+      }
+    }),
+    segment => segment.endMinute > segment.startMinute,
+  )
+
+/** Events drawn away from their blocks, over the day columns. One layer for all days, so a piece
+ *  carried to another day moves rather than being drawn anew under the finger holding it. */
+const floatingLayerView = (
+  inputs: TimeGridInputs,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const days = inputs.grid.days.length
+  return h.div(
+    [
+      h.AriaHidden(true),
+      h.Class('pointer-events-none absolute inset-y-0 right-0 left-14'),
+    ],
+    Array.flatMap(inputs.floating, floating =>
+      Array.map(segmentsOf(floating, days), (segment, index) =>
+        floatingBlockView(floating, segment, index, inputs, h),
+      ),
+    ),
+  )
+}
+
+const raisedLook =
+  'scale-[1.03] shadow-lg transition-[scale,box-shadow] duration-150 starting:scale-100 starting:shadow-none'
+
+const floatingLooks: Readonly<Record<Floating['look'], string>> = {
+  dragged: 'shadow-md opacity-90',
+  carried: raisedLook,
+  lifted: raisedLook,
+  dropped: '',
+}
+
+/** Minutes since midnight of the day a minute from the first shown day's midnight falls in. */
+const minuteOfDay = (minutes: number): number =>
+  ((minutes % minutesPerDay) + minutesPerDay) % minutesPerDay
+
+const floatingBlockView = (
+  floating: Floating,
+  segment: Segment,
+  index: number,
+  inputs: TimeGridInputs,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const { occurrence, look } = floating
+  const days = inputs.grid.days.length
+  const minutes = segment.endMinute - segment.startMinute
+  const isOneLine = minutes < oneLineBlockMinutes
+  const isLifted = look === 'lifted'
+  const holdsEnd =
+    segment.day * minutesPerDay + segment.endMinute === floating.end
+  return h.keyed('div')(
+    `${occurrence.eventId}-floating-${index}`,
+    [
+      h.Class(
+        cn(
+          'absolute z-10 px-px pb-px',
+          isLifted && 'pointer-events-auto touch-none',
+        ),
+      ),
+      h.Style({
+        top: percentOfDay(segment.startMinute),
+        height: blockHeight(minutes),
+        left: percentOfDays(segment.day, days),
+        width: percentOfDays(1, days),
+      }),
+      pressEvent(occurrence, 'body', () => isLifted, h),
+    ],
+    [
+      h.div(
+        [
+          h.Class(
+            cn(
+              'rounded-md text-xs leading-tight text-foreground',
+              blockLayout(isOneLine),
+              floatingLooks[look],
+            ),
+          ),
+          h.Style({
+            backgroundColor: `var(--type-${inputs.colorOf(occurrence.typeId)})`,
+          }),
+        ],
+        blockContentView(
+          occurrence.title,
+          minuteOfDay(floating.start),
+          minuteOfDay(floating.end),
+          isOneLine,
+          h,
+        ),
+      ),
+      isLifted && holdsEnd ? liftedHandleView(occurrence, h) : h.empty,
+    ],
+  )
+}
+
+/** The resize handle of a lifted event: a grip under its bottom edge, big enough for a finger. */
+const liftedHandleView = (
+  occurrence: Occurrence,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [
+      h.Class(
+        'absolute -bottom-3 left-1/2 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center',
+      ),
+      pressEvent(occurrence, 'edge', isTouch, h),
+    ],
+    [h.span([h.Class('h-1.5 w-8 rounded-full bg-foreground/60 shadow-sm')])],
   )
 
 const nowLineView = (minute: number, h: HtmlBuilder<Message>): Html =>

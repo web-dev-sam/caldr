@@ -14,6 +14,7 @@ import {
   submit,
   text,
   type,
+  withViewInputs,
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
@@ -42,7 +43,9 @@ import {
   TypesData,
 } from './model'
 import { update } from './update'
-import { view } from './view'
+import { view as pageView } from './view'
+
+const view = withViewInputs(pageView, { settingsHref: '/settings' })()
 
 const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   types,
