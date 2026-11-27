@@ -8,8 +8,12 @@ compaction:
 retry:
   # Wait out a provider usage limit until its announced reset instead of failing after 5 minutes.
   waitForUsageReset: true
-  # About 13 minutes of network outage at the 8 s backoff ceiling.
-  maxRetries: 100
+  # Falloff, then a plateau: 1 s, 2 s, 4 s … about 8.5 min, then every 10 min. An outage (network, or the
+  # provider's sign-in, which cost about 4.5 h on 2026-11-27) then costs only its own length plus at most
+  # 10 min, and no agent gives up on it: 10 000 tries is weeks.
+  baseDelayMs: 1000
+  maxDelayMs: 600000
+  maxRetries: 10000
 ask:
   # Nobody answers at night: a form submits its preselected values after a minute.
   timeout: 60

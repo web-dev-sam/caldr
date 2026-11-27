@@ -8,6 +8,10 @@ web := "pnpm --dir frontend"
 # The one gate before a commit.
 check: fmt-check clippy arch-check ipc-check max-lines test android-check bindings-check web-typecheck web-lint web-fmt-check web-test
 
+# The gate on HEAD alone, in a reused worktree under target/: proves the last commit is green by itself.
+check-head:
+    scripts/check-head
+
 dev:
     cargo tauri dev
 

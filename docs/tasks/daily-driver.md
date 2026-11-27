@@ -15,13 +15,10 @@ Approved here, so the run does not leave them to the owner:
   notification, dialog, fs and autostart plugins, the tray, an iCalendar parser);
 - the recommendation of every open decision below; each still gets its record.
 
-Android without a phone:
+Android is not urgent (owner, 2026-11-27): keep it cheap to finish later, spend no effort proving it now.
 
-- `just android-check` and `just apk` at the end of every milestone.
-- If `/dev/kvm` exists, the headless emulator (`Medium_Phone_API_36.1`, started with `-no-window`) stands
-  in for the phone: install, taps, swipes, notifications and screenshots, all through `adb`. Its timings
-  are a proxy and are written down as one.
-- Without `/dev/kvm`, Android behaviour that no test covers becomes an owner check.
+- `just android-check` stays in the gate, so shared code never grows desktop-only parts.
+- No APK builds or emulator work per milestone. Android behaviour no test covers is an owner check.
 
 Owner checks are not part of done for this run. The run turns each into one `just` recipe and lists it
 under **Needs you**, so the owner's part is running them:
@@ -67,7 +64,7 @@ Raycast-like polish built from foldcn components.
 |Reminders|One per event, a fixed time before it; each type sets a default. OS notifications on desktop and Android. On desktop, caldr keeps running in the tray, and starting at login is an optional setting.|
 |Sync|LAN, no server. Pair by QR (phone scans the code); desktop-to-desktop by a short code. Live sync while both devices run, plus background sync on Android.|
 |Interop|Import and export `.ics` files, including Google's export zip. Import must be easy to find.|
-|Performance|Cold start under 1 s. A week with 50 events renders instantly.|
+|Performance|Cold start under 1 s. Switching weeks and views is smooth: no visible stutter with 50 events in a week.|
 |Build order|Events and views → repeats and completable → reminders → `.ics` → sync.|
 
 ## Domain model (caldr-core)
@@ -177,8 +174,8 @@ Interaction details that answer the gripes:
 
 ## Milestones
 
-Each milestone ends with `just check` green, the change looked at in the real desktop app, the Android
-checks from *This run*, and its decision records written.
+Each milestone ends with `just check` green, the change looked at in the real desktop app, and its
+decision records written.
 
 ### M0: Foundations
 
@@ -219,9 +216,11 @@ down.
 6. Tests: core expansion and segmentation (including a timed event across midnight, and the DST
    changeover days in the home zone); store index and path-scope tests; page story and scene tests.
 
-**Done when**: a week's events can be created, dragged, edited and deleted on desktop and on Android
-without opening a second screen, and with 50 seeded events the next week paints within 16 ms of the key
-press after prefetch, measured in the desktop app by a dev-only timing log.
+**Done when**: a week's events can be created, dragged, edited and deleted on desktop without opening a
+second screen (Android: an owner check), and switching weeks is smooth with 50 seeded events: caldr's
+own work per navigation (the `dom` part of `just nav-timing`) stays within half a frame, 8 ms. The full
+key-to-paint time is the owner's to judge on a real desktop; a virtual display with software rendering
+is not a fair measure of it (owner, 2026-11-27: "I just need a smooth experience").
 
 ### M2: Repeats and completable
 
