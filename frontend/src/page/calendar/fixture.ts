@@ -1,5 +1,6 @@
 import { Array, Option, Result } from 'effect'
 import { AsyncData } from 'foldkit'
+import { Command, message } from 'foldkit/story'
 
 import {
   type Clock,
@@ -8,9 +9,16 @@ import {
   type TimeGrid,
   type Type,
 } from '../../backend'
-import { LoadGrid } from './command'
+import {
+  FocusGridControl,
+  FocusGridFromUndo,
+  LoadGrid,
+  LocatePress,
+  SaveDrop,
+  gridScrollerId,
+} from './command'
 import * as Editor from './editor'
-import { Message } from './message'
+import { Message, type Press } from './message'
 import {
   Adding,
   ClockData,
@@ -28,6 +36,7 @@ import {
   Toast,
   TypesData,
 } from './model'
+import { Undo } from './series'
 import { addDays, addMinutes, minuteOf } from './time'
 
 export const work: Type = {
@@ -393,4 +402,91 @@ export const wateringShown: Model = {
   grid: GridData.Success({
     data: { ...week, timed: [...week.timed, blockOf(watering, 4)] },
   }),
+}
+
+/** The press made at `pressedAt` landed `minute` minutes into day column `day`. */
+export const located = (pressedAt: number, day: number, minute: number) =>
+  Command.resolve(
+    LocatePress,
+    Message.CompletedLocatePress({
+      pressedAt,
+      maybePoint: Option.some({ day, minute }),
+    }),
+  )
+
+export const moveTo = (
+  pointerId: number,
+  clientX: number,
+  clientY: number,
+  day: number,
+  minute: number,
+) =>
+  message(
+    Message.MovedPointer({
+      pointerId,
+      clientX,
+      clientY,
+      maybePoint: Option.some({ day, minute }),
+    }),
+  )
+
+export const releaseAt = (
+  pointerId: number,
+  clientX: number,
+  clientY: number,
+) => message(Message.ReleasedPointer({ pointerId, clientX, clientY }))
+
+export const openFields = (model: Model) =>
+  Editor.Panel.match(model.editor.panel, {
+    Closed: () => {
+      throw new Error('the panel is closed')
+    },
+    Open: open => open.fields,
+  })
+
+export const pressDentist = (pressed: Press, part: 'body' | 'edge' = 'body') =>
+  message(Message.PressedEvent({ press: pressed, occurrence: dentist, part }))
+
+/** The dentist (Thursday 09:00 for 30 minutes) saved at `date` `time`, `duration` minutes long. */
+export const saveDentist = (
+  date: string,
+  time: string,
+  duration: number,
+  request = 1,
+) =>
+  SaveDrop({
+    id: dentist.eventId,
+    key: dentist.key,
+    maybeScope: Option.none(),
+    patch: {
+      typeId: null,
+      title: null,
+      when: { kind: 'timed', date, time, zone: 'Europe/Amsterdam', duration },
+      location: null,
+      description: null,
+    },
+    request,
+  })
+
+export const refetchCommands = refetchedWeek.map(([command]) => command)
+
+export const focusGrid = FocusGridControl({ elementId: gridScrollerId })
+export const focusFirstScope = FocusGridControl({
+  elementId: 'grid-scope-this',
+})
+export const resolveFocusGrid = Command.resolve(
+  FocusGridControl,
+  Message.CompletedFocusGridControl(),
+)
+export const resolveFocusFromUndo = Command.resolve(
+  FocusGridFromUndo,
+  Message.CompletedFocusGridControl(),
+)
+
+export const standupBlockId = `event-${standup.eventId}-20261126110000-3`
+export const dentistBlockId = `event-${dentist.eventId}-3`
+
+export const deletedDentist = {
+  title: 'Dentist',
+  undo: Undo.RestoreEvent({ eventId: dentist.eventId }),
 }

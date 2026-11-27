@@ -38,7 +38,8 @@ import {
 import { type MonthDraft, monthGridView } from './monthGrid'
 import { scopeChoiceView } from './scopeChoice'
 import { drawerBackdropView, sidebarView } from './sidebar'
-import { type Draft, type Floating, timeGridView } from './timeGrid'
+import { timeGridView } from './timeGrid'
+import { type Draft, type Floating } from './timeGridInputs'
 import { topBarView } from './topBar'
 
 // VIEW

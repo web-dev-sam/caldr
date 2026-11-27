@@ -1,0 +1,26 @@
+import { type Update } from 'foldkit'
+import { modifyFields } from 'foldkit/struct'
+
+import { type PanelReturn, type UpdateReturn } from './cases'
+import { FocusOpener } from './command'
+import { type Message } from './message'
+import { type Model, type Open, Panel } from './model'
+
+export const whenOpen = <Return extends UpdateReturn>(
+  model: Model,
+  onOpen: (open: Open) => Return,
+): Return | PanelReturn =>
+  Panel.match(model.panel, {
+    Closed: () => ({ model }),
+    Open: onOpen,
+  })
+
+/** Puts the panel away and gives focus back to the control that opened it. */
+export const close = (model: Model): Update.Return<Model, Message> =>
+  Panel.match(model.panel, {
+    Closed: () => ({ model }),
+    Open: ({ opener }) => ({
+      model: modifyFields(model, { panel: () => Panel.Closed() }),
+      commands: [FocusOpener({ elementId: opener })],
+    }),
+  })

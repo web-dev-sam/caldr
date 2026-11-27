@@ -3,13 +3,7 @@ import { Html, HtmlBuilder } from 'foldkit/html'
 
 import { cn } from '@/lib/utils'
 
-import {
-  type AllDayBar,
-  type Color,
-  type Occurrence,
-  type TimeGrid,
-  type TimedBlock,
-} from '../../../backend'
+import { type AllDayBar } from '../../../backend'
 import {
   eventElementId,
   gridHoursId,
@@ -18,71 +12,25 @@ import {
   slotLayerId,
 } from '../command'
 import { Message } from '../message'
-import { type EventPart } from '../model'
-import { isSameOccurrence, occurrenceName } from '../series'
+import { occurrenceName } from '../series'
+import { clockTime, dayOfMonth, weekdayName } from '../time'
+import { checkBoxView, checkStateLooks, checkStateOf } from './checkOff'
 import {
-  clockTime,
-  dayOfMonth,
-  minuteOf,
-  minutesFrom,
-  minutesPerDay,
-  shortestBlockMinutes,
-  weekdayName,
-} from '../time'
-import {
-  checkBoxView,
-  checkStateLabels,
-  checkStateLooks,
-  checkStateOf,
-} from './checkOff'
+  blockHeight,
+  eventButtonView,
+  percentOfDay,
+  timedBlockView,
+} from './eventBlock'
+import { floatingLayerView } from './floating'
 import { pressOf } from './press'
+import { type Draft, type TimeGridInputs } from './timeGridInputs'
 
 // VIEW
-
-/** An unsaved draft drawn where it will land: day column and minutes since that day's midnight. */
-export type Draft = Readonly<{
-  day: number
-  startMinute: number
-  endMinute: number
-  title: string
-}>
-
-/** An event drawn away from its blocks, `start` to `end` minutes from the first shown day's midnight:
- *  dragged by a mouse or pen, carried by a finger, resting lifted (it takes presses and shows its
- *  resize handle), or dropped and on its way to Rust. Its blocks stay, hidden, for the press that
- *  picked it up. */
-export type Floating = Readonly<{
-  occurrence: Occurrence
-  start: number
-  end: number
-  look: 'dragged' | 'carried' | 'lifted' | 'dropped'
-}>
-
-export type TimeGridInputs = Readonly<{
-  grid: TimeGrid
-  colorOf: (typeId: string) => Color
-  /** Whether an occurrence shows checked off, a check-off on its way included. */
-  isCompleted: (occurrence: Occurrence) => boolean
-  maybeToday: Option.Option<string>
-  /** Minutes since midnight on the home clock, drawn as the now-line in today's column. */
-  nowMinute: number
-  maybeDraft: Option.Option<Draft>
-  /** The occurrence open in the panel, marked on the grid. */
-  maybeOpenOccurrence: Option.Option<Occurrence>
-  floating: ReadonlyArray<Floating>
-  /** The pointer while a mouse or pen drags: moving an event, or setting a time. */
-  maybeDragCursor: Option.Option<'grabbing' | 'resize'>
-  /** Whether the editor panel sits beside the grid, narrowing its columns on a wide window. */
-  isPanelOpen: boolean
-}>
 
 const hourRem = 3
 
 /** The column of hour labels down the side. */
 const labelsWidth = '3.5rem'
-
-const percentOfDay = (minutes: number): string =>
-  `${(minutes / minutesPerDay) * 100}%`
 
 /** The day and week views: 24 hours of 24-hour labels down the side, a column per day, and the
  *  all-day lane above. Shared by both views; only the number of days differs. Presses on an empty slot
@@ -364,224 +312,6 @@ const dayColumnView = (
   )
 }
 
-/** The bottom edge of a block holding its event's end, under a mouse or pen: a resize cursor and, on
- *  hover, a grip, drawn by the block's own pseudo-elements. A press there resizes (see `locate`); a
- *  finger resizes only a lifted event, by its handle. */
-const bottomEdgeLook =
-  'relative before:absolute before:inset-x-1 before:bottom-0 before:h-1.5 pointer-fine:before:cursor-ns-resize after:absolute after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-6 after:rounded-full pointer-fine:hover:after:bg-foreground/40'
-
-/** Below this a block has room for one line: its title and start time side by side. */
-const oneLineBlockMinutes = 40
-
-const blockHeight = (minutes: number): string =>
-  percentOfDay(Math.max(minutes, shortestBlockMinutes))
-
-const percentOfDays = (day: number, days: number): string =>
-  `${(day / days) * 100}%`
-
-/** A block's title and times: side by side on one line in a short block, else wrapped. A week's block
- *  sharing its day with others, or narrowed by the panel beside the grid (`isStartOnly`), has no room
- *  for both times: it shows the start alone. */
-const blockContentView = (
-  title: string,
-  startMinute: number,
-  endMinute: number,
-  isOneLine: boolean,
-  isStartOnly: boolean,
-  titleLook: string,
-  h: HtmlBuilder<Message>,
-): ReadonlyArray<Html> => {
-  const start = clockTime(startMinute)
-  return isOneLine
-    ? [
-        h.span(
-          [h.Class('truncate')],
-          [
-            h.span([h.Class(cn('font-medium', titleLook))], [title]),
-            h.span(
-              [h.Class('tabular-nums text-foreground/70')],
-              [` · ${start}`],
-            ),
-          ],
-        ),
-      ]
-    : [
-        h.span(
-          [h.Class(cn('max-w-full truncate font-medium', titleLook))],
-          [title],
-        ),
-        // NOTE: the times stay one piece: where they don't fit beside the title they go under it
-        // whole, never broken at the dash.
-        h.span(
-          [h.Class('max-w-full truncate tabular-nums text-foreground/70')],
-          [isStartOnly ? start : `${start}–${clockTime(endMinute)}`],
-        ),
-      ]
-}
-
-const blockLayout = (isOneLine: boolean): string =>
-  isOneLine
-    ? 'flex h-full w-full items-start overflow-hidden whitespace-nowrap px-1.5 py-0.5'
-    : 'flex h-full w-full flex-wrap content-start gap-x-1.5 overflow-hidden px-1.5 py-0.5'
-
-/** A press on an event, or on its bottom edge, as a gesture's start. */
-const pressEvent = (
-  occurrence: Occurrence,
-  part: EventPart,
-  isAllowed: (pointerType: string) => boolean,
-  h: HtmlBuilder<Message>,
-) =>
-  h.OnPointerDown(
-    (
-      pointerType,
-      button,
-      _screenX,
-      _screenY,
-      timeStamp,
-      clientX,
-      clientY,
-      pointerId,
-    ) =>
-      isAllowed(pointerType)
-        ? Option.map(
-            pressOf(
-              pointerType,
-              button,
-              timeStamp,
-              clientX,
-              clientY,
-              pointerId,
-            ),
-            press => Message.PressedEvent({ press, occurrence, part }),
-          )
-        : Option.none(),
-  )
-
-const isTouch = (pointerType: string): boolean => pointerType === 'touch'
-
-// NOTE: a block that is drawn away (see `Floating`) stays, see-through and out of the pointer's way,
-// so the finger that lifted it keeps its target and a screen reader still finds the event in the list.
-// An event that runs over several days has its checkbox on its first piece shown.
-const timedBlockView = (
-  block: TimedBlock,
-  inputs: TimeGridInputs,
-  h: HtmlBuilder<Message>,
-): Html => {
-  const { occurrence } = block
-  const width = 100 / block.columns
-  const times = `${clockTime(minuteOf(occurrence.start))}–${clockTime(minuteOf(occurrence.end))}`
-  const minutes = block.endMinute - block.startMinute
-  const isOneLine = minutes < oneLineBlockMinutes
-  const holdsEnd = Option.exists(
-    Array.head(inputs.grid.days),
-    firstDay =>
-      minutesFrom(firstDay, occurrence.end) ===
-      block.day * minutesPerDay + block.endMinute,
-  )
-  const holdsFirstPiece = Option.exists(
-    Array.head(inputs.grid.days),
-    firstDay =>
-      Math.max(minutesFrom(firstDay, occurrence.start), 0) ===
-      block.day * minutesPerDay + block.startMinute,
-  )
-  const isCompleted = inputs.isCompleted(occurrence)
-  const looks = checkStateLooks[checkStateOf(occurrence, isCompleted)]
-  return h.keyed('div')(
-    `${occurrenceName(occurrence)}-${block.day}`,
-    [
-      h.Role('listitem'),
-      h.Class(
-        cn(
-          'group pointer-events-auto absolute px-px pb-px',
-          Array.some(inputs.floating, floating =>
-            isSameOccurrence(floating.occurrence, occurrence),
-          ) && 'pointer-events-none opacity-0',
-        ),
-      ),
-      h.Style({
-        top: percentOfDay(block.startMinute),
-        height: blockHeight(minutes),
-        left: `${block.column * width}%`,
-        width: `${width}%`,
-      }),
-    ],
-    [
-      eventButtonView(
-        occurrence,
-        eventElementId(occurrence, Option.some(block.day)),
-        `${occurrence.title}, ${times}`,
-        cn(blockLayout(isOneLine), holdsEnd && bottomEdgeLook),
-        blockContentView(
-          occurrence.title,
-          minuteOf(occurrence.start),
-          minuteOf(occurrence.end),
-          isOneLine,
-          inputs.grid.days.length > 1 &&
-            (block.columns > 1 || inputs.isPanelOpen),
-          looks.title,
-          h,
-        ),
-        true,
-        inputs,
-        h,
-      ),
-      occurrence.completable && holdsFirstPiece
-        ? checkBoxView(
-            occurrence,
-            isCompleted,
-            inputs.colorOf(occurrence.typeId),
-            'top-1 left-1.5 size-3',
-            h,
-          )
-        : h.empty,
-    ],
-  )
-}
-
-/** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel,
- *  and Backspace or Delete on it deletes it. A timed event's block (`isMovable`) also starts a drag. */
-const eventButtonView = (
-  occurrence: Occurrence,
-  elementId: string,
-  label: string,
-  className: string,
-  content: ReadonlyArray<Html>,
-  isMovable: boolean,
-  inputs: TimeGridInputs,
-  h: HtmlBuilder<Message>,
-): Html => {
-  const state = checkStateOf(occurrence, inputs.isCompleted(occurrence))
-  return h.button(
-    [
-      h.Id(elementId),
-      h.Type('button'),
-      h.AriaLabel(`${label}${checkStateLabels[state]}`),
-      h.Class(
-        cn(
-          'rounded-md text-left text-xs leading-tight text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',
-          checkStateLooks[state].fill,
-          Option.exists(inputs.maybeOpenOccurrence, open =>
-            isSameOccurrence(open, occurrence),
-          ) && 'ring-2 ring-primary',
-          className,
-          occurrence.completable && 'pl-5',
-        ),
-      ),
-      h.Style({
-        backgroundColor: `var(--type-${inputs.colorOf(occurrence.typeId)})`,
-      }),
-      pressEvent(occurrence, 'body', () => isMovable, h),
-      h.OnClick(Message.ClickedEvent({ occurrence, elementId })),
-      h.OnKeyDownPreventDefault(key =>
-        key === 'Backspace' || key === 'Delete'
-          ? Option.some(Message.PressedEventDelete({ occurrence, elementId }))
-          : Option.none(),
-      ),
-    ],
-    content,
-  )
-}
-
 /** The new event a press or a drag is making, with its times. */
 const draftView = (draft: Draft, h: HtmlBuilder<Message>): Html =>
   h.div(
@@ -605,135 +335,6 @@ const draftView = (draft: Draft, h: HtmlBuilder<Message>): Html =>
         [`${clockTime(draft.startMinute)}–${clockTime(draft.endMinute)}`],
       ),
     ],
-  )
-
-type Segment = Readonly<{ day: number; startMinute: number; endMinute: number }>
-
-/** A floating event's pieces, one per shown day it covers, in minutes of that day. */
-const segmentsOf = (floating: Floating, days: number): ReadonlyArray<Segment> =>
-  Array.filter(
-    Array.map(Array.range(0, days - 1), day => {
-      const midnight = day * minutesPerDay
-      return {
-        day,
-        startMinute: Math.max(floating.start, midnight) - midnight,
-        endMinute: Math.min(floating.end, midnight + minutesPerDay) - midnight,
-      }
-    }),
-    segment => segment.endMinute > segment.startMinute,
-  )
-
-/** Events drawn away from their blocks, over the day columns. One layer for all days, so a piece
- *  carried to another day moves rather than being drawn anew under the finger holding it. */
-const floatingLayerView = (
-  inputs: TimeGridInputs,
-  h: HtmlBuilder<Message>,
-): Html => {
-  const days = inputs.grid.days.length
-  return h.div(
-    [
-      h.AriaHidden(true),
-      h.Class('pointer-events-none absolute inset-y-0 right-0 left-14'),
-    ],
-    Array.flatMap(inputs.floating, floating =>
-      Array.map(segmentsOf(floating, days), (segment, index) =>
-        floatingBlockView(floating, segment, index, inputs, h),
-      ),
-    ),
-  )
-}
-
-const raisedLook =
-  'scale-[1.03] shadow-lg transition-[scale,box-shadow] duration-150 starting:scale-100 starting:shadow-none'
-
-const floatingLooks: Readonly<Record<Floating['look'], string>> = {
-  dragged: 'shadow-md opacity-90',
-  carried: raisedLook,
-  lifted: raisedLook,
-  dropped: '',
-}
-
-/** Minutes since midnight of the day a minute from the first shown day's midnight falls in. */
-const minuteOfDay = (minutes: number): number =>
-  ((minutes % minutesPerDay) + minutesPerDay) % minutesPerDay
-
-const floatingBlockView = (
-  floating: Floating,
-  segment: Segment,
-  index: number,
-  inputs: TimeGridInputs,
-  h: HtmlBuilder<Message>,
-): Html => {
-  const { occurrence, look } = floating
-  const days = inputs.grid.days.length
-  const minutes = segment.endMinute - segment.startMinute
-  const isOneLine = minutes < oneLineBlockMinutes
-  const isLifted = look === 'lifted'
-  const holdsEnd =
-    segment.day * minutesPerDay + segment.endMinute === floating.end
-  const looks =
-    checkStateLooks[checkStateOf(occurrence, inputs.isCompleted(occurrence))]
-  return h.keyed('div')(
-    `${occurrenceName(occurrence)}-floating-${index}`,
-    [
-      h.Class(
-        cn(
-          'absolute z-10 px-px pb-px',
-          isLifted && 'pointer-events-auto touch-none',
-        ),
-      ),
-      h.Style({
-        top: percentOfDay(segment.startMinute),
-        height: blockHeight(minutes),
-        left: percentOfDays(segment.day, days),
-        width: percentOfDays(1, days),
-      }),
-      pressEvent(occurrence, 'body', () => isLifted, h),
-    ],
-    [
-      h.div(
-        [
-          h.Class(
-            cn(
-              'rounded-md text-xs leading-tight text-foreground',
-              blockLayout(isOneLine),
-              floatingLooks[look],
-              looks.fill,
-              occurrence.completable && 'pl-5',
-            ),
-          ),
-          h.Style({
-            backgroundColor: `var(--type-${inputs.colorOf(occurrence.typeId)})`,
-          }),
-        ],
-        blockContentView(
-          occurrence.title,
-          minuteOfDay(floating.start),
-          minuteOfDay(floating.end),
-          isOneLine,
-          false,
-          looks.title,
-          h,
-        ),
-      ),
-      isLifted && holdsEnd ? liftedHandleView(occurrence, h) : h.empty,
-    ],
-  )
-}
-
-/** The resize handle of a lifted event: a grip under its bottom edge, big enough for a finger. */
-const liftedHandleView = (
-  occurrence: Occurrence,
-  h: HtmlBuilder<Message>,
-): Html =>
-  h.div(
-    [
-      h.Class(
-        'absolute -bottom-3 left-1/2 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center',
-      ),
-      pressEvent(occurrence, 'edge', isTouch, h),
-    ],
-    [h.span([h.Class('h-1.5 w-8 rounded-full bg-foreground/60 shadow-sm')])],
   )
 
 const nowLineView = (minute: number, h: HtmlBuilder<Message>): Html =>

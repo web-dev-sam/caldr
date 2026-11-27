@@ -70,6 +70,8 @@ export const RepeatFields = Schema.Struct({
 })
 export type RepeatFields = typeof RepeatFields.Type
 
+export const isSameRepeatFields = Schema.toEquivalence(RepeatFields)
+
 export const noRepeat: RepeatFields = {
   mode: 'none',
   interval: '1',

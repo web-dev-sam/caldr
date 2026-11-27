@@ -1,0 +1,40 @@
+import { type Option } from 'effect'
+
+import { type Color, type Occurrence, type TimeGrid } from '../../../backend'
+
+/** An unsaved draft drawn where it will land: day column and minutes since that day's midnight. */
+export type Draft = Readonly<{
+  day: number
+  startMinute: number
+  endMinute: number
+  title: string
+}>
+
+/** An event drawn away from its blocks, `start` to `end` minutes from the first shown day's midnight:
+ *  dragged by a mouse or pen, carried by a finger, resting lifted (it takes presses and shows its
+ *  resize handle), or dropped and on its way to Rust. Its blocks stay, hidden, for the press that
+ *  picked it up. */
+export type Floating = Readonly<{
+  occurrence: Occurrence
+  start: number
+  end: number
+  look: 'dragged' | 'carried' | 'lifted' | 'dropped'
+}>
+
+export type TimeGridInputs = Readonly<{
+  grid: TimeGrid
+  colorOf: (typeId: string) => Color
+  /** Whether an occurrence shows checked off, a check-off on its way included. */
+  isCompleted: (occurrence: Occurrence) => boolean
+  maybeToday: Option.Option<string>
+  /** Minutes since midnight on the home clock, drawn as the now-line in today's column. */
+  nowMinute: number
+  maybeDraft: Option.Option<Draft>
+  /** The occurrence open in the panel, marked on the grid. */
+  maybeOpenOccurrence: Option.Option<Occurrence>
+  floating: ReadonlyArray<Floating>
+  /** The pointer while a mouse or pen drags: moving an event, or setting a time. */
+  maybeDragCursor: Option.Option<'grabbing' | 'resize'>
+  /** Whether the editor panel sits beside the grid, narrowing its columns on a wide window. */
+  isPanelOpen: boolean
+}>
