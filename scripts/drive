@@ -10,6 +10,12 @@
     drag <x1> <y1> <x2> <y2>     press at the first point, move in small steps, release at the second
     wait <ms>                    pause
     shot <png>                   waits for the screen to settle, then saves it (ImageMagick `import`)
+    time                         prints the wall-clock time in ms (`time 1764262800123`), to measure
+                                 across displays: two apps on two displays share the computer's clock
+    watch <x> <y> <w> <h> <ms>   prints `watching <time>` once it has looked at the box (left, top,
+                                 width, height), then `changed <time>` when the box first looks
+                                 different, times in ms as `time` gives them; fails after <ms>. A look
+                                 takes about 65 ms, so `changed` is late by up to that much.
 
 Modifiers in `key`: ctrl, shift, alt, super. Keysym names are X's (`/usr/include/X11/keysymdef.h`
 without `XK_`): Return, Tab, Escape, Delete, BackSpace, Left, Right, Up, Down, space, F5, a, N, 1."""
@@ -125,6 +131,30 @@ def settle(still=3, timeout=30.0):
     print(f"drive: the screen did not settle within {timeout:.0f} s; going on", file=sys.stderr)
 
 
+def now_ms():
+    return time.time_ns() // 1_000_000
+
+
+def box(x, y, w, h):
+    shot = subprocess.run(
+        ["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "-depth", "8", "rgb:-"],
+        capture_output=True,
+        check=True,
+    )
+    return shot.stdout
+
+
+def watch(x, y, w, h, within_ms):
+    before = box(x, y, w, h)
+    print(f"watching {now_ms()}", flush=True)
+    deadline = time.monotonic() + within_ms / 1000
+    while time.monotonic() < deadline:
+        if box(x, y, w, h) != before:
+            print(f"changed {now_ms()}", flush=True)
+            return
+    raise ValueError(f"the box {w}x{h} at {x},{y} did not change within {within_ms} ms")
+
+
 def shot(path):
     settle(still=2, timeout=5.0)
     subprocess.run(["import", "-window", "root", path], check=True)
@@ -142,6 +172,10 @@ def parse(line):
         return lambda: type_text(rest)
     if command == "click" and len(numbers) == 2:
         return lambda: (move(*numbers), button(True), button(False))
+    if command == "time" and not rest.strip():
+        return lambda: print(f"time {now_ms()}", flush=True)
+    if command == "watch" and len(numbers) == 5:
+        return lambda: watch(*numbers)
     if command == "move" and len(numbers) == 2:
         return lambda: move(*numbers)
     if command == "drag" and len(numbers) == 4:

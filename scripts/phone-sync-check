@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# An event made on the phone shows up in this computer's caldr within 2 s, both apps open:
+# `scripts/phone-sync-check`. Needs caldr running on this computer and the phone on USB, on the same
+# network. Installs the debug APK over the phone's caldr (its data stays), then copies the phone's
+# calendar to ~/.local/state/caldr/phone-backups, checked by md5, and this computer's beside it, starts
+# caldr on the phone, and has the person pair the two if they are not yet. Once the phone's new-event
+# panel is open, this types a title there through `adb shell input` and presses Enter, which saves it,
+# and reads this computer's calendar file until the event is in it (sync_compare from
+# crates/store/examples, one look after another, each a few tens of ms). The measure is from Enter
+# sent over adb (which itself takes some 100 ms) to the look that found it: late, never early. Under
+# 2 s passes.
+# ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+desktop=${XDG_DATA_HOME:-$HOME/.local/share}
+desktop_document=$desktop/com.webry.caldr/caldr.automerge
+pgrep -u "$(id -u)" -x caldr >/dev/null || { echo "caldr is not running on this computer: start it first." >&2; exit 1; }
+[[ -f $desktop_document ]] || { echo "This computer's caldr has no calendar at $desktop_document." >&2; exit 1; }
+
+# adb, the phone, $package and $activity, install_debug_apk, copy_phone_calendar.
+source scripts/phone-common
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cargo build --quiet -p caldr-store --example sync_compare
+install_debug_apk "$work/log"
+copy_phone_calendar
+mkdir -p "$backups"
+cp "$desktop_document" "$backups/desktop-$document.$(date +%Y%m%d-%H%M%S)"
+echo "Copied this computer's calendar to $backups too."
+
+"$adb" shell input keyevent KEYCODE_WAKEUP
+"$adb" shell am start -W -n "$package/$activity" >/dev/null
+
+ask() {
+    echo
+    echo "$1"
+    read -r -p "Press Enter here when done. " _
+}
+ask "If the phone is not paired with this computer yet, pair them now. Pairing puts the phone's events in
+this computer's calendar and in every device paired with it, and this check does not undo that.
+Copies of both calendars as they were (the phone's, if it had one) are in $backups.
+To stop instead, press Ctrl-C: nothing has changed so far beyond caldr reinstalled on the phone, its
+data kept.
+To pair: in caldr on this computer, Devices, Show a code; on the phone, Devices, Join with a code (or
+Scan a QR code), until it says it is paired."
+title="Phone check $(date +%H%M%S)"
+ask "On the phone, go back to the calendar and tap New event; leave the panel open, with the cursor in
+the title. This then types \"$title\" there and saves it."
+
+# The example built above, run directly; grep reads everything, so the lister never meets a closed pipe.
+desktop_has() {
+    target/debug/examples/sync_compare "$desktop" 2>/dev/null | grep -F "  $title" >/dev/null
+}
+desktop_has && { echo "FAIL: \"$title\" is in this computer's calendar before it was made." >&2; exit 1; }
+
+# `adb shell` hands its line to the phone's shell; `input text` reads %s as a space.
+"$adb" shell input text "'${title// /%s}'"
+sleep 1
+saved_at=$(date +%s%3N)
+"$adb" shell input keyevent KEYCODE_ENTER
+arrived_at=
+while (($(date +%s%3N) - saved_at < 10000)); do
+    if desktop_has; then
+        arrived_at=$(date +%s%3N)
+        break
+    fi
+done
+
+if [[ -z $arrived_at ]]; then
+    echo "FAIL: \"$title\" did not reach this computer's calendar within 10 s of Enter on the phone."
+    echo "  Is it on the phone? Are both on the same network, and does Devices on each list the other?"
+    exit 1
+fi
+took=$((arrived_at - saved_at))
+if ((took < 2000)); then
+    echo "PASS: \"$title\" made on the phone was in this computer's calendar ${took} ms after Enter."
+else
+    echo "FAIL: \"$title\" made on the phone took ${took} ms to reach this computer's calendar (2000 at most)."
+fi
+echo "  It is in both calendars now: delete it on either and the other follows."
+((took < 2000))

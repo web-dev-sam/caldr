@@ -25,6 +25,8 @@ network, with no server.
   Linux with the window closed (stand-in tray and notification server, about two minutes); `just
   startup-time` prints the release APK's cold start on the connected phone or emulator; `just
   phone-reminder-check` proves a reminder fires on the phone with caldr swiped away and the screen off.
+- `just sync-check` proves sync with two debug apps here (pairing, live in under 2 s, offline edits merged);
+  `just phone-sync-check` proves an event made on the phone reaches this computer's caldr within 2 s.
 - The real app in any state, on a 1200x800 virtual display: `just shot [--dark] <png> [scenario | data
   folder] [route] [steps]` (seeded data, start route, `scripts/drive` input steps; no rebuild when nothing
   changed); `just seed <scenario> <folder>` writes a scenario alone (`empty`, `week`, `series`, `busy`,

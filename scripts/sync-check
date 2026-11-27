@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# M5's done-when on one computer, with two debug apps standing in for the desktop and the phone:
+# `scripts/sync-check`. Each instance has its own 1200x800 virtual display (X11, software rendering),
+# private session bus (scripts/session-bus.conf) and data folder; both listen on every network, so
+# the first gets port 47100 (unless a caldr already runs here, which holds it) and the second,
+# finding it taken, any free one. They find each other over mDNS on the host's LAN address
+# (multicast loops back to the same host), as two computers do.
+#
+# 1. Pairing: A (the `week` seed) shows a code; B (empty) joins by typing it, as a person would. A
+#    debug build logs the code it shows, which is where this reads it from.
+# 2. Live: both on next week (no now-line moving in the grid); an event is made on A by input; B's
+#    screen is watched where it lands (`scripts/drive`'s `watch`). The measure is Enter on A to
+#    B's grid first looking different, on the computer's one clock, the look repeated about every
+#    65 ms, so late by up to that. Under 2 s passes.
+# 3. Offline: B is stopped, then started again in a network namespace of its own (`unshare -rn`, no
+#    network at all), so it runs and is edited while A cannot reach it. A renames "Design
+#    review" and adds "Y from A"; B adds "Z from B" and moves "Lunch with Sam" from Monday to
+#    Wednesday. Then B is stopped and started on the network again, as after a day away.
+# 4. Both documents compared once B reconnects (crates/store/examples/sync_compare.rs): the same heads
+#    and the same occurrences over this week and the next, with every edit of both sides in them.
+#
+# Prints PASS or FAIL and the numbers; exits 1 on FAIL. Screenshots of both final calendars:
+# /tmp/caldr-overnight/sync-check-a.png and -b.png. Everything else goes in a work folder, removed on
+# PASS and kept, its path printed, on FAIL.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# B's offline run needs unprivileged user namespaces: find out before the build.
+unshare --map-root-user --net true 2>/dev/null || {
+    echo "sync-check: B's offline run needs unprivileged user namespaces, and 'unshare -rn true' fails here (kernel.unprivileged_userns_clone, or AppArmor's apparmor_restrict_unprivileged_userns)." >&2
+    exit 1
+}
+
+shots=/tmp/caldr-overnight
+work=$(mktemp -d /tmp/caldr-sync-check.XXXXXX)
+mkdir -p "$shots"
+declare -A display app_pid
+
+fail() {
+    echo "sync-check: FAIL: $*"
+    exit 1
+}
+
+# Until `$2...` succeeds, at most `$1` seconds; answers whether it did.
+wait_until() {
+    local deadline=$((SECONDS + $1))
+    shift
+    until "$@"; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.1
+    done
+}
+
+# A virtual display for instance `$1`, a config folder of its own (light theme, the desktop's GTK
+# settings left out, as in scripts/shot).
+start_display() {
+    local name=$1 dir=$work/$1
+    mkdir -p "$dir/config/gtk-3.0"
+    printf '[Settings]\ngtk-application-prefer-dark-theme=false\n' >"$dir/config/gtk-3.0/settings.ini"
+    Xvfb -displayfd 3 -screen 0 1200x800x24 -nolisten tcp 3>"$dir/display" >"$dir/xvfb.log" 2>&1 &
+    wait_until 10 test -s "$dir/display" || fail "Xvfb for $name did not start"
+    display[$name]=:$(<"$dir/display")
+}
+
+# Starts instance `$1` at route `$2`; `offline` as `$3` runs it in a network namespace of its own.
+start_app() {
+    local name=$1 route=$2 dir=$work/$1
+    local isolate=()
+    [[ ${3:-} == offline ]] && isolate=(unshare --map-root-user --net)
+    rm -f "$dir/pid"
+    echo "--- start ${3:-online} at $route" >>"$dir/app.log"
+    env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GTK_THEME GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 \
+        DISPLAY="${display[$name]}" XDG_DATA_HOME="$dir/data" XDG_CONFIG_HOME="$dir/config" \
+        XDG_CACHE_HOME="$dir/cache" CALDR_DEV_ROUTE="$route" PIDFILE="$dir/pid" \
+        "${isolate[@]}" dbus-run-session --config-file=scripts/session-bus.conf -- \
+        bash -c 'echo $$ >"$PIDFILE"; exec target/debug/caldr' >>"$dir/app.log" 2>&1 &
+    wait_until 10 test -s "$dir/pid" || fail "caldr $name did not start"
+    app_pid[$name]=$(<"$dir/pid")
+}
+
+stop_app() {
+    local pid=${app_pid[$1]:-}
+    [[ -n $pid ]] || return 0
+    kill "$pid" 2>/dev/null || true
+    wait_until 10 bash -c "! kill -0 $pid 2>/dev/null" || kill -9 "$pid" 2>/dev/null || true
+    app_pid[$1]=
+}
+
+# Both apps stopped and the displays with them; the work folder removed after a PASS, kept after
+# anything else.
+cleanup() {
+    local status=$?
+    stop_app a
+    stop_app b
+    jobs -p | xargs -r kill 2>/dev/null || true
+    if ((status == 0)); then
+        rm -rf "$work"
+    else
+        echo "  (work folder: $work)"
+    fi
+}
+trap cleanup EXIT
+
+APP_BUILD_LOG="$work/build.log" scripts/app-build
+cargo build --quiet -p caldr-store --example sync_compare --example seed
+cargo run --quiet -p caldr-store --example seed -- week "$work/a/data"
+cargo run --quiet -p caldr-store --example seed -- empty "$work/b/data"
+
+# `scripts/drive` steps on instance `$1`'s display, `;` between them; its output on stdout.
+drive() {
+    DISPLAY="${display[$1]}" python3 scripts/drive -e "$2"
+}
+
+compare() {
+    cargo run --quiet -p caldr-store --example sync_compare -- "$work/a/data" "$work/b/data" "$@"
+}
+
+compare_quietly() {
+    compare >"$work/compare.txt" 2>&1
+}
+
+ms_since() {
+    echo $(($(date +%s%3N) - $1))
+}
+
+start_display a
+start_display b
+
+# 1. Pairing.
+start_app a /devices
+start_app b /devices
+drive a 'click 386 411' >/dev/null
+wait_until 10 grep -q 'showing the pairing code' "$work/a/app.log" || fail "A shows no pairing code"
+code=$(sed -n 's/.*showing the pairing code \([0-9 ]*\)$/\1/p' "$work/a/app.log" | tail -1)
+paired_at=$(date +%s%3N)
+drive b "click 423 570; type $code; key Return" >/dev/null
+wait_until 30 compare_quietly || fail "B did not take A's calendar within 30 s after typing the code $code (the two reach each other at this computer's LAN address: is it on a network?): $(cat "$work/compare.txt")"
+pairing_ms=$(ms_since "$paired_at")
+drive a "shot $work/paired-a.png" >/dev/null
+drive b "shot $work/paired-b.png" >/dev/null
+
+# 2. Live. Both from the devices page to next week; the click on the top bar gives the page focus.
+for name in a b; do drive "$name" 'click 370 25; wait 500; click 420 24; key Right; wait 500' >/dev/null; done
+# B watches Wednesday's column below the header (the top bar with its sync mark left out), where A
+# makes the event.
+DISPLAY="${display[b]}" python3 scripts/drive -e 'watch 556 90 126 700 5000' >"$work/watch.txt" 2>&1 &
+watcher=$!
+wait_until 30 grep -q '^watching' "$work/watch.txt" || fail "B's watch did not start: $(cat "$work/watch.txt")"
+drive a 'click 620 300; type Sync check; time; key Return' >"$work/made.txt"
+watched=0
+wait "$watcher" || watched=$?
+made=$(sed -n 's/^time //p' "$work/made.txt")
+changed=$(sed -n 's/^changed //p' "$work/watch.txt")
+((watched == 0)) && [[ -n $made && -n $changed ]] || fail "\"Sync check\" made on A did not show on B within 5 s: $(cat "$work/watch.txt")"
+((changed >= made)) || fail "B's grid changed before Enter on A ($((made - changed)) ms early)"
+live_ms=$((changed - made))
+drive a "shot $work/live-a.png" >/dev/null
+drive b "shot $work/live-b.png" >/dev/null
+((live_ms < 2000)) || fail "\"Sync check\" took $live_ms ms to show on B (2000 at most)"
+
+# 3. Offline: B again, in a namespace without the network; edits on both sides.
+stop_app b
+start_app b / offline
+drive b "wait 1000; shot $work/offline-b.png" >/dev/null
+grep -q 'listening on port' <(sed -n '/--- start offline/,$p' "$work/b/app.log") || fail "B did not start offline: $(tail -5 "$work/b/app.log")"
+# A: back to this week; "Design review" (Mon 14:00) renamed; "Y from A" on Tuesday at 15:00.
+drive a 'click 420 24; key Left; wait 500; click 360 520; wait 300; key ctrl+a; type Design review (A); key Return; wait 300; click 490 548; type Y from A; key Return' >/dev/null
+# B: "Z from B" on Thursday at 14:00; "Lunch with Sam" dragged from Monday to Wednesday.
+drive b 'click 748 500; type Z from B; key Return; wait 300; drag 360 445 620 445; wait 300; key Escape' >/dev/null
+drive a "shot $work/offline-a.png" >/dev/null
+drive b "shot $work/offline-edited-b.png" >/dev/null
+compare_quietly && fail "the documents were equal while B was offline: $(cat "$work/compare.txt")"
+stop_app b
+
+# 4. B back on the network; the documents compared once they agree, or after 60 s.
+back_at=$(date +%s%3N)
+start_app b /
+wait_until 60 compare_quietly || fail "the documents still differ 60 s after B came back: $(cat "$work/compare.txt")"
+reconnect_ms=$(ms_since "$back_at")
+drive a "wait 500; shot $shots/sync-check-a.png" >/dev/null
+drive b "wait 500; shot $shots/sync-check-b.png" >/dev/null
+compare >"$work/compare.txt" 2>&1 || fail "the documents differ: $(cat "$work/compare.txt")"
+
+# Every edit of both sides is in the one calendar.
+missing=()
+expect() { grep -Eq "$1" "$work/compare.txt" || missing+=("$2"); }
+expect '  Design review \(A\)$' 'A renamed "Design review"'
+expect '^  [A-Z][a-z]{2} .*Y from A$' 'A added "Y from A"'
+expect '^  [A-Z][a-z]{2} .*Z from B$' 'B added "Z from B"'
+expect '^  Wed .*Lunch with Sam$' 'B moved "Lunch with Sam" to Wednesday'
+expect '^  Wed .*Sync check$' '"Sync check" made live on A'
+if grep -Eq '  Design review$' "$work/compare.txt"; then missing+=('"Design review" kept its old name'); fi
+((${#missing[@]} == 0)) || fail "the documents agree but lack: $(printf '%s; ' "${missing[@]}")"
+
+ports=$(grep -ho 'listening on port [0-9]*' "$work/a/app.log" "$work/b/app.log" | awk '{ print $4 }' | paste -sd' ')
+echo "sync-check: PASS"
+echo "  pairing: B typed A's code and held A's calendar ${pairing_ms} ms later"
+echo "  live: \"Sync check\" made on A showed on B after ${live_ms} ms (Enter on A to B's grid looking different; looks ~65 ms apart)"
+echo "  offline: A renamed one and added one; B, in a namespace without the network, added one and moved one"
+echo "  reconnect: B back on the network, both documents equal ${reconnect_ms} ms after its start"
+echo "  ports listened on (A, B, B offline, B back): $ports"
+sed 's/^/  /' "$work/compare.txt"
+echo "  screenshots: $shots/sync-check-a.png $shots/sync-check-b.png"

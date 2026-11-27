@@ -165,6 +165,17 @@ startup-time runs="5":
 phone-reminder-check:
     scripts/phone-reminder-check
 
+# M5's done-when with two debug apps on this computer, each on its own virtual display and data folder: B
+# pairs by typing A's code, an event made on A shows on B within 2 s, then edits on both sides with B
+# off the network merge once it is back. PASS or FAIL with the numbers; screenshots in /tmp/caldr-overnight.
+sync-check:
+    scripts/sync-check
+
+# With caldr running here and the phone on USB: installs the debug APK (its data kept), copies the phone's
+# calendar off, pairs if needed, and times an event saved on the phone until it is in this computer's calendar.
+phone-sync-check:
+    scripts/phone-sync-check
+
 # On the Mac (`just check` cannot cover macOS from Linux): the release app bundle, then launch it.
 mac-check:
     {{ web }} install --frozen-lockfile

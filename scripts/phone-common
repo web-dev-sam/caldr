@@ -1,0 +1,93 @@
+# Sourced by the phone checks (scripts/phone-reminder-check, scripts/phone-sync-check) from the
+# repository root: .env read, adb and the connected phone checked, caldr's package and activity, the
+# debug APK built and installed, and the phone's calendar copied off.
+# ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
+
+# Run directly, .env fills in what is unset, as just's dotenv-load does: an exported JAVA_HOME wins.
+if [[ -f .env ]]; then
+    while IFS='=' read -r key value; do
+        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
+    done <.env
+fi
+
+: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
+adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
+[[ -x $adb ]] || { echo "No adb at $adb: set ADB, or ANDROID_HOME to the Android SDK." >&2; exit 1; }
+[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
+android=src-tauri/gen/android
+
+# Fail before the build: it takes minutes and is useless without a device.
+devices=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
+if ! grep -qx device <<<"$devices"; then
+    if grep -qx unauthorized <<<"$devices"; then
+        echo "The phone has not allowed this computer yet: accept the USB debugging prompt on the phone." >&2
+    else
+        echo "No Android device or emulator is connected: plug in the phone with USB debugging on, or start an emulator." >&2
+    fi
+    exit 1
+fi
+
+package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
+activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
+[[ -n $package && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
+
+abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
+case $abi in
+    arm64-v8a) target=aarch64 ;;
+    x86_64) target=x86_64 ;;
+    *) echo "The device's ABI ($abi) is neither arm64-v8a nor x86_64." >&2; exit 1 ;;
+esac
+
+# The debug APK (debuggable, so `run-as` reaches caldr's data folder) built for the phone's ABI alone
+# (`just apk` for one target) and installed over the app already there, whose data stays. Build and
+# install output go to the file `$1`.
+install_debug_apk() {
+    local log=$1
+    echo "Building the debug APK for $target..."
+    cargo tauri android build --apk --debug --target "$target" >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+    apk=$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+    "$adb" install -r "$apk" >"$log" 2>&1 || {
+        cat "$log" >&2
+        echo "Couldn't install $apk. If the error says the signatures differ, export the calendar from caldr's import and export page first, then uninstall $package (this deletes its data)." >&2
+        exit 1
+    }
+    echo "Installed $apk"
+}
+
+# `run-as` starts in the app's data folder, /data/user/0/$package: Tauri's app_data_dir on Android
+# (`activity.dataDir`), where caldr keeps caldr.automerge.
+document=caldr.automerge
+# Outside target/, which `cargo clean` wipes: after a failed restore this copy is the only one.
+backups=${XDG_STATE_HOME:-$HOME/.local/state}/caldr/phone-backups
+backup=$backups/$document.$(date +%Y%m%d-%H%M%S)
+had_calendar=0
+
+# The calendar file's md5 on the phone; empty when it cannot be read.
+phone_md5() {
+    "$adb" shell run-as "$package" md5sum "$document" 2>/dev/null | tr -d '\r' | cut -d' ' -f1 || true
+}
+
+# Copies the phone's calendar to $backup, checked by md5 against the phone's file, and sets
+# had_calendar=1; a phone without one is left as it is. Exits, having changed nothing, when the copy
+# is not whole or caldr's data folder cannot be read.
+copy_phone_calendar() {
+    # Only an explicit answer counts: a failed adb or run-as must not pass for "no calendar".
+    # (`adb shell` joins its arguments into one command line, so the inner quotes reach the phone's shell.)
+    local presence
+    presence=$("$adb" shell run-as "$package" sh -c "'[ -e $document ] && echo present || echo absent'" 2>&1 | tr -d '\r' || true)
+    case $presence in
+        present)
+            mkdir -p "$backups"
+            "$adb" exec-out run-as "$package" cat "$document" >"$backup" || true
+            if ! [[ -s $backup && $(md5sum <"$backup" | cut -d' ' -f1) == "$(phone_md5)" ]]; then
+                rm -f "$backup"
+                echo "Couldn't copy the phone's calendar intact (the copy doesn't match the phone's file); nothing was changed." >&2
+                exit 1
+            fi
+            had_calendar=1
+            echo "Copied the phone's calendar to $backup"
+            ;;
+        absent) ;;
+        *) echo "run-as can't read caldr's data folder: ${presence:-no answer}" >&2; exit 1 ;;
+    esac
+}

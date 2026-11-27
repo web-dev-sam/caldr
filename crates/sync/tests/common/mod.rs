@@ -335,6 +335,11 @@ pub async fn try_connect(
     }
 }
 
+/// How long [`converged`] waits: devices that deadlock never converge, while a debug build on a
+/// busy machine is only slow (two devices writing a dozen 100 kB events at each other converge in
+/// about 7 s here idle, and took over 20 s with every core busy twice over).
+const CONVERGE_WITHIN: Duration = Duration::from_secs(120);
+
 /// Waits until every device holds the same document, and returns its November.
 pub async fn converged(peers: &[&Peer]) -> Vec<(String, String, String)> {
     let waiting = async {
@@ -346,7 +351,7 @@ pub async fn converged(peers: &[&Peer]) -> Vec<(String, String, String)> {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(20), waiting)
+    tokio::time::timeout(CONVERGE_WITHIN, waiting)
         .await
         .expect("the devices converge");
     let calendar = peers[0].calendar();

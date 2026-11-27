@@ -168,6 +168,10 @@ pub(crate) async fn sync_status(sync: State<'_, SyncState>) -> Result<SyncStatus
 pub(crate) async fn start_pairing(sync: State<'_, SyncState>) -> Result<PairingOffer, AppError> {
     let node = sync.node()?;
     let (code, invitation) = node.start_pairing().await?;
+    // Dev only, desktop only (a phone's stderr goes to logcat): `just sync-check` reads the shown
+    // code here to type it on the other instance.
+    #[cfg(all(debug_assertions, desktop))]
+    eprintln!("caldr sync (dev): showing the pairing code {code}");
     let closes_at = Timestamp::now()
         .checked_add(jiff::SignedDuration::try_from(PAIRING_LIFETIME).unwrap_or_default())
         .unwrap_or(Timestamp::MAX);
