@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Dev-only code is absent from the release frontend: builds it for production into a scratch folder (about a
+# second) and fails if a dev-only marker survived. Dev-only code sits behind `import.meta.env.DEV`, and
+# whatever only it uses must be droppable (`/* @__PURE__ */` on a top-level call that only builds a value).
+# Markers: the nav-timing log (`nav-timing`, `logNavTiming`) and the debug app's `CALDR_DEV*` variables.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)/frontend"
+
+markers='nav-timing|logNavTiming|CALDR_DEV'
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+pnpm exec vite build --logLevel error --outDir "$out" --emptyOutDir
+
+status=0
+rg -n -o --max-columns 200 ".{0,60}($markers).{0,60}" "$out" || status=$?
+# rg: 0 found, 1 none, 2 an error (perhaps with hits too): only a clean "none" passes.
+if ((status == 0)); then
+    echo "release-clean: dev-only code above is in the production frontend; gate it on import.meta.env.DEV and mark what only it uses /* @__PURE__ */ so the build drops it" >&2
+    exit 1
+elif ((status != 1)); then
+    echo "release-clean: rg failed (exit $status)" >&2
+    exit 1
+fi

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# No decision record id in code or comments: the commit's `Decision:` trailer carries it, and `just why`
+# finds it from any line. Searches every file git does not ignore outside docs/ and Markdown for the id of
+# a record that exists in docs/decisions, so a plain date never matches.
+# Prints each citation; exits 1 if there is one.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+ids=$(find docs/decisions -maxdepth 1 -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.md' -printf '%f\n' | sed 's/\.md$//')
+[[ -n $ids ]] || exit 0
+
+status=0
+rg -n --hidden -F -f <(echo "$ids") --glob '!.git/' --glob '!/docs/' --glob '!*.md' || status=$?
+# rg: 0 found, 1 none, 2 an error (perhaps with hits too): only a clean "none" passes.
+if ((status == 0)); then
+    echo "record-ids: the lines above cite a decision record; say what the code does, the commit's Decision: trailer links the record" >&2
+    exit 1
+elif ((status != 1)); then
+    echo "record-ids: rg failed (exit $status)" >&2
+    exit 1
+fi

@@ -1,11 +1,14 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./node_modules/@foldkit/oxlint-plugin/recommended.json"],
+  "jsPlugins": ["./lint/caldr.js"],
   "plugins": ["typescript"],
   "categories": {
     "correctness": "off"
   },
   "rules": {
+    "caldr/no-input-constraints": "error",
+    "caldr/no-hand-rolled-request-counter": "error",
     "no-unused-vars": [
       "error",
       {

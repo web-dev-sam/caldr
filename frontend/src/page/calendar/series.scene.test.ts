@@ -257,7 +257,7 @@ describe('deleting with Backspace and undoing it', () => {
   test('Undo, or Ctrl+Z, takes the delete back', () => {
     const deleted = modifyFields(seriesShown, {
       toast: () => Toast.Deleted({ id: 1, deleted: deletedDentist }),
-      lastToast: () => 1,
+      lastToastRequest: () => 1,
     })
     scene(
       { update, view },

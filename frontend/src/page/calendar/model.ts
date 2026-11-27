@@ -305,7 +305,7 @@ export const Model = Schema.Struct({
   scopePrompt: ScopePrompt,
   toast: Toast,
   /** Numbers the toasts, so a timer started for one leaves a later one alone. */
-  lastToast: Schema.Number,
+  lastToastRequest: Schema.Number,
   /** Why a delete, its undo or a check-off failed, said beside a live Undo until the next press. */
   maybeFailure: Schema.Option(Schema.String),
   checkOffs: Schema.Array(CheckOff),

@@ -6,7 +6,7 @@ ndk_bin := env("NDK_HOME", "") / "toolchains/llvm/prebuilt/linux-x86_64/bin"
 web := "pnpm --dir frontend"
 
 # The one gate before a commit.
-check: fmt-check clippy arch-check ipc-check max-lines test android-check bindings-check web-typecheck web-lint web-fmt-check web-test
+check: fmt-check clippy arch-check ipc-check max-lines record-ids test android-check bindings-check web-typecheck web-lint web-fmt-check web-test release-clean
 
 # The gate on HEAD alone, in a reused worktree under target/: proves the last commit is green by itself.
 check-head:
@@ -62,6 +62,14 @@ arch-check:
 # Rust and TypeScript files within 600 lines, tests within 1000: split by concern before a file outgrows it.
 max-lines:
     scripts/max-lines
+
+# No decision record id in code or comments: the commit's `Decision:` trailer links it.
+record-ids:
+    scripts/record-ids
+
+# The production frontend carries no dev-only code (the nav-timing log, `CALDR_DEV*`): a `vite build`, about a second.
+release-clean:
+    scripts/release-clean
 
 # IPC rules no compiler sees. A sync Tauri command runs on the main thread, the UI thread on Android.
 # `#[specta(type = ...)]` makes the generated schemas disagree with what serde sends.

@@ -37,20 +37,28 @@ The check in brackets fails `just check` when a rule is broken.
 
 1. Everything compiles for Android: no subprocesses, nothing desktop-only outside `#[cfg(desktop)]`
    [clippy `disallowed-types`, `android-check`].
-2. `caldr-core` does no I/O and reads no clock, randomness or environment; its direct dependencies are an
-   allowlist [`crates/core/clippy.toml`, `arch-check`]. `caldr-store` never depends on Tauri [`arch-check`].
+2. `caldr-core` does no I/O and reads no clock, randomness or environment (no `HashMap`/`HashSet`: their
+   order is random per run); its direct dependencies are an allowlist [`crates/core/clippy.toml`,
+   `arch-check`]. `caldr-store` never depends on Tauri [`arch-check`].
 3. A store operation reads and writes only its own path, never the whole document; a file that does not
    load whole is refused and left untouched [store tests, review].
 4. No sync Tauri commands: they run on the main thread, the UI thread on Android. No
    `#[specta(type = ...)]`: the generated schema must match what serde sends [`ipc-check`].
-5. A rule lives once, in Rust. The frontend shows Rust's refusal and never re-validates [review].
+5. A rule lives once, in Rust. The frontend shows Rust's refusal and never re-validates: no `min`, `step`,
+   `required`, patterns or length limits on inputs [oxlint `caldr/no-input-constraints`, review].
 6. `frontend/src/generated` is never edited by hand; change the Rust type and run `just bindings`
    [`bindings-check`]. Only `frontend/src/backend.ts` imports it; pages import neither the root nor each
    other [oxlint `no-restricted-imports`].
 7. A new crate only where dependencies differ, never one per feature [review].
 8. Source files stay within 600 lines, test files (`tests.rs`, `tests/`, `*.test.ts`) within 1000; split by
    concern, a submodule per feature, tests beside the code they test [`max-lines`].
-9. A rule worth keeping becomes a type, a lint or a check, not more prose here.
+9. A late answer never overwrites a newer one: request numbers come from `frontend/src/domain/latestRequest.ts`
+   [oxlint `caldr/no-hand-rolled-request-counter`, review].
+10. Dev-only code (timing logs, test hooks) is absent from release builds; it sits behind
+    `import.meta.env.DEV` or `#[cfg(debug_assertions)]` [`release-clean`: the nav-timing and `CALDR_DEV`
+    markers in the frontend bundle; review otherwise].
+11. No decision record id in code or comments [`record-ids`].
+12. A rule worth keeping becomes a type, a lint or a check, not more prose here.
 
 ## Why is this so?
 
@@ -69,5 +77,5 @@ When a change chooses between real alternatives that someone could later questio
 2. Fill it: one page at most, why rather than what.
 3. End every commit that implements it with the trailer line `Decision: <id>`.
 
-Never cite record ids in code or comments. To change a decision, write a new record with
+Never cite record ids in code or comments [`record-ids`]. To change a decision, write a new record with
 `- Supersedes: <id>` and set the old record's status to `superseded by <new id>`, nothing else.

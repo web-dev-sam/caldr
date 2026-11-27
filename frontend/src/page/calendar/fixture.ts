@@ -69,7 +69,7 @@ export const gridAtRest = {
   lastDropRequest: 0,
   scopePrompt: ScopePrompt.None(),
   toast: Toast.None(),
-  lastToast: 0,
+  lastToastRequest: 0,
   maybeFailure: Option.none(),
   checkOffs: [],
   lastCheckOffRequest: 0,

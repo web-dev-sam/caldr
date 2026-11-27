@@ -2,7 +2,7 @@
 //! rule that merges the places already used with a search's answers.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -124,7 +124,7 @@ pub fn merge_places(query: &str, past: &[PastPlace], remote: Vec<Place>) -> Vec<
             &b.place.label,
         ))
     });
-    let mut shown = HashSet::new();
+    let mut shown = BTreeSet::new();
     let past = matching.into_iter().map(|past| PlaceSuggestion {
         place: past.place.clone(),
         source: PlaceSource::Past,

@@ -21,10 +21,10 @@ import { gridElementId, refetch } from './grid'
 export const showDeleted =
   (deleted: Deleted): Update.Step<Model, Message> =>
   model => {
-    const toast = LatestRequest.next(model.lastToast)
+    const toast = LatestRequest.next(model.lastToastRequest)
     return Update.combine(
       modifyFields(model, {
-        lastToast: () => toast,
+        lastToastRequest: () => toast,
         toast: () => Toast.Deleted({ id: toast, deleted }),
         maybeFailure: () => Option.none(),
         editor: editor => Editor.closeDeleted(editor, deleted.undo),

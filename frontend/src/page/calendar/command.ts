@@ -69,26 +69,28 @@ export const LoadGrid = Command.define('LoadGrid', {
 
 /** Resumes after the browser has rendered the frame in progress: a message posted from a frame's
  *  callbacks is handled once that frame has been painted. */
-const afterFramePainted: Effect.Effect<void> = Effect.callback<void>(resume => {
-  const channel = new MessageChannel()
-  channel.port1.onmessage = () => resume(Effect.void)
-  channel.port2.postMessage(null)
-  return Effect.sync(() => channel.port1.close())
-})
+const afterFramePainted: Effect.Effect<void> =
+  /* @__PURE__ */ Effect.callback<void>(resume => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => resume(Effect.void)
+    channel.port2.postMessage(null)
+    return Effect.sync(() => channel.port1.close())
+  })
 
 /** The start of the next frame, as the browser stamps it for its animation-frame callbacks. */
-const nextFrameStart: Effect.Effect<number> = Effect.callback<number>(
-  resume => {
+const nextFrameStart: Effect.Effect<number> =
+  /* @__PURE__ */ Effect.callback<number>(resume => {
     const handle = requestAnimationFrame(start => resume(Effect.succeed(start)))
     return Effect.sync(() => cancelAnimationFrame(handle))
-  },
-)
+  })
 
 /** Dev builds only: sends `nav-timing <ms> <view> <date> cache hit|miss (frame <ms>, dom <ms>)` to the
  *  app's terminal: from the key press to the first frame painted with the new place's
  *  grid, and on the way to the start of the frame that renders it and to the DOM patched. What lies
- *  between the frame's start and the paint is the page's work; before it, the wait for the frame. */
-export const LogNavTiming = Command.define('LogNavTiming', {
+ *  between the frame's start and the paint is the page's work; before it, the wait for the frame.
+ *  Marked pure (`Command.define` only builds a value) so a release build, where nothing uses it,
+ *  drops it and the log with it; `just release-clean` checks. */
+export const LogNavTiming = /* @__PURE__ */ Command.define('LogNavTiming', {
   args: NavTiming.fields,
   messages: [Message.CompletedLogNavTiming],
   execute: ({ pressedAt, place, isCacheHit }) =>

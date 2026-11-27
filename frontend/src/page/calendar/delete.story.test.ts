@@ -74,7 +74,7 @@ const refetchedAt = (generation: number) =>
 /** A delete of the dentist that went through, its toast showing. */
 const dentistDeleted: Model = modifyFields(seriesShown, {
   toast: () => Toast.Deleted({ id: 1, deleted: deletedDentist }),
-  lastToast: () => 1,
+  lastToastRequest: () => 1,
 })
 
 describe('deleting from the grid', () => {

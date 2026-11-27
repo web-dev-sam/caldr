@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use jiff::civil::date;
 
@@ -6,11 +6,11 @@ use super::*;
 
 /// Zones from POSIX rules, so the tests read no zone database. Amsterdam: CET, CEST from the last
 /// Sunday of March 02:00 to the last Sunday of October 03:00.
-pub(crate) struct TestZones(HashMap<&'static str, TimeZone>);
+pub(crate) struct TestZones(BTreeMap<&'static str, TimeZone>);
 
 impl TestZones {
     pub(crate) fn new() -> Self {
-        Self(HashMap::from([
+        Self(BTreeMap::from([
             (
                 "Europe/Amsterdam",
                 TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap(),

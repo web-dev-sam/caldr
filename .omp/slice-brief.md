@@ -19,7 +19,7 @@ during a run, so never call `ask`: decide with `docs/product.md` and `AGENTS.md`
   files you do not own is not yours: say so in the report, rerun once later, do not fix it.
 - Never commit, push, stage or rewrite history; the orchestrator commits. Never change the bundle id.
 - A real choice between alternatives someone could question: `just decision "Short title"`, fill it
-  (one page, why over what), report its id. Never cite record ids in code or comments.
+  (one page, why over what), report its id (`just record-ids` keeps ids out of code and comments).
 - Never the word "task" in user-facing text. Errors in plain words: "Couldn't save the event".
 - Defaults: week starts Monday, 24-hour clock, new events last 20 minutes, drag snaps to 10 minutes.
 - Type colours come from the closed palette; pages use `var(--type-<name>)` / `var(--type-<name>-strong)`.
@@ -30,12 +30,11 @@ during a run, so never call `ask`: decide with `docs/product.md` and `AGENTS.md`
 
 - Every action has a touch path and a keyboard path; Escape and focus land somewhere sensible after a
   panel, prompt or toast closes.
-- A late answer never overwrites a newer one: use the request helper in `frontend/src/domain/`.
-- The frontend never re-validates Rust's rules: no `min`, `step`, `required` or patterns on inputs; text
-  goes to Rust, Rust refuses in a sentence.
+- A late answer is checked with `LatestRequest.isLatest` before it lands (hand-written counters: oxlint).
 - Stored shapes change additively: older files open, fields a newer build wrote survive.
-- Dev-only code (timing logs, test hooks) is absent from release builds, Rust and frontend.
-- No file over the line limit (`just max-lines`); split by concern before it gets there.
+- Rust's dev-only code (env hooks, timing listeners) sits behind `#[cfg(debug_assertions)]`; the
+  frontend's is checked by `just release-clean`.
+- Enforced by `just check`, listed in `AGENTS.md`: input constraints, record ids, line limits.
 
 ## Looking at the real app
 

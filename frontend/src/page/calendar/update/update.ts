@@ -64,7 +64,7 @@ export const init = (
     scopePrompt: ScopePrompt.None(),
     toast: Toast.None(),
     maybeFailure: Option.none(),
-    lastToast: LatestRequest.none,
+    lastToastRequest: LatestRequest.none,
     checkOffs: [],
     lastCheckOffRequest: LatestRequest.none,
   }
