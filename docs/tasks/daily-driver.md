@@ -27,6 +27,39 @@ under **Needs you**, so the owner's part is running them:
 - the Mac: build and launch (`just check` cannot cover macOS from Linux);
 - the owner's Google export: one import from the sidebar, then compare a week with Google's.
 
+## Status
+
+Paused on 2026-11-27 at the owner's request after M1. The next `just overnight docs/tasks/daily-driver.md`
+starts from here; `git log` holds the detail.
+
+Done:
+
+- M0: theme `4cb7d45`, `just startup-time` `c607dd5`, types `dad035d`.
+- M1: events, week and day views, editor panel `5002808`; month view, prefetch, keyboard `8e39458`;
+  gestures `05962b1`; delete with Undo `cea2b7c`; places `77e9263` + `618ab9f` (with M1 polish).
+- M2: repeat engine `2b3e34b`; series rules `895ff6f`; check-offs and the series prompt `cea2b7c`;
+  repeat editor `5acbe21`.
+- M3: reminder rules `699d6b0`; tray, start at login, settings `cd686c3`; delivery on desktop and
+  Android `e3400d5` (Rust side and both runtimes).
+- M4: `caldr-ics` `cea9545`; mapping `cd564b5`; import and export `229cb3e`.
+- Tooling: `just mac-check` `686d023`; files split, `just max-lines` `cb08e59`..`df35730`;
+  `just check-head`, retries `d096964`; `just seed` and `just shot` `2d9b098`.
+
+Remaining, each with its done-condition:
+
+1. M3 step 3, the UI: the reminder field in the event panel and the type's default reminder in the types
+   sidebar (the IPC is there: the event's `reminder`, the type's `defaultReminder`). Done when set, saved
+   and shown in both, with story and scene tests, and `just reminder-check` delivers one on Linux with
+   the window closed.
+2. Milestone gates M1 to M4: for each, `just check` green and the done-when looked at with `just shot`;
+   its records written (all are). M1's paint target is caldr's own work per navigation (see M1).
+3. Owner-check recipes: `just startup-time`, `just mac-check` and `just import-check <zip>` exist; a
+   recipe for the phone reminder check does not.
+4. Seen in screenshots, not fixed: a draft on top of an existing event prints both titles over each
+   other; a focused 15-minute block shows a line through its time (the resize grip, probably).
+5. Left as they are, for the owner: the panel's "All day" and "Can be checked off" are native checkboxes
+   with a `NOTE` (Foldkit's `Checkbox` would change disabled focus behaviour).
+
 ## Aim
 
 A calendar that takes no thought to use. Noting something you want to remember should be as effortless as
