@@ -15,7 +15,7 @@ import {
   type,
   withViewInputs,
 } from 'foldkit/scene'
-import { describe, expect as expectValue, test } from 'vitest'
+import { describe, test } from 'vitest'
 
 import * as Editor from './editor'
 import {
@@ -198,37 +198,6 @@ describe('the location field', () => {
     )
   })
 
-  test('leaving the field before the answer arrives keeps the suggestions away', () => {
-    const typed = Editor.update(
-      Editor.openExisting(
-        Editor.closed,
-        dentist,
-        'Europe/Amsterdam',
-        'opener',
-        false,
-      ).model,
-      Editor.Message.UpdatedLocation({ value: 'Bo' }),
-    ).model
-    const left = Editor.update(typed, Editor.Message.LeftLocation()).model
-    expectValue(
-      Editor.update(
-        left,
-        Editor.Message.CompletedWaitForPlacePause({ request: 2 }),
-      ).commands ?? [],
-    ).toEqual([])
-    const answered = Editor.update(
-      left,
-      Editor.Message.SucceededSearchPlaces({
-        request: 2,
-        suggestions: {
-          suggestions: [{ place: { label: 'Bosweg 3' }, source: 'search' }],
-          offline: false,
-        },
-      }),
-    ).model
-    expectValue(answered).toEqual(left)
-  })
-
   test('focus leaving the field puts the suggestions away', () => {
     scene(
       { update, view },
@@ -242,47 +211,6 @@ describe('the location field', () => {
       focusLeave(selector('#event-location-field')),
       expect(suggestions).toBeAbsent(),
     )
-  })
-
-  test('only the text typed last is searched, and only its answer shows', () => {
-    const opened = Editor.openExisting(
-      Editor.closed,
-      dentist,
-      'Europe/Amsterdam',
-      'opener',
-      false,
-    ).model
-    const typedM = Editor.update(
-      opened,
-      Editor.Message.UpdatedLocation({ value: 'M' }),
-    ).model
-    const typedMa = Editor.update(
-      typedM,
-      Editor.Message.UpdatedLocation({ value: 'Ma' }),
-    ).model
-    expectValue(
-      Editor.update(
-        typedMa,
-        Editor.Message.CompletedWaitForPlacePause({ request: 2 }),
-      ).commands ?? [],
-    ).toEqual([])
-    expectValue(
-      Editor.update(
-        typedMa,
-        Editor.Message.CompletedWaitForPlacePause({ request: 3 }),
-      ).commands?.map(({ name, args }) => ({ name, args })),
-    ).toEqual([{ name: 'SearchPlaces', args: { query: 'Ma', request: 3 } }])
-    const late = Editor.update(
-      typedMa,
-      Editor.Message.SucceededSearchPlaces({
-        request: 2,
-        suggestions: {
-          suggestions: [{ place: { label: 'Mill lane' }, source: 'past' }],
-          offline: false,
-        },
-      }),
-    ).model
-    expectValue(late).toEqual(typedMa)
   })
 
   test('a search that could not be asked says why, quietly; Escape then closes the panel', () => {

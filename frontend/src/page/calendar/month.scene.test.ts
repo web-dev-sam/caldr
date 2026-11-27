@@ -54,7 +54,6 @@ describe('the month view', () => {
         'true',
       ),
       expect(role('button', { name: 'Next month' })).toExist(),
-      expect(selector('[aria-current="date"]')).toHaveText('26'),
       expect(dayButton('2026-11-26')).toHaveAttr('aria-current', 'date'),
       expect(dayButton('2026-10-26')).toHaveClass('text-muted-foreground'),
       expect(dayButton('2026-12-06')).toHaveClass('text-muted-foreground'),

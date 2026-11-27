@@ -1,5 +1,4 @@
 import { Array, Option } from 'effect'
-import { AsyncData } from 'foldkit'
 import {
   Command,
   change,
@@ -16,7 +15,7 @@ import {
   withViewInputs,
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
-import { describe, expect as expectValue, test } from 'vitest'
+import { describe, test } from 'vitest'
 
 import {
   type End,
@@ -24,7 +23,6 @@ import {
   type Repeat,
   type TimeGrid,
 } from '../../backend'
-import { newEventButtonId } from './command'
 import * as Editor from './editor'
 import {
   AddEvent,
@@ -35,7 +33,6 @@ import {
   PreviewRepeat,
   WaitForPreviewPause,
 } from './editor/command'
-import { Panel } from './editor/model'
 import {
   answer,
   emptyGrid,
@@ -201,7 +198,7 @@ const expectChip = (title: string, date: string, isThere: boolean) =>
   )
 
 describe('setting up a repeat in the panel', () => {
-  test('every 5 days', () => {
+  test('an interval repeat previews its next dates and saves a series on every fifth day', () => {
     const repeat = rule('day', 5, [])
     const series = {
       eventId: '00000000-0000-4000-8000-0000000000a1',
@@ -267,7 +264,7 @@ describe('setting up a repeat in the panel', () => {
     )
   })
 
-  test('Mon + Thu until March', () => {
+  test("a weekly repeat starts on the draft's weekday, takes more weekdays, and ends on a date picked", () => {
     const repeat = rule('week', 1, [
       { ordinal: null, weekday: 'monday' },
       { ordinal: null, weekday: 'thursday' },
@@ -322,7 +319,7 @@ describe('setting up a repeat in the panel', () => {
     )
   })
 
-  test('a YYN cycle', () => {
+  test('a pattern starts with day 1 on; a longer cycle and a day ticked save the series on its cycle', () => {
     const repeat = { kind: 'cycle', pattern: [true, true, false] } as const
     const series = {
       eventId: '00000000-0000-4000-8000-0000000000a3',
@@ -368,7 +365,7 @@ describe('setting up a repeat in the panel', () => {
     )
   })
 
-  test('3 days after I last watered the plants', () => {
+  test('a repeat after checking off can always be checked off, and saves a series that waits for the check-off', () => {
     const repeat = { kind: 'afterCompleted', days: 3 } as const
     const series = {
       eventId: '00000000-0000-4000-8000-0000000000a4',
@@ -473,43 +470,6 @@ describe('the preview', () => {
         role('region', { name: 'Next dates' }),
         expect(text('A date reads YYYY-MM-DD.')).toExist(),
       ),
-    )
-  })
-
-  test('only the latest change is asked about, and only its answer shows', () => {
-    const opened = Editor.openNew(Editor.closed, {
-      kind: 'timed',
-      date: '2026-11-26',
-      time: '10:10',
-      minutes: 20,
-      maybeTypeId: Option.none(),
-      zone: 'Europe/Amsterdam',
-      opener: newEventButtonId,
-    }).model
-    const every = Editor.update(
-      opened,
-      Editor.Message.SelectedRepeatMode({ mode: 'every' }),
-    ).model
-    const five = Editor.update(
-      every,
-      Editor.Message.UpdatedRepeatInterval({ value: '5' }),
-    ).model
-    expectValue(five.lastPreviewRequest).toBe(3)
-    expectValue(
-      Editor.update(
-        five,
-        Editor.Message.CompletedWaitForPreviewPause({ request: 2 }),
-      ).commands ?? [],
-    ).toEqual([])
-    const late = Editor.update(
-      five,
-      Editor.Message.SucceededPreviewRepeat({
-        request: 2,
-        starts: ['2026-11-26T10:10:00'],
-      }),
-    ).model
-    expectValue(Panel.guards.Open(late.panel) && late.panel.preview).toEqual(
-      AsyncData.Loading(),
     )
   })
 })

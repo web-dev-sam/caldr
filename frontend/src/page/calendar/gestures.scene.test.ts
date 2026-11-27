@@ -12,6 +12,7 @@ import {
   selector,
   text,
   withViewInputs,
+  within,
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
@@ -46,6 +47,10 @@ const view = withViewInputs(pageView, {
 })()
 
 const dentistButton = role('button', { name: 'Dentist, 09:00–09:30' })
+const dentistBlock = within(
+  role('list', { name: 'Events on Thu 26' }),
+  role('listitem'),
+)
 
 const located = (day: number, minute: number) =>
   Command.resolve(
@@ -161,7 +166,7 @@ describe('gestures on the time grid', () => {
       { update, view },
       given(modifyFields(weekShown, { gesture: () => dentistLifted })),
       expect(selector('.touch-none.pointer-events-auto')).toExist(),
-      expect(selector('.opacity-0')).toExist(),
+      expect(dentistBlock).toHaveClass('opacity-0'),
       expect(dentistButton).toExist(),
       expect(role('status')).toHaveText('Dentist lifted, 09:00–09:30'),
     )
@@ -183,7 +188,7 @@ describe('gestures on the time grid', () => {
         }),
       ),
       expect(selector('.touch-none.pointer-events-auto')).toExist(),
-      expect(selector('.opacity-0')).toExist(),
+      expect(dentistBlock).toHaveClass('opacity-0'),
     )
   })
 })
