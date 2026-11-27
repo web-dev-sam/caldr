@@ -12,10 +12,9 @@ calls="$work/notify.jsonl"
 mkdir -p "$data"
 : >"$calls"
 
-build_log="$work/build.log"
-# The Rust binary alone: reminders need no frontend, and its window stays hidden (it points at the dev
-# server, which is not running).
-cargo build -p caldr-app --bin caldr >"$build_log" 2>&1 || { tail -30 "$build_log" >&2; exit 1; }
+# The same debug app `just shot` uses, rebuilt only when a source changed: a plain `cargo build` would
+# replace that binary under a running shot.
+APP_BUILD_LOG="$work/build.log" scripts/app-build
 cargo run --quiet -p caldr-store --example seed -- reminder "$data"
 
 # X11 with software rendering: the virtual display has no GPU and no Wayland.
