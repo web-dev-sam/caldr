@@ -7,6 +7,7 @@ mod grid;
 mod place;
 mod reminder;
 mod repeat;
+mod series;
 
 pub use event::{
     Days, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS, Minutes,
@@ -24,4 +25,8 @@ pub use reminder::{
 pub use repeat::{
     ByWeekday, End, Freq, OccurrenceKey, Repeat, RepeatError, Rule, SeriesSplit, Weekday,
     is_missed, last_start, next_after_completed, next_starts, rekey, split_until, starts,
+};
+pub use series::{
+    Override, PREVIEW_COUNT, Schedule, Scope, SeriesEdit, Slot, delete_scope, edit_scope,
+    edit_series, expand, preview_starts, settle_series,
 };

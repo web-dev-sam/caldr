@@ -7,6 +7,7 @@ import {
   AppErrorSchema,
   ClockSchema,
   ColorSchema,
+  EndSchema,
   EventInputSchema,
   EventPatchSchema,
   EventSchema,
@@ -14,6 +15,9 @@ import {
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
+  RepeatSchema,
+  RuleSchema,
+  ScopeSchema,
   TimeGridSchema,
   TypeSchema,
   WhenInputSchema,
@@ -46,6 +50,22 @@ export type WhenInput = typeof WhenInput.Type
 
 export const Occurrence = OccurrenceSchema
 export type Occurrence = typeof Occurrence.Type
+
+/** How an event repeats: once, by a rule (every N days, weeks, months or years, on chosen weekdays),
+ *  by a cycle (`[true, true, false]` is two days on, one off) or a number of days after the last
+ *  check-off. */
+export const Repeat = RepeatSchema
+export type Repeat = typeof Repeat.Type
+export const Rule = RuleSchema
+export type Rule = typeof Rule.Type
+
+/** When a rule or cycle stops: never, after a date (inclusive), or after a number of times. */
+export const End = EndSchema
+export type End = typeof End.Type
+
+/** Which occurrences of a series a change or a delete is for. */
+export const Scope = ScopeSchema
+export type Scope = typeof Scope.Type
 
 export const TimeGrid = TimeGridSchema
 export type TimeGrid = typeof TimeGrid.Type
@@ -99,6 +119,40 @@ const describeFailure = (rejection: unknown): string =>
                 outOfRange: () => "That date is outside caldr's calendar.",
                 badDate: () => 'Write the date as YYYY-MM-DD.',
                 badTime: () => 'Write the time as HH:MM, 00:00 to 23:59.',
+                invalidRepeat: ({ reason }) =>
+                  Match.value(reason).pipe(
+                    Match.discriminatorsExhaustive('kind')({
+                      noInterval: () =>
+                        'Repeat every 1 or more days, weeks, months or years.',
+                      noCount: () => 'End after at least 1 time.',
+                      cycleLength: ({ min, max }) =>
+                        `A pattern is ${min} to ${max} days long.`,
+                      cycleAllOff: () => 'A pattern needs at least one day on.',
+                      noDays: () =>
+                        'Repeat at least 1 day after it was checked off.',
+                      endAfterCompleted: () =>
+                        "A repeat after checking off doesn't end.",
+                      ordinalNotAllowed: () =>
+                        'Only a monthly or yearly repeat can pick the first, second or last weekday.',
+                      ordinalOutOfRange: ({ max }) =>
+                        `A weekday counts from 1 to ${max}, or back from the end.`,
+                      monthDayWithWeekly: () =>
+                        "A weekly repeat can't pick days of the month.",
+                      monthDayOutOfRange: () =>
+                        'A day of the month is 1 to 31, or counts back from the end.',
+                      monthOutOfRange: () => 'A month is 1 to 12.',
+                      setPosOutOfRange: () =>
+                        'A position is 1 to 366, or counts back from the end.',
+                    }),
+                  ),
+                noSuchOccurrence: () =>
+                  'That occurrence is no longer part of the series.',
+                notCompletable: () =>
+                  "This event can't be checked off: make it completable first.",
+                repeatForOne: () =>
+                  'A change to the repeat, its end or checking off applies to this and following, or to all.',
+                moveNeedsNewDays: () =>
+                  'Moving the whole series to another day needs new repeat days.',
               }),
             ),
           noSuchEvent: () => 'That event no longer exists.',
@@ -107,6 +161,7 @@ const describeFailure = (rejection: unknown): string =>
           couldNotOpenMaps: () => "Couldn't open the map.",
           notALink: () => 'caldr opens only web and email links.',
           couldNotOpenLink: () => "Couldn't open the link.",
+          couldNotChangeStartAtLogin: () => "Couldn't change start at login.",
         }),
       ),
   })
@@ -124,6 +179,32 @@ const call = <A>(
       ),
     ),
   )
+
+/** A repeat as the generated commands take it: their arrays are mutable, the schemas' readonly. */
+const sendableRepeat = (repeat: Repeat) =>
+  Match.value(repeat).pipe(
+    Match.discriminatorsExhaustive('kind')({
+      none: none => none,
+      rule: rule => ({
+        ...rule,
+        byWeekday: [...rule.byWeekday],
+        byMonthDay: [...rule.byMonthDay],
+        byMonth: [...rule.byMonth],
+        bySetPos: [...rule.bySetPos],
+      }),
+      cycle: cycle => ({ ...cycle, pattern: [...cycle.pattern] }),
+      afterCompleted: afterCompleted => afterCompleted,
+    }),
+  )
+
+/** `fields` with their repeat, if any, made sendable. */
+const withSendableRepeat = <F extends { readonly repeat?: Repeat | null }>({
+  repeat,
+  ...rest
+}: F) =>
+  repeat === undefined
+    ? rest
+    : { ...rest, repeat: repeat === null ? null : sendableRepeat(repeat) }
 
 export const listTypes = call(Types, () => commands.listTypes())
 
@@ -143,16 +224,63 @@ export const occurrences = (view: GridView, date: string) =>
   call(TimeGrid, () => commands.occurrences(view, date))
 
 export const addEvent = (event: EventInput) =>
-  call(EventSchema, () => commands.addEvent(event))
+  call(EventSchema, () => commands.addEvent(withSendableRepeat(event)))
 
+/** Changes the whole event; for a series, a new start moves its single changes and check-offs too. */
 export const updateEvent = (id: string, patch: EventPatch) =>
-  call(EventSchema, () => commands.updateEvent(id, patch))
+  call(EventSchema, () => commands.updateEvent(id, withSendableRepeat(patch)))
 
 export const deleteEvent = (id: string) =>
   call(Schema.Null, () => commands.deleteEvent(id))
 
 export const restoreEvent = (id: string) =>
   call(Schema.Null, () => commands.restoreEvent(id))
+
+/** Checks off one occurrence, named by its `key` as the occurrence came. */
+export const completeOccurrence = (id: string, key: string) =>
+  call(Schema.Null, () => commands.completeOccurrence(id, key))
+
+export const uncompleteOccurrence = (id: string, key: string) =>
+  call(Schema.Null, () => commands.uncompleteOccurrence(id, key))
+
+/** Changes one occurrence of a series, it and the ones after it, or all of them. `patch.when` is
+ *  where this occurrence goes; for `all`, the series moves as far. */
+export const editOccurrence = (
+  id: string,
+  key: string,
+  scope: Scope,
+  patch: EventPatch,
+) =>
+  call(Schema.Null, () =>
+    commands.editOccurrence(id, key, scope, withSendableRepeat(patch)),
+  )
+
+/** Skips one occurrence, ends the series before it, or deletes the whole event. Undo with
+ *  `restoreOccurrence`, `updateEvent` with the occurrence's `repeatEnd` as `end`, or
+ *  `restoreEvent`. */
+export const deleteOccurrence = (id: string, key: string, scope: Scope) =>
+  call(Schema.Null, () => commands.deleteOccurrence(id, key, scope))
+
+export const restoreOccurrence = (id: string, key: string) =>
+  call(Schema.Null, () => commands.restoreOccurrence(id, key))
+
+/** The repeat editor's preview: the first five starts (`YYYY-MM-DDTHH:MM:SS`) of a series beginning
+ *  at `firstStart`, or Rust's refusal of the repeat as a sentence. `lastCompletion`
+ *  (`YYYY-MM-DD`) places the one pending start of a repeat after checking off. */
+export const previewRepeat = (
+  repeat: Repeat,
+  end: End,
+  firstStart: string,
+  lastCompletion: string | null,
+) =>
+  call(Schema.Array(Schema.String), () =>
+    commands.previewRepeat(
+      sendableRepeat(repeat),
+      end,
+      firstStart,
+      lastCompletion,
+    ),
+  )
 
 /** Suggestions for the location field. Ask once typing has paused for 250 ms: Rust searches online
  *  from 3 characters on, under a public service's fair-use terms, and answers shorter queries from past

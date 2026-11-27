@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::TypeId;
 use crate::event::{Event, EventId, Timing, Title, When};
 use crate::place::Place;
+use crate::repeat::{End, OccurrenceKey, Repeat};
+use crate::series::Slot;
 
 /// A view of the calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -117,10 +119,10 @@ impl DayRange {
 /// A [`DayRange`] resolved on the home zone's clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
-    from: Timestamp,
-    to: Timestamp,
-    first: Date,
-    end: Date,
+    pub(crate) from: Timestamp,
+    pub(crate) to: Timestamp,
+    pub(crate) first: Date,
+    pub(crate) end: Date,
 }
 
 impl Window {
@@ -136,15 +138,32 @@ impl Window {
     }
 }
 
-/// One event on the grid's days, with the display fields the grid and the editor need.
+/// One occurrence of an event on the grid's days, with the display fields the grid and the editor
+/// need: an override's changes are already applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags the grid and the editor read one by one, as sent"
+)]
 pub struct Occurrence {
     pub event_id: EventId,
+    /// Names this occurrence to the series commands: its original start, before any move.
+    pub key: OccurrenceKey,
     pub type_id: TypeId,
     pub title: Title,
-    /// As the event was set: on its own zone's clock.
+    /// As this occurrence happens: on its own zone's clock.
     pub when: When,
+    /// Whether the event repeats, so a change asks "this one, this and following, or all".
+    pub series: bool,
+    /// The event's repeat and when it ends, for the editor.
+    pub repeat: Repeat,
+    pub repeat_end: End,
+    /// It can be checked off.
+    pub completable: bool,
+    pub completed: bool,
+    /// Completable, not completed, and over.
+    pub missed: bool,
     pub location: Option<Place>,
     pub description: String,
     /// On the home zone's clock; an all-day event runs from its first midnight to the one after its last
@@ -154,22 +173,39 @@ pub struct Occurrence {
 }
 
 impl Occurrence {
+    /// The occurrence of `event` at `slot`, with the override at its key applied.
     #[must_use]
-    pub fn new(event: Event, timing: &Timing, home: &TimeZone) -> Self {
-        let (start, end) = match *timing {
+    pub fn new(event: &Event, slot: &Slot, home: &TimeZone) -> Self {
+        let (start, end) = match slot.timing {
             Timing::Timed { start, end } => (home.to_datetime(start), home.to_datetime(end)),
             Timing::AllDay { first, end } => (
                 first.to_datetime(Time::midnight()),
                 end.to_datetime(Time::midnight()),
             ),
         };
+        let changed = event.overrides.get(&slot.key);
         Self {
             event_id: event.id,
-            type_id: event.type_id,
-            title: event.title,
-            when: event.when,
-            location: event.location,
-            description: event.description,
+            key: slot.key,
+            type_id: changed
+                .and_then(|changed| changed.type_id)
+                .unwrap_or(event.type_id),
+            title: changed
+                .and_then(|changed| changed.title.clone())
+                .unwrap_or_else(|| event.title.clone()),
+            when: slot.when.clone(),
+            series: event.repeat != Repeat::None,
+            repeat: event.repeat.clone(),
+            repeat_end: event.end,
+            completable: event.completable,
+            completed: slot.completed,
+            missed: slot.missed,
+            location: changed
+                .and_then(|changed| changed.location.clone())
+                .unwrap_or_else(|| event.location.clone()),
+            description: changed
+                .and_then(|changed| changed.description.clone())
+                .unwrap_or_else(|| event.description.clone()),
             start,
             // NOTE: a short event starting in the repeated hour of a fall-back night can end earlier on
             // the clock than it starts (02:50 + 30 min is 02:20); it is shown at its start.
@@ -403,29 +439,25 @@ mod tests {
     use super::*;
     use crate::event::tests::TestZones;
     use crate::event::{EventInput, WhenInput};
+    use crate::series::expand;
 
     const HOME: &str = "Europe/Amsterdam";
 
     fn event(number: u128, title: &str, when: WhenInput, zones: &TestZones) -> Event {
-        let fields = EventInput {
+        EventInput {
             type_id: Some(TypeId::new(Uuid::from_u128(1))),
             title: title.to_owned(),
             when,
+            repeat: None,
+            end: None,
+            completable: None,
             location: String::new(),
             location_lat_lon: None,
             description: String::new(),
         }
         .check(zones)
-        .unwrap();
-        Event {
-            id: EventId::new(Uuid::from_u128(number)),
-            type_id: fields.type_id,
-            title: fields.title,
-            when: fields.when,
-            location: fields.location,
-            description: fields.description,
-            deleted_at: None,
-        }
+        .unwrap()
+        .into_event(EventId::new(Uuid::from_u128(number)))
     }
 
     fn timed(start: DateTime, zone: &str, duration: u32) -> WhenInput {
@@ -443,12 +475,7 @@ mod tests {
         let window = view.range(on, Weekday::Monday).window(&home);
         let occurrences = events
             .into_iter()
-            .filter_map(|event| {
-                let timing = event.when.timing(zones)?;
-                window
-                    .holds(&timing)
-                    .then(|| Occurrence::new(event, &timing, &home))
-            })
+            .flat_map(|event| expand(&event, &window, Timestamp::UNIX_EPOCH, zones, &home))
             .collect();
         TimeGrid::lay_out(view, on, view.range(on, Weekday::Monday), occurrences)
     }

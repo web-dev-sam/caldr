@@ -29,7 +29,17 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("notALink")
 }), Schema.Struct({
 	kind: Schema.Literal("couldNotOpenLink")
+}), Schema.Struct({
+	kind: Schema.Literal("couldNotChangeStartAtLogin")
+}), Schema.Struct({
+	kind: Schema.Literal("couldNotSaveSetting"),
+	message: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 })]);
+
+export const ByWeekdaySchema = Schema.Struct({
+	ordinal: Schema.NullOr(Schema.Int),
+	weekday: Schema.suspend(() => WeekdaySchema)
+});
 
 export const ClockSchema = Schema.Struct({
 	now: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
@@ -40,11 +50,24 @@ export const ColorSchema = Schema.Union([Schema.Literal("slate"), Schema.Literal
 
 export const DaysSchema = Schema.Int;
 
+export const EndSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("never")
+}), Schema.Struct({
+	kind: Schema.Literal("until"),
+	date: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+}), Schema.Struct({
+	kind: Schema.Literal("count"),
+	count: Schema.Int
+})]);
+
 export const EventSchema = Schema.Struct({
 	id: Schema.suspend(() => EventIdSchema),
 	typeId: Schema.suspend(() => TypeIdSchema),
 	title: Schema.suspend(() => TitleSchema),
 	when: Schema.suspend(() => WhenSchema),
+	repeat: Schema.suspend(() => RepeatSchema),
+	end: Schema.suspend(() => EndSchema),
+	completable: Schema.Boolean,
 	location: Schema.NullOr(Schema.suspend(() => PlaceSchema)),
 	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	deletedAt: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
@@ -73,6 +96,17 @@ export const EventErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("badDate")
 }), Schema.Struct({
 	kind: Schema.Literal("badTime")
+}), Schema.Struct({
+	kind: Schema.Literal("invalidRepeat"),
+	reason: Schema.suspend(() => RepeatErrorSchema)
+}), Schema.Struct({
+	kind: Schema.Literal("noSuchOccurrence")
+}), Schema.Struct({
+	kind: Schema.Literal("notCompletable")
+}), Schema.Struct({
+	kind: Schema.Literal("repeatForOne")
+}), Schema.Struct({
+	kind: Schema.Literal("moveNeedsNewDays")
 })]);
 
 export const EventIdSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
@@ -81,6 +115,9 @@ export const EventInputSchema = Schema.Struct({
 	typeId: Schema.NullOr(Schema.suspend(() => TypeIdSchema)),
 	title: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	when: Schema.suspend(() => WhenInputSchema),
+	repeat: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => RepeatSchema))),
+	end: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => EndSchema))),
+	completable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	location: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	locationLatLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema))),
 	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
@@ -90,10 +127,15 @@ export const EventPatchSchema = Schema.Struct({
 	typeId: Schema.NullOr(Schema.suspend(() => TypeIdSchema)),
 	title: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
 	when: Schema.NullOr(Schema.suspend(() => WhenInputSchema)),
+	repeat: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => RepeatSchema))),
+	end: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => EndSchema))),
+	completable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	location: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
 	locationLatLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema))),
 	description: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
+
+export const FreqSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week"), Schema.Literal("month"), Schema.Literal("year")]);
 
 export const GridViewSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week"), Schema.Literal("month")]);
 
@@ -113,14 +155,23 @@ export const NameErrorSchema = Schema.Union([Schema.Struct({
 
 export const OccurrenceSchema = Schema.Struct({
 	eventId: Schema.suspend(() => EventIdSchema),
+	key: Schema.suspend(() => OccurrenceKeySchema),
 	typeId: Schema.suspend(() => TypeIdSchema),
 	title: Schema.suspend(() => TitleSchema),
 	when: Schema.suspend(() => WhenSchema),
+	series: Schema.Boolean,
+	repeat: Schema.suspend(() => RepeatSchema),
+	repeatEnd: Schema.suspend(() => EndSchema),
+	completable: Schema.Boolean,
+	completed: Schema.Boolean,
+	missed: Schema.Boolean,
 	location: Schema.NullOr(Schema.suspend(() => PlaceSchema)),
 	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	start: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	end: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 });
+
+export const OccurrenceKeySchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
 
 export const PlaceSchema = Schema.Struct({
 	label: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
@@ -139,11 +190,77 @@ export const PlaceSuggestionsSchema = Schema.Struct({
 	offline: Schema.Boolean
 });
 
+export const RepeatSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("none")
+}), Schema.Struct({
+	kind: Schema.Literal("rule"),
+	freq: Schema.suspend(() => FreqSchema),
+	interval: Schema.Int,
+	byWeekday: Schema.Array(Schema.suspend(() => ByWeekdaySchema)),
+	byMonthDay: Schema.Array(Schema.Int),
+	byMonth: Schema.Array(Schema.Int),
+	bySetPos: Schema.Array(Schema.Int),
+	weekStart: Schema.suspend(() => WeekdaySchema)
+}), Schema.Struct({
+	kind: Schema.Literal("cycle"),
+	pattern: Schema.Array(Schema.Boolean)
+}), Schema.Struct({
+	kind: Schema.Literal("afterCompleted"),
+	days: Schema.Int
+})]);
+
+export const RepeatErrorSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("noInterval")
+}), Schema.Struct({
+	kind: Schema.Literal("noCount")
+}), Schema.Struct({
+	kind: Schema.Literal("cycleLength"),
+	min: Schema.Int,
+	max: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("cycleAllOff")
+}), Schema.Struct({
+	kind: Schema.Literal("noDays")
+}), Schema.Struct({
+	kind: Schema.Literal("endAfterCompleted")
+}), Schema.Struct({
+	kind: Schema.Literal("ordinalNotAllowed")
+}), Schema.Struct({
+	kind: Schema.Literal("ordinalOutOfRange"),
+	max: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("monthDayWithWeekly")
+}), Schema.Struct({
+	kind: Schema.Literal("monthDayOutOfRange")
+}), Schema.Struct({
+	kind: Schema.Literal("monthOutOfRange")
+}), Schema.Struct({
+	kind: Schema.Literal("setPosOutOfRange")
+})]);
+
 export const ResultSchema = <T extends Schema.Constraint, E extends Schema.Constraint>(T: T, E: E) => Schema.Union([Schema.Struct({
 	Ok: T
 }), Schema.Struct({
 	Err: E
 })]);
+
+export const RuleSchema = Schema.Struct({
+	freq: Schema.suspend(() => FreqSchema),
+	interval: Schema.Int,
+	byWeekday: Schema.Array(Schema.suspend(() => ByWeekdaySchema)),
+	byMonthDay: Schema.Array(Schema.Int),
+	byMonth: Schema.Array(Schema.Int),
+	bySetPos: Schema.Array(Schema.Int),
+	weekStart: Schema.suspend(() => WeekdaySchema)
+});
+
+export const ScopeSchema = Schema.Union([Schema.Literal("this"), Schema.Literal("following"), Schema.Literal("all")]);
+
+export const SettingsSchema = Schema.Struct({
+	closeToTray: Schema.Boolean,
+	startAtLogin: Schema.Boolean,
+	desktop: Schema.Boolean
+});
 
 export const TimeGridSchema = Schema.Struct({
 	view: Schema.suspend(() => GridViewSchema),
@@ -177,6 +294,8 @@ export const TypeSchema = Schema.Struct({
 export const TypeIdSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
 
 export const TypeNameSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
+
+export const WeekdaySchema = Schema.Union([Schema.Literal("monday"), Schema.Literal("tuesday"), Schema.Literal("wednesday"), Schema.Literal("thursday"), Schema.Literal("friday"), Schema.Literal("saturday"), Schema.Literal("sunday")]);
 
 export const WhenSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("timed"),

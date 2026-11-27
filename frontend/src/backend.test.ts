@@ -6,17 +6,23 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import {
   addEvent,
   addType,
+  completeOccurrence,
   deleteEvent,
+  deleteOccurrence,
+  editOccurrence,
   listTypes,
   nowAndZone,
   occurrences,
   openLink,
   openPlace,
   palette,
+  previewRepeat,
   recolorType,
   renameType,
   restoreEvent,
+  restoreOccurrence,
   searchPlaces,
+  uncompleteOccurrence,
   updateEvent,
 } from './backend'
 
@@ -107,6 +113,22 @@ describe('backend', () => {
         zone: 'Europe/Amsterdam',
         duration: 30,
       },
+      series: true,
+      key: '2026-11-26T09:00:00',
+      repeat: {
+        kind: 'rule',
+        freq: 'week',
+        interval: 1,
+        byWeekday: [{ ordinal: null, weekday: 'thursday' }],
+        byMonthDay: [],
+        byMonth: [],
+        bySetPos: [],
+        weekStart: 'monday',
+      },
+      repeatEnd: { kind: 'until', date: '2027-03-01' },
+      completable: true,
+      completed: false,
+      missed: true,
       location: null,
       description: '',
       start: '2026-11-26T09:00:00',
@@ -153,6 +175,9 @@ describe('backend', () => {
             typeId: work.id,
             title: 'Lunch',
             when: { kind: 'allDay', start: '2026-11-26', days: 1 },
+            repeat: { kind: 'afterCompleted', days: 3 },
+            end: { kind: 'never' },
+            completable: true,
             location: null,
             description: '',
             deletedAt: null,
@@ -278,4 +303,118 @@ describe('backend', () => {
       Effect.runPromise(Effect.flip(openLink('file:///etc/passwd'))),
     ).resolves.toBe('caldr opens only web and email links.')
   })
+
+  test('an occurrence is checked off, changed and deleted by its key and scope', async () => {
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return null
+    })
+    const key = '2026-11-26T09:00:00'
+    const patch = {
+      typeId: null,
+      title: 'Long run',
+      when: null,
+      location: null,
+      description: null,
+    }
+    await Effect.runPromise(completeOccurrence('e1', key))
+    await Effect.runPromise(uncompleteOccurrence('e1', key))
+    await Effect.runPromise(editOccurrence('e1', key, 'following', patch))
+    await Effect.runPromise(deleteOccurrence('e1', key, 'this'))
+    await Effect.runPromise(restoreOccurrence('e1', key))
+    expect(sent).toEqual([
+      ['complete_occurrence', { id: 'e1', key }],
+      ['uncomplete_occurrence', { id: 'e1', key }],
+      ['edit_occurrence', { id: 'e1', key, scope: 'following', patch }],
+      ['delete_occurrence', { id: 'e1', key, scope: 'this' }],
+      ['restore_occurrence', { id: 'e1', key }],
+    ])
+  })
+
+  test("a repeat's preview is its next dates, or Rust's refusal as a sentence", async () => {
+    const dates = ['2026-11-26T18:30:00', '2026-12-01T18:30:00']
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return dates
+    })
+    const cycle = { kind: 'cycle' as const, pattern: [true, true, false] }
+    await expect(
+      Effect.runPromise(
+        previewRepeat(cycle, { kind: 'never' }, '2026-11-26T18:30', null),
+      ),
+    ).resolves.toEqual(dates)
+    expect(sent).toEqual([
+      [
+        'preview_repeat',
+        {
+          repeat: cycle,
+          end: { kind: 'never' },
+          firstStart: '2026-11-26T18:30',
+          lastCompletion: null,
+        },
+      ],
+    ])
+    mockIPC(() => {
+      throw {
+        kind: 'invalidEvent',
+        reason: {
+          kind: 'invalidRepeat',
+          reason: { kind: 'cycleLength', min: 2, max: 60 },
+        },
+      }
+    })
+    await expect(
+      Effect.runPromise(
+        Effect.flip(
+          previewRepeat(
+            { kind: 'cycle', pattern: [true] },
+            { kind: 'never' },
+            '2026-11-26T18:30',
+            null,
+          ),
+        ),
+      ),
+    ).resolves.toBe('A pattern is 2 to 60 days long.')
+  })
+
+  test("Rust's series refusals read as sentences", async () => {
+    const sentences: Array<string> = []
+    for (const reason of [
+      { kind: 'invalidRepeat', reason: { kind: 'noInterval' } },
+      { kind: 'invalidRepeat', reason: { kind: 'noCount' } },
+      { kind: 'invalidRepeat', reason: { kind: 'endAfterCompleted' } },
+      {
+        kind: 'invalidRepeat',
+        reason: { kind: 'ordinalOutOfRange', max: 5 },
+      },
+      { kind: 'noSuchOccurrence' },
+      { kind: 'notCompletable' },
+      { kind: 'repeatForOne' },
+      { kind: 'moveNeedsNewDays' },
+    ]) {
+      mockIPC(() => {
+        throw { kind: 'invalidEvent', reason }
+      })
+      sentences.push(
+        await Effect.runPromise(
+          Effect.flip(completeOccurrence('e1', '2026-11-26T09:00:00')),
+        ),
+      )
+    }
+    expect(sentences).toEqual([
+      'Repeat every 1 or more days, weeks, months or years.',
+      'End after at least 1 time.',
+      "A repeat after checking off doesn't end.",
+      'A weekday counts from 1 to 5, or back from the end.',
+      'That occurrence is no longer part of the series.',
+      "This event can't be checked off: make it completable first.",
+      'A change to the repeat, its end or checking off applies to this and following, or to all.',
+      'Moving the whole series to another day needs new repeat days.',
+    ])
+  })
+    await expect(Effect.runPromise(setCloseToTray(true))).resolves.toEqual(
+      settings,
+    )
 })

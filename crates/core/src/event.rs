@@ -2,6 +2,8 @@
 //! a zone name; turning them into instants needs the zone database, which the caller passes in as
 //! [`Zones`].
 
+use std::collections::BTreeMap;
+
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Span, Timestamp};
@@ -10,6 +12,8 @@ use uuid::Uuid;
 
 use crate::TypeId;
 use crate::place::{LatLon, Place};
+use crate::repeat::{End, OccurrenceKey, Repeat, RepeatError};
+use crate::series::{Override, check_series};
 
 /// Identity of an event on every device; minted once by whoever creates it.
 #[derive(
@@ -59,6 +63,19 @@ pub enum EventError {
     BadDate,
     #[error("a time reads HH:MM on the 24-hour clock")]
     BadTime,
+    #[error("{reason}")]
+    InvalidRepeat { reason: RepeatError },
+    #[error("that occurrence is not part of the series")]
+    NoSuchOccurrence,
+    #[error("only a completable event can be checked off")]
+    NotCompletable,
+    #[error(
+        "a change to the repeat, its end or whether it can be checked off applies to this and \
+         following, or to all"
+    )]
+    RepeatForOne,
+    #[error("moving the whole series to another day needs new repeat days")]
+    MoveNeedsNewDays,
 }
 
 /// An event's title: trimmed, not empty, at most [`Title::MAX_CHARS`] characters.
@@ -221,9 +238,21 @@ pub struct Event {
     pub id: EventId,
     pub type_id: TypeId,
     pub title: Title,
+    /// The first occurrence; the others follow from `repeat`.
     pub when: When,
+    pub repeat: Repeat,
+    pub end: End,
+    /// Its occurrences can be checked off. A repeat after completion is always completable.
+    pub completable: bool,
     pub location: Option<Place>,
     pub description: String,
+    /// Single occurrences changed, moved or skipped, by original start. Their effect reaches the
+    /// frontend through each [`crate::Occurrence`], so they are not sent.
+    #[serde(skip)]
+    pub overrides: BTreeMap<OccurrenceKey, Override>,
+    /// When each checked-off occurrence was checked off, by original start; not sent, as above.
+    #[serde(skip)]
+    pub completions: BTreeMap<OccurrenceKey, Timestamp>,
     /// Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
     /// with an edit made meanwhile on another device.
     pub deleted_at: Option<Timestamp>,
@@ -318,6 +347,15 @@ pub struct EventInput {
     pub type_id: Option<TypeId>,
     pub title: String,
     pub when: WhenInput,
+    /// Left out for an event that happens once.
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+    /// Left out for a series that never ends.
+    #[serde(default)]
+    pub end: Option<End>,
+    /// Left out for an event that is not checked off; a repeat after completion is completable anyway.
+    #[serde(default)]
+    pub completable: Option<bool>,
     /// Plain text; blank for no place.
     pub location: String,
     /// Where `location` is, when it was picked from location search; left out for a typed place.
@@ -332,29 +370,72 @@ pub struct NewEvent {
     pub type_id: TypeId,
     pub title: Title,
     pub when: When,
+    pub repeat: Repeat,
+    pub end: End,
+    pub completable: bool,
     pub location: Option<Place>,
     pub description: String,
+    /// Carried over when "this and following" splits a series; empty for an event made new.
+    pub overrides: BTreeMap<OccurrenceKey, Override>,
+    pub completions: BTreeMap<OccurrenceKey, Timestamp>,
+}
+
+impl NewEvent {
+    /// The event these fields make under `id`.
+    #[must_use]
+    pub fn into_event(self, id: EventId) -> Event {
+        Event {
+            id,
+            type_id: self.type_id,
+            title: self.title,
+            when: self.when,
+            repeat: self.repeat,
+            end: self.end,
+            completable: self.completable,
+            location: self.location,
+            description: self.description,
+            overrides: self.overrides,
+            completions: self.completions,
+            deleted_at: None,
+        }
+    }
 }
 
 impl EventInput {
     pub fn check(self, zones: &(impl Zones + ?Sized)) -> Result<NewEvent, EventError> {
+        let (repeat, end, completable) = check_series(
+            self.repeat.unwrap_or_default(),
+            self.end.unwrap_or_default(),
+            self.completable.unwrap_or(false),
+        )?;
         Ok(NewEvent {
             type_id: self.type_id.ok_or(EventError::NoType)?,
             title: Title::parse(&self.title)?,
             when: self.when.check(zones)?,
+            repeat,
+            end,
+            completable,
             location: Place::parse(&self.location, self.location_lat_lon),
             description: self.description,
+            overrides: BTreeMap::new(),
+            completions: BTreeMap::new(),
         })
     }
 }
 
-/// The fields of an edit; one sent as `null` stays as it is.
+/// The fields of an edit; one sent as `null` or left out stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPatch {
     pub type_id: Option<TypeId>,
     pub title: Option<String>,
     pub when: Option<WhenInput>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
+    #[serde(default)]
+    pub end: Option<End>,
+    #[serde(default)]
+    pub completable: Option<bool>,
     /// Blank removes the place.
     pub location: Option<String>,
     /// Where `location` is, when it was picked from location search; left out for a typed place, and
@@ -364,12 +445,16 @@ pub struct EventPatch {
     pub description: Option<String>,
 }
 
-/// An edit, checked; a field left `None` is not written.
+/// An edit, checked field by field; a field left `None` is not written. Whether the repeat and its
+/// end go together is checked against the event they change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventChange {
     pub type_id: Option<TypeId>,
     pub title: Option<Title>,
     pub when: Option<When>,
+    pub repeat: Option<Repeat>,
+    pub end: Option<End>,
+    pub completable: Option<bool>,
     /// `Some(None)` removes the place.
     pub location: Option<Option<Place>>,
     pub description: Option<String>,
@@ -381,6 +466,9 @@ impl EventPatch {
             type_id: self.type_id,
             title: self.title.as_deref().map(Title::parse).transpose()?,
             when: self.when.map(|when| when.check(zones)).transpose()?,
+            repeat: self.repeat,
+            end: self.end,
+            completable: self.completable,
             location: self
                 .location
                 .as_deref()
@@ -510,17 +598,89 @@ pub(crate) mod tests {
         );
     }
 
+    fn input(when: WhenInput) -> EventInput {
+        EventInput {
+            type_id: Some(TypeId::new(Uuid::from_u128(1))),
+            title: "Dentist".to_owned(),
+            when,
+            repeat: None,
+            end: None,
+            completable: None,
+            location: String::new(),
+            location_lat_lon: None,
+            description: String::new(),
+        }
+    }
+
     #[test]
     fn a_new_event_without_a_type_is_refused() {
         let input = EventInput {
             type_id: None,
-            title: "Dentist".to_owned(),
-            when: timed(date(2026, 11, 26).at(9, 0, 0, 0), "UTC", 20),
-            location: String::new(),
-            location_lat_lon: None,
-            description: String::new(),
+            ..input(timed(date(2026, 11, 26).at(9, 0, 0, 0), "UTC", 20))
         };
         assert_eq!(input.check(&TestZones::new()), Err(EventError::NoType));
+    }
+
+    #[test]
+    fn a_new_event_left_without_series_fields_happens_once() {
+        let sent = serde_json::json!({
+            "typeId": "00000000-0000-4000-8000-000000000001",
+            "title": "Dentist",
+            "when": { "kind": "allDay", "date": "2026-11-26", "days": 1 },
+            "location": "",
+            "description": "",
+        });
+        let new = serde_json::from_value::<EventInput>(sent)
+            .unwrap()
+            .check(&TestZones::new())
+            .unwrap();
+        assert_eq!(
+            (new.repeat, new.end, new.completable),
+            (Repeat::None, End::Never, false)
+        );
+    }
+
+    #[test]
+    fn a_repeat_is_checked_with_its_end_and_settles_what_follows_from_it() {
+        let zones = TestZones::new();
+        let when = || WhenInput::AllDay {
+            date: "2026-11-26".to_owned(),
+            days: 1,
+        };
+        let with = |repeat: Repeat, end: End| {
+            EventInput {
+                repeat: Some(repeat),
+                end: Some(end),
+                ..input(when())
+            }
+            .check(&zones)
+        };
+        assert_eq!(
+            with(
+                Repeat::Rule(crate::Rule::every(crate::Freq::Day, 0)),
+                End::Never
+            ),
+            Err(EventError::InvalidRepeat {
+                reason: RepeatError::NoInterval
+            })
+        );
+        let merged = with(Repeat::AfterCompleted { days: 3 }, End::Count { count: 2 }).unwrap();
+        assert_eq!(
+            merged.end,
+            End::Never,
+            "a repeat after completion has no end"
+        );
+        let watering = with(Repeat::AfterCompleted { days: 3 }, End::Never).unwrap();
+        assert!(
+            watering.completable,
+            "a repeat after completion is completable"
+        );
+        let once = with(Repeat::None, End::Count { count: 4 }).unwrap();
+        assert_eq!(
+            once.end,
+            End::Never,
+            "an event that happens once has no end"
+        );
     }
 
     #[test]

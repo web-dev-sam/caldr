@@ -46,6 +46,7 @@ impl From<StoreError> for AppError {
         match error {
             StoreError::NoSuchType { .. } => return Self::NoSuchType,
             StoreError::NoSuchEvent { .. } => return Self::NoSuchEvent,
+            StoreError::Refused(reason) => return Self::InvalidEvent { reason },
             _ => {}
         }
         eprintln!("caldr storage: {error}");

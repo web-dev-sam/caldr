@@ -19,6 +19,27 @@ export const commands = {
 	updateEvent: (id: EventId, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("update_event", { id, patch }, options),
 	deleteEvent: (id: EventId, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_event", { id }, options),
 	restoreEvent: (id: EventId, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_event", { id }, options),
+	/**  Checks off one occurrence of a completable event, `key` naming it as the occurrence says. */
+	completeOccurrence: (id: EventId, key: OccurrenceKey, options?: InvokeOptions) => __TAURI_INVOKE<null>("complete_occurrence", { id, key }, options),
+	uncompleteOccurrence: (id: EventId, key: OccurrenceKey, options?: InvokeOptions) => __TAURI_INVOKE<null>("uncomplete_occurrence", { id, key }, options),
+	/**
+	 *  Changes one occurrence of a series, it and the ones after it, or all of them; `patch` as for
+	 *  `update_event`, its `when` being where this occurrence goes.
+	 */
+	editOccurrence: (id: EventId, key: OccurrenceKey, scope: Scope, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("edit_occurrence", { id, key, scope, patch }, options),
+	/**
+	 *  Skips one occurrence of a series, ends the series before it, or deletes the whole event. Undo:
+	 *  `restore_occurrence`, `update_event` with the occurrence's `repeatEnd` as `end`, or
+	 *  `restore_event`.
+	 */
+	deleteOccurrence: (id: EventId, key: OccurrenceKey, scope: Scope, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_occurrence", { id, key, scope }, options),
+	/**  Undoes skipping one occurrence. */
+	restoreOccurrence: (id: EventId, key: OccurrenceKey, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_occurrence", { id, key }, options),
+	/**
+	 *  The repeat editor's preview: the first starts of a series beginning at `first_start`, or Rust's
+	 *  refusal of the repeat and its end.
+	 */
+	previewRepeat: (repeat: Repeat_Deserialize, end: End, firstStart: string, lastCompletion: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("preview_repeat", { repeat, end, firstStart, lastCompletion }, options),
 	/**
 	 *  The location field's suggestions for `query`: past places, and from 3 characters on Photon's results
 	 *  too. The frontend asks once typing has paused for 250 ms.
@@ -31,6 +52,18 @@ export const commands = {
 	openPlace: (place: Place_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_place", { place }, options),
 	/**  Opens a link from a description in the browser or mail app: `http`, `https` and `mailto` only. */
 	openLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_link", { url }, options),
+	/**  This device's settings, as `device.json` holds them (its defaults when it is missing or unreadable). */
+	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("settings", undefined, options),
+	/**
+	 *  Whether closing the window keeps caldr running in the tray (desktop). Answers every setting: a
+	 *  file mended since caldr started is read again first, so another setting may have changed too.
+	 */
+	setCloseToTray: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_close_to_tray", { on }, options),
+	/**
+	 *  Registers or removes caldr as a program the system starts at login, then keeps the choice; if it
+	 *  cannot be kept, the system's registration is put back as it was. Answers every setting.
+	 */
+	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_start_at_login", { on }, options),
 };
 
 /* Types */
@@ -76,7 +109,35 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  Only web and email links are opened. */
 { kind: "notALink" } | 
 /**  The system would not open the browser or the mail app. */
-{ kind: "couldNotOpenLink" };
+{ kind: "couldNotOpenLink" } | 
+/**  The system would not add or remove caldr from the programs started at login. */
+{ kind: "couldNotChangeStartAtLogin" } | 
+/**  This device's settings file could not be written, or was unreadable and is left as it is. */
+{ kind: "couldNotSaveSetting"; message: string };
+
+/**
+ *  A weekday a rule picks (RFC 5545 `BYDAY`), optionally the nth one: `2` is the second, `-1` the
+ *  last, counted in the month for monthly rules and for yearly rules with months, else in the year.
+ */
+export type ByWeekday = ByWeekday_Serialize | ByWeekday_Deserialize;
+
+/**
+ *  A weekday a rule picks (RFC 5545 `BYDAY`), optionally the nth one: `2` is the second, `-1` the
+ *  last, counted in the month for monthly rules and for yearly rules with months, else in the year.
+ */
+export type ByWeekday_Deserialize = {
+	ordinal?: number | null,
+	weekday: Weekday,
+};
+
+/**
+ *  A weekday a rule picks (RFC 5545 `BYDAY`), optionally the nth one: `2` is the second, `-1` the
+ *  last, counted in the month for monthly rules and for yearly rules with months, else in the year.
+ */
+export type ByWeekday_Serialize = {
+	ordinal: number | null,
+	weekday: Weekday,
+};
 
 /**  The time on the home zone's clock, and that zone: where new events are set. */
 export type Clock = {
@@ -90,10 +151,17 @@ export type Color = "slate" | "red" | "orange" | "amber" | "green" | "teal" | "b
 /**  How many days an all-day event covers: at least one, at most [`MAX_DAYS`]. */
 export type Days = number;
 
+/**  When a [`Repeat::Rule`] or [`Repeat::Cycle`] series stops. Never set for the other kinds. */
+export type End = { kind: "never" } | 
+/**  The last date an occurrence may start on, inclusive. */
+{ kind: "until"; date: string } | 
+/**  How many occurrences the series has, counted from its first. */
+{ kind: "count"; count: number };
+
 export type Event = Event_Serialize | Event_Deserialize;
 
 /**  Why an event's fields were refused. */
-export type EventError = { kind: "emptyTitle" } | { kind: "noType" } | { kind: "titleTooLong"; max: number } | { kind: "noDuration" } | { kind: "noDays" } | { kind: "tooLong"; days: number } | { kind: "unknownZone"; zone: string } | { kind: "outOfRange" } | { kind: "badDate" } | { kind: "badTime" };
+export type EventError = { kind: "emptyTitle" } | { kind: "noType" } | { kind: "titleTooLong"; max: number } | { kind: "noDuration" } | { kind: "noDays" } | { kind: "tooLong"; days: number } | { kind: "unknownZone"; zone: string } | { kind: "outOfRange" } | { kind: "badDate" } | { kind: "badTime" } | { kind: "invalidRepeat"; reason: RepeatError } | { kind: "noSuchOccurrence" } | { kind: "notCompletable" } | { kind: "repeatForOne" } | { kind: "moveNeedsNewDays" };
 
 /**  Identity of an event on every device; minted once by whoever creates it. */
 export type EventId = string;
@@ -107,6 +175,12 @@ export type EventInput_Deserialize = {
 	typeId?: TypeId | null,
 	title: string,
 	when: WhenInput,
+	/**  Left out for an event that happens once. */
+	repeat?: Repeat_Deserialize | null,
+	/**  Left out for a series that never ends. */
+	end?: End | null,
+	/**  Left out for an event that is not checked off; a repeat after completion is completable anyway. */
+	completable?: boolean | null,
 	/**  Plain text; blank for no place. */
 	location: string,
 	/**  Where `location` is, when it was picked from location search; left out for a typed place. */
@@ -120,6 +194,12 @@ export type EventInput_Serialize = {
 	typeId: TypeId | null,
 	title: string,
 	when: WhenInput,
+	/**  Left out for an event that happens once. */
+	repeat: Repeat_Serialize | null,
+	/**  Left out for a series that never ends. */
+	end: End | null,
+	/**  Left out for an event that is not checked off; a repeat after completion is completable anyway. */
+	completable: boolean | null,
 	/**  Plain text; blank for no place. */
 	location: string,
 	/**  Where `location` is, when it was picked from location search; left out for a typed place. */
@@ -127,14 +207,17 @@ export type EventInput_Serialize = {
 	description: string,
 };
 
-/**  The fields of an edit; one sent as `null` stays as it is. */
+/**  The fields of an edit; one sent as `null` or left out stays as it is. */
 export type EventPatch = EventPatch_Serialize | EventPatch_Deserialize;
 
-/**  The fields of an edit; one sent as `null` stays as it is. */
+/**  The fields of an edit; one sent as `null` or left out stays as it is. */
 export type EventPatch_Deserialize = {
 	typeId?: TypeId | null,
 	title?: string | null,
 	when?: WhenInput | null,
+	repeat?: Repeat_Deserialize | null,
+	end?: End | null,
+	completable?: boolean | null,
 	/**  Blank removes the place. */
 	location?: string | null,
 	/**
@@ -145,11 +228,14 @@ export type EventPatch_Deserialize = {
 	description?: string | null,
 };
 
-/**  The fields of an edit; one sent as `null` stays as it is. */
+/**  The fields of an edit; one sent as `null` or left out stays as it is. */
 export type EventPatch_Serialize = {
 	typeId: TypeId | null,
 	title: string | null,
 	when: WhenInput | null,
+	repeat: Repeat_Serialize | null,
+	end: End | null,
+	completable: boolean | null,
 	/**  Blank removes the place. */
 	location: string | null,
 	/**
@@ -164,7 +250,12 @@ export type Event_Deserialize = {
 	id: EventId,
 	typeId: TypeId,
 	title: Title,
+	/**  The first occurrence; the others follow from `repeat`. */
 	when: When,
+	repeat: Repeat_Deserialize,
+	end: End,
+	/**  Its occurrences can be checked off. A repeat after completion is always completable. */
+	completable: boolean,
 	location?: Place_Deserialize | null,
 	description: string,
 	/**
@@ -178,7 +269,12 @@ export type Event_Serialize = {
 	id: EventId,
 	typeId: TypeId,
 	title: Title,
+	/**  The first occurrence; the others follow from `repeat`. */
 	when: When,
+	repeat: Repeat_Serialize,
+	end: End,
+	/**  Its occurrences can be checked off. A repeat after completion is always completable. */
+	completable: boolean,
 	location: Place_Serialize | null,
 	description: string,
 	/**
@@ -187,6 +283,9 @@ export type Event_Serialize = {
 	 */
 	deletedAt: string | null,
 };
+
+/**  The unit a [`Rule`] repeats in. */
+export type Freq = "day" | "week" | "month" | "year";
 
 /**  A view of the calendar. */
 export type GridView = "day" | "week" | "month";
@@ -202,16 +301,40 @@ export type Minutes = number;
 
 export type NameError = { kind: "empty" } | { kind: "tooLong"; max: number };
 
-/**  One event on the grid's days, with the display fields the grid and the editor need. */
+/**
+ *  One occurrence of an event on the grid's days, with the display fields the grid and the editor
+ *  need: an override's changes are already applied.
+ */
 export type Occurrence = Occurrence_Serialize | Occurrence_Deserialize;
 
-/**  One event on the grid's days, with the display fields the grid and the editor need. */
+/**
+ *  Names one occurrence of a series by its original start, before any move: the same thing
+ *  `RECURRENCE-ID` names. All-day occurrences start at midnight.
+ */
+export type OccurrenceKey = string;
+
+/**
+ *  One occurrence of an event on the grid's days, with the display fields the grid and the editor
+ *  need: an override's changes are already applied.
+ */
 export type Occurrence_Deserialize = {
 	eventId: EventId,
+	/**  Names this occurrence to the series commands: its original start, before any move. */
+	key: OccurrenceKey,
 	typeId: TypeId,
 	title: Title,
-	/**  As the event was set: on its own zone's clock. */
+	/**  As this occurrence happens: on its own zone's clock. */
 	when: When,
+	/**  Whether the event repeats, so a change asks "this one, this and following, or all". */
+	series: boolean,
+	/**  The event's repeat and when it ends, for the editor. */
+	repeat: Repeat_Deserialize,
+	repeatEnd: End,
+	/**  It can be checked off. */
+	completable: boolean,
+	completed: boolean,
+	/**  Completable, not completed, and over. */
+	missed: boolean,
 	location?: Place_Deserialize | null,
 	description: string,
 	/**
@@ -222,13 +345,28 @@ export type Occurrence_Deserialize = {
 	end: string,
 };
 
-/**  One event on the grid's days, with the display fields the grid and the editor need. */
+/**
+ *  One occurrence of an event on the grid's days, with the display fields the grid and the editor
+ *  need: an override's changes are already applied.
+ */
 export type Occurrence_Serialize = {
 	eventId: EventId,
+	/**  Names this occurrence to the series commands: its original start, before any move. */
+	key: OccurrenceKey,
 	typeId: TypeId,
 	title: Title,
-	/**  As the event was set: on its own zone's clock. */
+	/**  As this occurrence happens: on its own zone's clock. */
 	when: When,
+	/**  Whether the event repeats, so a change asks "this one, this and following, or all". */
+	series: boolean,
+	/**  The event's repeat and when it ends, for the editor. */
+	repeat: Repeat_Serialize,
+	repeatEnd: End,
+	/**  It can be checked off. */
+	completable: boolean,
+	completed: boolean,
+	/**  Completable, not completed, and over. */
+	missed: boolean,
 	location: Place_Serialize | null,
 	description: string,
 	/**
@@ -293,6 +431,110 @@ export type Place_Serialize = {
 	label: string,
 	/**  Absent for a place typed by hand. */
 	latLon?: LatLon,
+};
+
+/**  How an event repeats. */
+export type Repeat = Repeat_Serialize | Repeat_Deserialize;
+
+/**  Why a repeat was refused. */
+export type RepeatError = { kind: "noInterval" } | { kind: "noCount" } | { kind: "cycleLength"; min: number; max: number } | { kind: "cycleAllOff" } | { kind: "noDays" } | { kind: "endAfterCompleted" } | { kind: "ordinalNotAllowed" } | { kind: "ordinalOutOfRange"; max: number } | { kind: "monthDayWithWeekly" } | { kind: "monthDayOutOfRange" } | { kind: "monthOutOfRange" } | { kind: "setPosOutOfRange" };
+
+/**  How an event repeats. */
+export type Repeat_Deserialize = 
+/**  Happens once. */
+({ kind: "none" }) & { days?: never; pattern?: never } | 
+/**  The RFC 5545 subset Google writes or keeps. */
+{
+	kind: "rule",
+} & Rule_Deserialize | 
+/**
+ *  Day `k` after the first date is on when `pattern[k % pattern.len()]`: `[true, true, false]` is
+ *  two days on, one off.
+ */
+({ kind: "cycle"; pattern: boolean[] }) & { days?: never } | 
+/**
+ *  One pending occurrence, `days` after the last completion: see [`next_after_completed`]. Has no
+ *  end.
+ */
+({ kind: "afterCompleted"; days: number }) & { pattern?: never };
+
+/**  How an event repeats. */
+export type Repeat_Serialize = 
+/**  Happens once. */
+({ kind: "none" }) & { days?: never; pattern?: never } | 
+/**  The RFC 5545 subset Google writes or keeps. */
+{
+	kind: "rule",
+} & Rule_Serialize | 
+/**
+ *  Day `k` after the first date is on when `pattern[k % pattern.len()]`: `[true, true, false]` is
+ *  two days on, one off.
+ */
+({ kind: "cycle"; pattern: boolean[] }) & { days?: never } | 
+/**
+ *  One pending occurrence, `days` after the last completion: see [`next_after_completed`]. Has no
+ *  end.
+ */
+({ kind: "afterCompleted"; days: number }) & { pattern?: never };
+
+/**
+ *  An RFC 5545 recurrence rule without its end, limited to the parts Google writes or keeps. Parts
+ *  left empty are taken from the first occurrence, as RFC 5545 says.
+ */
+export type Rule = Rule_Serialize | Rule_Deserialize;
+
+/**
+ *  An RFC 5545 recurrence rule without its end, limited to the parts Google writes or keeps. Parts
+ *  left empty are taken from the first occurrence, as RFC 5545 says.
+ */
+export type Rule_Deserialize = {
+	freq: Freq,
+	/**  Every `interval` days, weeks, months or years. */
+	interval: number,
+	byWeekday: ByWeekday_Deserialize[],
+	/**  Days of the month; negative counts from the end (`-1` is the last day). */
+	byMonthDay: number[],
+	/**  Months, 1 to 12. */
+	byMonth: number[],
+	/**  Which of each period's dates are kept: `1` the first, `-1` the last. */
+	bySetPos: number[],
+	/**
+	 *  Where a week starts: decides which weeks a weekly rule with an interval above 1 lands in, and
+	 *  which week a weekly `by_set_pos` counts in.
+	 */
+	weekStart: Weekday,
+};
+
+/**
+ *  An RFC 5545 recurrence rule without its end, limited to the parts Google writes or keeps. Parts
+ *  left empty are taken from the first occurrence, as RFC 5545 says.
+ */
+export type Rule_Serialize = {
+	freq: Freq,
+	/**  Every `interval` days, weeks, months or years. */
+	interval: number,
+	byWeekday: ByWeekday_Serialize[],
+	/**  Days of the month; negative counts from the end (`-1` is the last day). */
+	byMonthDay: number[],
+	/**  Months, 1 to 12. */
+	byMonth: number[],
+	/**  Which of each period's dates are kept: `1` the first, `-1` the last. */
+	bySetPos: number[],
+	/**
+	 *  Where a week starts: decides which weeks a weekly rule with an interval above 1 lands in, and
+	 *  which week a weekly `by_set_pos` counts in.
+	 */
+	weekStart: Weekday,
+};
+
+/**  Which occurrences of a series a change or a delete is for. */
+export type Scope = "this" | "following" | "all";
+
+/**  What the settings page shows. `desktop` is false on a phone, which has no tray and no login. */
+export type Settings = {
+	closeToTray: boolean,
+	startAtLogin: boolean,
+	desktop: boolean,
 };
 
 /**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */
@@ -375,6 +617,9 @@ export type TypeId = string;
 
 /**  A type's name: trimmed, not empty, at most [`TypeName::MAX_CHARS`] characters. */
 export type TypeName = string;
+
+/**  A day of the week. */
+export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
 
 /**
  *  When an event happens. A timed event keeps the wall-clock time it was set at in its own zone, so a

@@ -2,18 +2,26 @@
 //! rewrites one field. Every field is a scalar or a map (the last writer wins per field) except
 //! `description`, an Automerge text that merges character by character.
 //!
+//! A series keeps its `repeat` and `end` as one value each (JSON text): a rule merged part by part
+//! from two devices would be a rule nobody set. Each override field and each check-off is a key of
+//! its own on the event, named after the occurrence's original start (`override/<start>/title`,
+//! `completed/<start>`): two devices changing or checking off different occurrences, or different
+//! fields of one, both keep their change, and no device ever creates a map another device could
+//! create at the same time, of which a merge would keep one.
+//!
 //! Events are read and written with plain Automerge calls on their own keys: autosurgeon's whole-value
 //! reconcile would rewrite unchanged fields and could not splice the description.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use automerge::transaction::Transactable;
 use automerge::{
     AutoCommit, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, ScalarValueRef, Value, ValueRef,
 };
 use caldr_core::{
-    DayRange, Days, Event, EventChange, EventId, LatLon, Minutes, NewEvent, Occurrence, PastPlace,
-    Place, TimeZoneName, Timing, Title, TypeId, When, Zones,
+    DayRange, Days, End, Event, EventChange, EventId, LatLon, Minutes, NewEvent, Occurrence,
+    OccurrenceKey, Override, PastPlace, Place, Repeat, Schedule, Scope, SeriesEdit, TimeZoneName,
+    Timing, Title, TypeId, When, Zones, delete_scope, edit_scope, edit_series, settle_series,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -26,6 +34,13 @@ pub(crate) const EVENTS: &str = "events";
 const TYPE_ID: &str = "type_id";
 const TITLE: &str = "title";
 const WHEN: &str = "when";
+const REPEAT: &str = "repeat";
+const END: &str = "end";
+const COMPLETABLE: &str = "completable";
+/// Prefixes of an override field's key and a check-off's key; see the module's notes.
+const OVERRIDE: &str = "override/";
+const COMPLETED: &str = "completed/";
+const CANCELLED: &str = "cancelled";
 const LOCATION: &str = "location";
 const LABEL: &str = "label";
 const LAT: &str = "lat";
@@ -40,15 +55,16 @@ const DAYS: &str = "days";
 const TIMED: &str = "timed";
 const ALL_DAY: &str = "allDay";
 
-/// What the index keeps of an event: its timing fields, resolved once.
+/// What the index keeps of an event: its timing fields (`when`, `repeat`, `end`, whether it is
+/// completable, the overrides' cancelled flags and moves, the completions), resolved once.
 pub(crate) struct Indexed {
-    timing: Timing,
+    schedule: Schedule,
 }
 
 impl Indexed {
     /// When the event starts; an all-day event at midnight UTC, close enough to order by.
     fn start(&self) -> Timestamp {
-        match self.timing {
+        match self.schedule.timing() {
             Timing::Timed { start, .. } => start,
             Timing::AllDay { first, .. } => first
                 .to_zoned(TimeZone::UTC)
@@ -83,38 +99,64 @@ pub(crate) fn build_index(
 }
 
 fn index_entry(doc: &AutoCommit, event: &ObjId, zones: &dyn Zones) -> Option<Indexed> {
-    let mut when = None;
+    let (mut when, mut repeat, mut end, mut completable) = (None, None, None, false);
+    let (mut overrides, mut completions) = (BTreeMap::new(), BTreeMap::new());
     for field in doc.map_range(event, ..) {
         match (field.key.as_ref(), &field.value) {
             (DELETED_AT, _) => return None,
             (WHEN, ValueRef::Object(ObjType::Map)) => when = Some(field.id()),
-            _ => {}
+            (REPEAT, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+                repeat = Some(serde_json::from_str::<Repeat>(text).ok()?);
+            }
+            (END, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+                end = Some(serde_json::from_str::<End>(text).ok()?);
+            }
+            (COMPLETABLE, ValueRef::Scalar(ScalarValueRef::Boolean(value))) => {
+                completable = *value;
+            }
+            _ => read_series_field(doc, &field, false, &mut overrides, &mut completions),
         }
     }
-    let timing = parse_when(doc, &when?)?.timing(zones)?;
-    Some(Indexed { timing })
+    let repeat = repeat.unwrap_or_default();
+    let (end, completable) = settle_series(&repeat, end.unwrap_or_default(), completable);
+    repeat.check(end).ok()?;
+    let schedule = Schedule::new(
+        parse_when(doc, &when?)?,
+        repeat,
+        end,
+        completable,
+        overrides,
+        completions,
+        zones,
+    )?;
+    Some(Indexed { schedule })
 }
 
 impl Store {
-    /// The events showing on `range`'s days on the home zone's clock. The index picks them; only those
-    /// are read from the document.
+    /// The occurrences showing on `range`'s days on the home zone's clock; `now` decides which were
+    /// missed. The index finds them; only the events they belong to are read from the document.
     pub fn occurrences(
         &self,
         range: DayRange,
         home: &TimeZone,
+        now: Timestamp,
     ) -> Result<Vec<Occurrence>, StoreError> {
         let Some(events) = events_map(&self.doc)? else {
             return Ok(Vec::new());
         };
         let window = range.window(home);
-        self.index
-            .iter()
-            .filter(|(_, indexed)| window.holds(&indexed.timing))
-            .map(|(id, indexed)| {
-                let event = read_event(&self.doc, &events, *id)?;
-                Ok(Occurrence::new(event, &indexed.timing, home))
-            })
-            .collect()
+        let mut found = Vec::new();
+        for (id, indexed) in &self.index {
+            let slots = indexed
+                .schedule
+                .slots(&window, now, self.zones.as_ref(), home);
+            if slots.is_empty() {
+                continue;
+            }
+            let event = read_event(&self.doc, &events, *id)?;
+            found.extend(slots.iter().map(|slot| Occurrence::new(&event, slot, home)));
+        }
+        Ok(found)
     }
 
     /// Every place the events that are not deleted use, keyed by label: how many use it, the latest
@@ -170,52 +212,159 @@ impl Store {
         write_new_event(&mut self.doc, &events, id, &new)?;
         self.reindex(&events, id)?;
         self.save()?;
-        Ok(Event {
-            id,
-            type_id: new.type_id,
-            title: new.title,
-            when: new.when,
-            location: new.location,
-            description: new.description,
-            deleted_at: None,
-        })
+        Ok(new.into_event(id))
     }
 
-    /// Writes only the fields `change` names, and of those only what differs from the document: a
-    /// concurrent edit of another field on another device merges instead of being overwritten. A new
-    /// description is spliced into the stored text, so concurrent typing merges too.
+    /// Changes the whole event, a series as a whole: a new start moves its overrides and completions
+    /// along. Writes only the fields `change` names, and of those only what differs from the
+    /// document: a concurrent edit of another field on another device merges instead of being
+    /// overwritten. A new description is spliced into the stored text, so concurrent typing merges
+    /// too.
     pub fn update_event(&mut self, id: EventId, change: EventChange) -> Result<Event, StoreError> {
-        let EventChange {
-            type_id,
-            title,
-            when,
-            location,
-            description,
-        } = change;
-        let (events, event) = self.event_map(id)?;
-        if let Some(type_id) = type_id {
-            self.require_type(type_id)?;
-        }
-        let doc = &mut self.doc;
-        if let Some(type_id) = type_id {
-            put_changed(doc, &event, TYPE_ID, &type_id.to_string())?;
-        }
-        if let Some(title) = title {
-            put_changed(doc, &event, TITLE, title.as_str())?;
-        }
-        if let Some(when) = when {
-            update_when(doc, &event, &when)?;
-        }
-        if let Some(location) = location {
-            update_location(doc, &event, location.as_ref())?;
-        }
-        if let Some(description) = description {
-            update_description(doc, &event, &description)?;
-        }
-        self.reindex(&events, id)?;
+        let (events, _) = self.event_map(id)?;
+        let event = read_event(&self.doc, &events, id)?;
+        self.apply(id, edit_series(&event, change)?)?;
         let updated = read_event(&self.doc, &events, id)?;
         self.save()?;
         Ok(updated)
+    }
+
+    /// Changes the occurrence `key` of event `id`, the ones after it too, or all of them (see
+    /// [`edit_scope`]); "this and following" adds the rest of the series as a new event. `home` is
+    /// the clock a series repeating after completion counts its days on for an all-day event.
+    pub fn edit_occurrence(
+        &mut self,
+        id: EventId,
+        key: OccurrenceKey,
+        scope: Scope,
+        change: EventChange,
+        home: &TimeZone,
+    ) -> Result<(), StoreError> {
+        let (events, _) = self.event_map(id)?;
+        let event = read_event(&self.doc, &events, id)?;
+        let new_id = EventId::new(Uuid::new_v4());
+        let edit = edit_scope(
+            &event,
+            key,
+            scope,
+            change,
+            new_id,
+            self.zones.as_ref(),
+            home,
+        )?;
+        self.apply(id, edit)?;
+        self.save()
+    }
+
+    /// Skips the occurrence `key` of event `id`, ends the series before it, or deletes the whole
+    /// event at `at` (see [`delete_scope`]).
+    pub fn delete_occurrence(
+        &mut self,
+        id: EventId,
+        key: OccurrenceKey,
+        scope: Scope,
+        at: Timestamp,
+        home: &TimeZone,
+    ) -> Result<(), StoreError> {
+        let (events, _) = self.event_map(id)?;
+        let event = read_event(&self.doc, &events, id)?;
+        let edit = delete_scope(&event, key, scope, at, self.zones.as_ref(), home)?;
+        self.apply(id, edit)?;
+        self.save()
+    }
+
+    /// Undoes skipping the occurrence `key`: clears its override's cancelled flag and saves.
+    pub fn restore_occurrence(
+        &mut self,
+        id: EventId,
+        key: OccurrenceKey,
+    ) -> Result<(), StoreError> {
+        let (events, event) = self.event_map(id)?;
+        delete_key(&mut self.doc, &event, &override_field(key, CANCELLED))?;
+        self.reindex(&events, id)?;
+        self.save()
+    }
+
+    /// Checks off the occurrence `key` of event `id` at `at` and saves; one already checked off keeps
+    /// its time. Writes only that occurrence's entry, so another device checking off another
+    /// occurrence merges. Refused unless the event is completable and `key` is one of its
+    /// occurrences; `home` as for [`Store::edit_occurrence`].
+    pub fn complete_occurrence(
+        &mut self,
+        id: EventId,
+        key: OccurrenceKey,
+        at: Timestamp,
+        home: &TimeZone,
+    ) -> Result<(), StoreError> {
+        let indexed = self.index.get(&id).ok_or(StoreError::NoSuchEvent { id })?;
+        indexed
+            .schedule
+            .check_completion(key, self.zones.as_ref(), home)?;
+        let (events, event) = self.event_map(id)?;
+        let field = completion_field(key);
+        if self.doc.get(&event, field.as_str())?.is_none() {
+            self.doc.put(&event, field, at.to_string())?;
+        }
+        self.reindex(&events, id)?;
+        self.save()
+    }
+
+    /// Unchecks the occurrence `key` of event `id` and saves.
+    pub fn uncomplete_occurrence(
+        &mut self,
+        id: EventId,
+        key: OccurrenceKey,
+    ) -> Result<(), StoreError> {
+        let (events, event) = self.event_map(id)?;
+        delete_key(&mut self.doc, &event, &completion_field(key))?;
+        self.reindex(&events, id)?;
+        self.save()
+    }
+
+    /// Writes `edit` on event `id`, each part on its own path (see [`SeriesEdit`] for the order),
+    /// and updates the index; the caller saves.
+    fn apply(&mut self, id: EventId, edit: SeriesEdit) -> Result<(), StoreError> {
+        let SeriesEdit {
+            change,
+            removed_overrides,
+            overrides,
+            removed_completions,
+            completions,
+            split_off,
+            deleted_at,
+        } = edit;
+        if let Some(type_id) = change.type_id {
+            self.require_type(type_id)?;
+        }
+        if let Some((_, new)) = &split_off {
+            self.require_type(new.type_id)?;
+        }
+        let (events, event) = self.event_map(id)?;
+        let doc = &mut self.doc;
+        write_change(doc, &event, change)?;
+        for key in removed_overrides {
+            remove_override(doc, &event, key)?;
+        }
+        for (key, changed) in &overrides {
+            write_override(doc, &event, *key, changed)?;
+        }
+        for key in removed_completions {
+            delete_key(doc, &event, &completion_field(key))?;
+        }
+        for (key, at) in completions {
+            doc.put(&event, completion_field(key), at.to_string())?;
+        }
+        if let Some((new_id, new)) = &split_off {
+            write_new_event(doc, &events, *new_id, new)?;
+        }
+        if let Some(at) = deleted_at {
+            doc.put(&event, DELETED_AT, at.to_string())?;
+        }
+        self.reindex(&events, id)?;
+        if let Some((new_id, _)) = split_off {
+            self.reindex(&events, new_id)?;
+        }
+        Ok(())
     }
 
     /// Marks the event deleted at `at` and saves; it stays in the document so the delete can be undone.
@@ -270,6 +419,32 @@ fn map_at(doc: &AutoCommit, parent: &ObjId, key: &str) -> Result<Option<ObjId>, 
     })
 }
 
+fn delete_key(doc: &mut AutoCommit, map: &ObjId, key: &str) -> Result<(), StoreError> {
+    if doc.get(map, key)?.is_some() {
+        doc.delete(map, key)?;
+    }
+    Ok(())
+}
+
+/// An occurrence as named in a key: its original start, `2026-11-26T09:00:00`.
+fn key_text(key: OccurrenceKey) -> String {
+    key.start().to_string()
+}
+
+fn read_key(text: &str) -> Option<OccurrenceKey> {
+    text.parse().ok().map(OccurrenceKey::new)
+}
+
+/// The key of an override field: `override/2026-11-26T09:00:00/title`.
+fn override_field(key: OccurrenceKey, field: &str) -> String {
+    format!("{OVERRIDE}{}/{field}", key_text(key))
+}
+
+/// The key of a check-off, holding when it was checked off: `completed/2026-11-26T09:00:00`.
+fn completion_field(key: OccurrenceKey) -> String {
+    format!("{COMPLETED}{}", key_text(key))
+}
+
 pub(crate) fn write_new_event(
     doc: &mut AutoCommit,
     events: &ObjId,
@@ -279,17 +454,197 @@ pub(crate) fn write_new_event(
     let event = doc.put_object(events, id.to_string(), ObjType::Map)?;
     doc.put(&event, TYPE_ID, new.type_id.to_string())?;
     doc.put(&event, TITLE, new.title.as_str())?;
-    write_when(doc, &event, &new.when)?;
+    write_when(doc, &event, WHEN, &new.when)?;
+    if new.repeat != Repeat::None {
+        doc.put(&event, REPEAT, serde_json::to_string(&new.repeat)?)?;
+    }
+    if new.end != End::Never {
+        doc.put(&event, END, serde_json::to_string(&new.end)?)?;
+    }
+    if new.completable {
+        doc.put(&event, COMPLETABLE, true)?;
+    }
     if let Some(place) = &new.location {
-        write_location(doc, &event, place)?;
+        write_location(doc, &event, LOCATION, place)?;
     }
     let description = doc.put_object(&event, DESCRIPTION, ObjType::Text)?;
     doc.splice_text(&description, 0, 0, &new.description)?;
+    for (key, changed) in &new.overrides {
+        write_override(doc, &event, *key, changed)?;
+    }
+    for (key, at) in &new.completions {
+        doc.put(&event, completion_field(*key), at.to_string())?;
+    }
     Ok(())
 }
 
-fn write_when(doc: &mut AutoCommit, event: &ObjId, when: &When) -> Result<(), StoreError> {
-    let map = doc.put_object(event, WHEN, ObjType::Map)?;
+/// Writes the event's own fields that `change` names, each only where it differs.
+fn write_change(
+    doc: &mut AutoCommit,
+    event: &ObjId,
+    change: EventChange,
+) -> Result<(), StoreError> {
+    let EventChange {
+        type_id,
+        title,
+        when,
+        repeat,
+        end,
+        completable,
+        location,
+        description,
+    } = change;
+    if let Some(type_id) = type_id {
+        put_changed(doc, event, TYPE_ID, &type_id.to_string())?;
+    }
+    if let Some(title) = title {
+        put_changed(doc, event, TITLE, title.as_str())?;
+    }
+    if let Some(when) = when {
+        update_when(doc, event, WHEN, &when)?;
+    }
+    if let Some(repeat) = repeat {
+        put_changed(doc, event, REPEAT, &serde_json::to_string(&repeat)?)?;
+    }
+    if let Some(end) = end {
+        put_changed(doc, event, END, &serde_json::to_string(&end)?)?;
+    }
+    if let Some(completable) = completable {
+        put_flag_changed(doc, event, COMPLETABLE, completable)?;
+    }
+    if let Some(location) = location {
+        update_location(doc, event, LOCATION, location.as_ref())?;
+    }
+    if let Some(description) = description {
+        update_description(doc, event, &description)?;
+    }
+    Ok(())
+}
+
+/// Writes the fields `changed` sets into the override at `key` on `event`, each only where it
+/// differs, and `cancelled` only when set: the other fields stay as they are.
+fn write_override(
+    doc: &mut AutoCommit,
+    event: &ObjId,
+    key: OccurrenceKey,
+    changed: &Override,
+) -> Result<(), StoreError> {
+    let field = |name| override_field(key, name);
+    if changed.cancelled {
+        put_flag_changed(doc, event, &field(CANCELLED), true)?;
+    }
+    if let Some(title) = &changed.title {
+        put_changed(doc, event, &field(TITLE), title.as_str())?;
+    }
+    if let Some(type_id) = changed.type_id {
+        put_changed(doc, event, &field(TYPE_ID), &type_id.to_string())?;
+    }
+    if let Some(when) = &changed.when {
+        update_when(doc, event, &field(WHEN), when)?;
+    }
+    match &changed.location {
+        Some(Some(place)) => update_location(doc, event, &field(LOCATION), Some(place))?,
+        // No place on this occurrence: a location with a blank label, as no location at all means
+        // the series' place.
+        Some(None) => {
+            let location = field(LOCATION);
+            let removed = map_at(doc, event, &location)?
+                .map(|map| read_string(doc, &map, LABEL))
+                .transpose()?
+                .flatten()
+                .is_some_and(|label| label.is_empty());
+            if !removed {
+                let map = doc.put_object(event, location, ObjType::Map)?;
+                doc.put(&map, LABEL, "")?;
+            }
+        }
+        None => {}
+    }
+    if let Some(description) = &changed.description {
+        put_changed(doc, event, &field(DESCRIPTION), description)?;
+    }
+    Ok(())
+}
+
+/// Deletes every field of the override at `key` on `event`.
+fn remove_override(
+    doc: &mut AutoCommit,
+    event: &ObjId,
+    key: OccurrenceKey,
+) -> Result<(), StoreError> {
+    let prefix = override_field(key, "");
+    let fields: Vec<String> = doc
+        .map_range(event, prefix.clone()..)
+        .map(|item| item.key.to_string())
+        .take_while(|field| field.starts_with(&prefix))
+        .collect();
+    for field in fields {
+        doc.delete(event, field)?;
+    }
+    Ok(())
+}
+
+/// Reads one of an event's fields into its overrides or check-offs, when it is an override field or
+/// a check-off; with `full` false only what the index needs (see [`Override::timing_part`]). A
+/// field this build cannot read is left out.
+fn read_series_field(
+    doc: &AutoCommit,
+    item: &automerge::iter::MapRangeItem<'_>,
+    full: bool,
+    overrides: &mut BTreeMap<OccurrenceKey, Override>,
+    completions: &mut BTreeMap<OccurrenceKey, Timestamp>,
+) {
+    if let Some(key) = item.key.strip_prefix(COMPLETED) {
+        if let (Some(key), ValueRef::Scalar(ScalarValueRef::Str(at))) = (read_key(key), &item.value)
+            && let Ok(at) = at.parse()
+        {
+            completions.insert(key, at);
+        }
+        return;
+    }
+    let Some((key, field)) = item
+        .key
+        .strip_prefix(OVERRIDE)
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return;
+    };
+    if !full && field != CANCELLED && field != WHEN {
+        return;
+    }
+    let Some(key) = read_key(key) else {
+        return;
+    };
+    let changed = overrides.entry(key).or_default();
+    match (field, &item.value) {
+        (CANCELLED, ValueRef::Scalar(ScalarValueRef::Boolean(cancelled))) => {
+            changed.cancelled = *cancelled;
+        }
+        (WHEN, ValueRef::Object(ObjType::Map)) => changed.when = parse_when(doc, &item.id()),
+        (TITLE, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+            changed.title = Title::parse(text).ok();
+        }
+        (TYPE_ID, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+            changed.type_id = TypeId::parse(text).ok();
+        }
+        (LOCATION, ValueRef::Object(ObjType::Map)) => {
+            changed.location = Some(read_place(doc, &item.id()));
+        }
+        (DESCRIPTION, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+            changed.description = Some(text.to_string());
+        }
+        _ => {}
+    }
+}
+
+/// Writes `when` as a new map under `key` in `parent`.
+fn write_when(
+    doc: &mut AutoCommit,
+    parent: &ObjId,
+    key: &str,
+    when: &When,
+) -> Result<(), StoreError> {
+    let map = doc.put_object(parent, key, ObjType::Map)?;
     match when {
         When::Timed {
             start,
@@ -312,9 +667,14 @@ fn write_when(doc: &mut AutoCommit, event: &ObjId, when: &When) -> Result<(), St
 
 /// Within the same kind, writes only the parts that changed, so a resize on one device and a move on
 /// another both survive. A change of kind replaces the whole `when`.
-fn update_when(doc: &mut AutoCommit, event: &ObjId, when: &When) -> Result<(), StoreError> {
-    let current = read_when(doc, event)?;
-    let map = map_at(doc, event, WHEN)?;
+fn update_when(
+    doc: &mut AutoCommit,
+    parent: &ObjId,
+    key: &str,
+    when: &When,
+) -> Result<(), StoreError> {
+    let map = map_at(doc, parent, key)?;
+    let current = map.as_ref().and_then(|map| parse_when(doc, map));
     match (when, current, map) {
         (
             When::Timed {
@@ -333,13 +693,19 @@ fn update_when(doc: &mut AutoCommit, event: &ObjId, when: &When) -> Result<(), S
             put_changed(doc, &map, START, &start.to_string())?;
             put_number_changed(doc, &map, DAYS, days.get())?;
         }
-        _ => write_when(doc, event, when)?,
+        _ => write_when(doc, parent, key, when)?,
     }
     Ok(())
 }
 
-fn write_location(doc: &mut AutoCommit, event: &ObjId, place: &Place) -> Result<(), StoreError> {
-    let map = doc.put_object(event, LOCATION, ObjType::Map)?;
+/// Writes `place` as a new map under `key` in `parent`.
+fn write_location(
+    doc: &mut AutoCommit,
+    parent: &ObjId,
+    key: &str,
+    place: &Place,
+) -> Result<(), StoreError> {
+    let map = doc.put_object(parent, key, ObjType::Map)?;
     doc.put(&map, LABEL, place.label.as_str())?;
     if let Some(lat_lon) = place.lat_lon {
         doc.put(&map, LAT, lat_lon.lat())?;
@@ -348,35 +714,35 @@ fn write_location(doc: &mut AutoCommit, event: &ObjId, place: &Place) -> Result<
     Ok(())
 }
 
-/// A different place replaces the whole `location`: its label and coordinates belong together, so a
-/// concurrent edit on another device wins or loses as one place instead of mixing two.
+/// A different place replaces the whole location map: its label and coordinates belong together, so
+/// a concurrent edit on another device wins or loses as one place instead of mixing two.
 fn update_location(
     doc: &mut AutoCommit,
-    event: &ObjId,
+    parent: &ObjId,
+    key: &str,
     place: Option<&Place>,
 ) -> Result<(), StoreError> {
     match place {
         Some(place) => {
-            if read_location(doc, event)?.as_ref() != Some(place) {
-                write_location(doc, event, place)?;
+            let current = map_at(doc, parent, key)?.and_then(|map| read_place(doc, &map));
+            if current.as_ref() != Some(place) {
+                write_location(doc, parent, key, place)?;
             }
         }
-        None => {
-            if doc.get(event, LOCATION)?.is_some() {
-                doc.delete(event, LOCATION)?;
-            }
-        }
+        None => delete_key(doc, parent, key)?,
     }
     Ok(())
 }
 
 /// The event's place, read in one pass over its `location`; `None` when it has none or no label.
 fn read_location(doc: &AutoCommit, event: &ObjId) -> Result<Option<Place>, StoreError> {
-    let Some(map) = map_at(doc, event, LOCATION)? else {
-        return Ok(None);
-    };
+    Ok(map_at(doc, event, LOCATION)?.and_then(|map| read_place(doc, &map)))
+}
+
+/// A `location` map read in one pass; `None` when it has no label.
+fn read_place(doc: &AutoCommit, map: &ObjId) -> Option<Place> {
     let (mut label, mut lat, mut lon) = (None, None, None);
-    for field in doc.map_range(&map, ..) {
+    for field in doc.map_range(map, ..) {
         let ValueRef::Scalar(value) = field.value else {
             continue;
         };
@@ -388,7 +754,7 @@ fn read_location(doc: &AutoCommit, event: &ObjId) -> Result<Option<Place>, Store
         }
     }
     let lat_lon = lat.zip(lon).and_then(|(lat, lon)| LatLon::new(lat, lon));
-    Ok(label.and_then(|label| Place::parse(&label, lat_lon)))
+    label.and_then(|label| Place::parse(&label, lat_lon))
 }
 
 fn update_description(
@@ -430,6 +796,28 @@ fn put_number_changed(
     Ok(())
 }
 
+fn put_flag_changed(
+    doc: &mut AutoCommit,
+    map: &ObjId,
+    key: &str,
+    value: bool,
+) -> Result<(), StoreError> {
+    if read_flag(doc, map, key)? != Some(value) {
+        doc.put(map, key, value)?;
+    }
+    Ok(())
+}
+
+fn read_flag(doc: &AutoCommit, map: &ObjId, key: &str) -> Result<Option<bool>, StoreError> {
+    Ok(match doc.get(map, key)? {
+        Some((Value::Scalar(scalar), _)) => match *scalar.as_ref() {
+            ScalarValue::Boolean(flag) => Some(flag),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 fn read_string(doc: &AutoCommit, map: &ObjId, key: &str) -> Result<Option<String>, StoreError> {
     Ok(match doc.get(map, key)? {
         Some((Value::Scalar(scalar), _)) => match scalar.as_ref() {
@@ -449,11 +837,6 @@ fn read_number(doc: &AutoCommit, map: &ObjId, key: &str) -> Result<Option<u32>, 
         },
         _ => None,
     })
-}
-
-/// The event's `when`, or `None` when this build cannot read it.
-fn read_when(doc: &AutoCommit, event: &ObjId) -> Result<Option<When>, StoreError> {
-    Ok(map_at(doc, event, WHEN)?.and_then(|map| parse_when(doc, &map)))
 }
 
 /// A `when` map read in one pass, or `None` when this build cannot read it.
@@ -494,6 +877,8 @@ fn whole_number(value: &ScalarValueRef<'_>) -> Option<u32> {
     }
 }
 
+/// Event `id`, its fields read in one pass (`map_range`): a week of a thousand series reads a
+/// thousand events, and key-by-key reads took about twice as long.
 fn read_event(doc: &AutoCommit, events: &ObjId, id: EventId) -> Result<Event, StoreError> {
     let key = id.to_string();
     let invalid = |reason: &str| StoreError::InvalidEvent {
@@ -501,25 +886,49 @@ fn read_event(doc: &AutoCommit, events: &ObjId, id: EventId) -> Result<Event, St
         reason: reason.to_owned(),
     };
     let event = map_at(doc, events, &key)?.ok_or(StoreError::NoSuchEvent { id })?;
-    let type_id = read_string(doc, &event, TYPE_ID)?
-        .and_then(|text| TypeId::parse(&text).ok())
-        .ok_or_else(|| invalid("no type"))?;
-    let title = read_string(doc, &event, TITLE)?.unwrap_or_default();
-    let title = Title::parse(&title).map_err(|error| invalid(&error.to_string()))?;
-    let when = read_when(doc, &event)?.ok_or_else(|| invalid("no readable time"))?;
-    let location = read_location(doc, &event)?;
-    let description = match doc.get(&event, DESCRIPTION)? {
-        Some((Value::Object(ObjType::Text), text)) => doc.text(&text)?,
-        _ => String::new(),
-    };
-    let deleted_at = read_string(doc, &event, DELETED_AT)?.and_then(|at| at.parse().ok());
+    let (mut type_id, mut title, mut when, mut location) = (None, None, None, None);
+    let (mut repeat, mut end, mut completable) = (Ok(Repeat::None), Ok(End::Never), false);
+    let (mut description, mut deleted_at) = (String::new(), None);
+    let (mut overrides, mut completions) = (BTreeMap::new(), BTreeMap::new());
+    for field in doc.map_range(&event, ..) {
+        match (field.key.as_ref(), &field.value) {
+            (TYPE_ID, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+                type_id = TypeId::parse(text).ok();
+            }
+            (TITLE, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+                title = Some(Title::parse(text));
+            }
+            (WHEN, ValueRef::Object(ObjType::Map)) => when = parse_when(doc, &field.id()),
+            (REPEAT, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+                repeat = serde_json::from_str(text);
+            }
+            (END, ValueRef::Scalar(ScalarValueRef::Str(text))) => end = serde_json::from_str(text),
+            (COMPLETABLE, ValueRef::Scalar(ScalarValueRef::Boolean(value))) => {
+                completable = *value;
+            }
+            (LOCATION, ValueRef::Object(ObjType::Map)) => location = read_place(doc, &field.id()),
+            (DESCRIPTION, ValueRef::Object(ObjType::Text)) => description = doc.text(field.id())?,
+            (DELETED_AT, ValueRef::Scalar(ScalarValueRef::Str(at))) => deleted_at = at.parse().ok(),
+            _ => read_series_field(doc, &field, true, &mut overrides, &mut completions),
+        }
+    }
+    let repeat: Repeat = repeat.map_err(|_| invalid("no readable repeat"))?;
+    let end = end.map_err(|_| invalid("no readable end"))?;
+    let (end, completable) = settle_series(&repeat, end, completable);
     Ok(Event {
         id,
-        type_id,
-        title,
-        when,
+        type_id: type_id.ok_or_else(|| invalid("no type"))?,
+        title: title
+            .unwrap_or_else(|| Title::parse(""))
+            .map_err(|error| invalid(&error.to_string()))?,
+        when: when.ok_or_else(|| invalid("no readable time"))?,
+        repeat,
+        end,
+        completable,
         location,
         description,
+        overrides,
+        completions,
         deleted_at,
     })
 }
@@ -530,13 +939,19 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use automerge::ActorId;
-    use caldr_core::{EventInput, EventPatch, GridView, TypeName, WhenInput};
+    use caldr_core::{
+        ByWeekday, EventError, EventInput, EventPatch, Freq, GridView, Rule, TypeName,
+        Weekday as RuleWeekday, WhenInput,
+    };
     use jiff::civil::{Date, DateTime, Weekday, date};
 
     use super::*;
     use crate::tests::{TestZones, open};
 
     const HOME: &str = "Europe/Amsterdam";
+
+    /// Long before every event in these tests: nothing is missed.
+    const NOW: Timestamp = Timestamp::UNIX_EPOCH;
 
     fn home() -> TimeZone {
         TestZones.get(&TimeZoneName::new(HOME)).unwrap()
@@ -547,6 +962,9 @@ mod tests {
             type_id: Some(type_id),
             title: title.to_owned(),
             when,
+            repeat: None,
+            end: None,
+            completable: None,
             location: String::new(),
             location_lat_lon: None,
             description: String::new(),
@@ -574,7 +992,7 @@ mod tests {
 
     fn titles(store: &Store, range: DayRange) -> Vec<String> {
         let mut titles: Vec<_> = store
-            .occurrences(range, &home())
+            .occurrences(range, &home(), NOW)
             .unwrap()
             .into_iter()
             .map(|occurrence| occurrence.title.as_str().to_owned())
@@ -618,7 +1036,7 @@ mod tests {
 
         let reopened = open(&path);
         let found = reopened
-            .occurrences(week_of(date(2026, 11, 23)), &home())
+            .occurrences(week_of(date(2026, 11, 23)), &home(), NOW)
             .unwrap();
         assert_eq!(found.len(), 1);
         let occurrence = &found[0];
@@ -687,6 +1105,7 @@ mod tests {
                     location: Some("Clinic".to_owned()),
                     location_lat_lon: None,
                     description: Some("Ask about the bill".to_owned()),
+                    ..EventPatch::default()
                 }),
             )
             .unwrap();
@@ -699,7 +1118,7 @@ mod tests {
             Vec::<String>::new()
         );
         let found = reopened
-            .occurrences(week_of(date(2026, 11, 30)), &home())
+            .occurrences(week_of(date(2026, 11, 30)), &home(), NOW)
             .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].title.as_str(), "Dentist (moved)");
@@ -822,6 +1241,7 @@ mod tests {
                     location: Some(String::new()),
                     location_lat_lon: None,
                     description: Some("Bring the card, 10 min early".to_owned()),
+                    ..EventPatch::default()
                 }),
             )
             .unwrap();
@@ -1025,7 +1445,7 @@ mod tests {
 
         let store = open(&path);
         assert!(matches!(
-            store.occurrences(week_of(date(2026, 11, 23)), &home()),
+            store.occurrences(week_of(date(2026, 11, 23)), &home(), NOW),
             Err(StoreError::InvalidEvent { .. })
         ));
         let past = store.past_places().unwrap();
@@ -1055,7 +1475,7 @@ mod tests {
             .unwrap();
         let reopened = open(&path);
         let found = reopened
-            .occurrences(week_of(date(2026, 11, 23)), &home())
+            .occurrences(week_of(date(2026, 11, 23)), &home(), NOW)
             .unwrap();
         assert_eq!(found[0].location, Place::parse("Dam", dam));
 
@@ -1112,7 +1532,7 @@ mod tests {
         let indexed = indexing.elapsed();
         let week = week_of(date(2025, 6, 12));
         let asking = Instant::now();
-        let found = reopened.occurrences(week, &home()).unwrap();
+        let found = reopened.occurrences(week, &home(), NOW).unwrap();
         let asked = asking.elapsed();
         let tallying = Instant::now();
         let past = reopened.past_places().unwrap();
@@ -1140,6 +1560,534 @@ mod tests {
         assert!(
             tallied < Duration::from_secs(2),
             "past places took {tallied:?}"
+        );
+    }
+
+    fn series(type_id: TypeId, title: &str, start: DateTime, repeat: Repeat, end: End) -> NewEvent {
+        NewEvent {
+            repeat,
+            end,
+            ..input(type_id, title, at(start, 30))
+        }
+    }
+
+    fn every(freq: Freq, interval: u32) -> Repeat {
+        Repeat::Rule(Rule::every(freq, interval))
+    }
+
+    fn key(at: DateTime) -> OccurrenceKey {
+        OccurrenceKey::new(at)
+    }
+
+    /// Each occurrence in the week holding `day`, in order: its start, title and whether it is
+    /// checked off.
+    fn week(store: &Store, day: Date) -> Vec<(DateTime, String, bool)> {
+        let mut found: Vec<_> = store
+            .occurrences(week_of(day), &home(), NOW)
+            .unwrap()
+            .into_iter()
+            .map(|found| {
+                (
+                    found.start,
+                    found.title.as_str().to_owned(),
+                    found.completed,
+                )
+            })
+            .collect();
+        found.sort_by_key(|(start, ..)| *start);
+        found
+    }
+
+    /// A second device holding a copy of `store`'s document; the two merge by actor id.
+    fn elsewhere(store: &mut Store, folder: &std::path::Path) -> Store {
+        store.doc.set_actor(ActorId::from([0xFF; 16]));
+        Store {
+            path: folder.join("elsewhere.automerge"),
+            doc: store.doc.fork().with_actor(ActorId::from([0x00; 16])),
+            zones: Box::new(TestZones),
+            index: build_index(&store.doc, &TestZones).unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_series_persists_its_fields_and_an_older_event_opens_with_defaults() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let mut new = series(
+            work.id,
+            "Run",
+            date(2026, 11, 2).at(7, 0, 0, 0),
+            every(Freq::Week, 1),
+            End::Count { count: 3 },
+        );
+        new.completable = true;
+        let added = store.add_event(new).unwrap();
+        assert_eq!(added.repeat, every(Freq::Week, 1));
+
+        let reopened = open(&path);
+        let found = reopened
+            .occurrences(week_of(date(2026, 11, 9)), &home(), NOW)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].key, key(date(2026, 11, 9).at(7, 0, 0, 0)));
+        assert!(found[0].series && found[0].completable && !found[0].completed);
+        assert_eq!(found[0].repeat, every(Freq::Week, 1));
+        assert_eq!(found[0].repeat_end, End::Count { count: 3 });
+        assert_eq!(week(&reopened, date(2026, 11, 16)).len(), 1);
+        assert_eq!(week(&reopened, date(2026, 11, 23)).len(), 0);
+
+        // An event as the build before series wrote it: no repeat, end, completable, overrides or
+        // completions.
+        let mut doc = AutoCommit::load(&fs::read(&path).unwrap()).unwrap();
+        let events = events_map(&doc).unwrap().unwrap();
+        let older = "00000000-0000-4000-8000-000000000001";
+        let event = doc.put_object(&events, older, ObjType::Map).unwrap();
+        doc.put(&event, TYPE_ID, work.id.to_string()).unwrap();
+        doc.put(&event, TITLE, "Dentist").unwrap();
+        let when = doc.put_object(&event, WHEN, ObjType::Map).unwrap();
+        doc.put(&when, KIND, ALL_DAY).unwrap();
+        doc.put(&when, START, "2026-11-10").unwrap();
+        doc.put(&when, DAYS, 1_u64).unwrap();
+        fs::write(&path, doc.save()).unwrap();
+
+        let mut store = open(&path);
+        let older = EventId::parse(older).unwrap();
+        let dentist = || {
+            open(&path)
+                .occurrences(week_of(date(2026, 11, 9)), &home(), NOW)
+                .unwrap()
+                .into_iter()
+                .find(|found| found.event_id == older)
+                .unwrap()
+        };
+        let found = dentist();
+        assert_eq!(
+            (
+                &found.repeat,
+                found.repeat_end,
+                found.series,
+                found.completable
+            ),
+            (&Repeat::None, End::Never, false, false)
+        );
+        let day = OccurrenceKey::all_day(date(2026, 11, 10));
+        assert!(matches!(
+            store.complete_occurrence(older, day, NOW, &home()),
+            Err(StoreError::Refused(EventError::NotCompletable))
+        ));
+        store
+            .update_event(
+                older,
+                patch(EventPatch {
+                    completable: Some(true),
+                    ..EventPatch::default()
+                }),
+            )
+            .unwrap();
+        store.complete_occurrence(older, day, NOW, &home()).unwrap();
+        assert!(dentist().completed);
+    }
+
+    /// Two devices' edits can merge into a repeat after completion with an end, or a one-off with an
+    /// end (one set the end, the other the repeat): the event still shows, its fields settled.
+    #[test]
+    fn a_merged_series_that_no_device_wrote_still_shows_settled() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let plants = store
+            .add_event(series(
+                work.id,
+                "Water the plants",
+                date(2026, 11, 23).at(9, 0, 0, 0),
+                every(Freq::Week, 1),
+                End::Count { count: 3 },
+            ))
+            .unwrap();
+        let once = store
+            .add_event(input(
+                work.id,
+                "Dentist",
+                at(date(2026, 11, 24).at(9, 0, 0, 0), 30),
+            ))
+            .unwrap();
+        let events = events_map(&store.doc).unwrap().unwrap();
+        let (plants_map, once_map) = (
+            map_at(&store.doc, &events, &plants.id.to_string())
+                .unwrap()
+                .unwrap(),
+            map_at(&store.doc, &events, &once.id.to_string())
+                .unwrap()
+                .unwrap(),
+        );
+        store
+            .doc
+            .put(&plants_map, REPEAT, r#"{"kind":"afterCompleted","days":3}"#)
+            .unwrap();
+        store
+            .doc
+            .put(&once_map, END, r#"{"kind":"count","count":2}"#)
+            .unwrap();
+        store.save().unwrap();
+
+        let reopened = open(&path);
+        let mut found = reopened
+            .occurrences(week_of(date(2026, 11, 23)), &home(), NOW)
+            .unwrap();
+        found.sort_by_key(|found| found.start);
+        assert_eq!(
+            found
+                .iter()
+                .map(|found| (found.title.as_str(), found.repeat_end, found.completable))
+                .collect::<Vec<_>>(),
+            [
+                ("Water the plants", End::Never, true),
+                ("Dentist", End::Never, false),
+            ]
+        );
+    }
+
+    /// Each check-off is a key of its own on the event: two devices checking off different
+    /// occurrences both keep theirs.
+    #[test]
+    fn two_devices_checking_off_different_occurrences_both_keep_theirs() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let mut new = series(
+            work.id,
+            "Stretch",
+            date(2026, 11, 2).at(7, 0, 0, 0),
+            every(Freq::Day, 1),
+            End::Never,
+        );
+        new.completable = true;
+        let added = store.add_event(new).unwrap();
+        let mut other = elsewhere(&mut store, folder.path());
+        let monday = key(date(2026, 11, 2).at(7, 0, 0, 0));
+        let tuesday = key(date(2026, 11, 3).at(7, 0, 0, 0));
+        let at: Timestamp = "2026-11-03T08:00:00Z".parse().unwrap();
+        store
+            .complete_occurrence(added.id, monday, at, &home())
+            .unwrap();
+        other
+            .complete_occurrence(added.id, tuesday, at, &home())
+            .unwrap();
+        store.doc.merge(&mut other.doc).unwrap();
+        store.save().unwrap();
+
+        let mut store = open(&path);
+        let done: Vec<bool> = week(&store, date(2026, 11, 2))
+            .into_iter()
+            .map(|(.., completed)| completed)
+            .collect();
+        assert_eq!(done, [true, true, false, false, false, false, false]);
+
+        assert!(matches!(
+            store.complete_occurrence(added.id, key(date(2026, 11, 4).at(8, 0, 0, 0)), at, &home()),
+            Err(StoreError::Refused(EventError::NoSuchOccurrence))
+        ));
+        store.uncomplete_occurrence(added.id, monday).unwrap();
+        let entry = |store: &Store, day| stored(store, added.id, &[&completion_field(day)]);
+        assert_eq!(entry(&store, monday), None);
+        assert_eq!(
+            entry(&open(&path), tuesday).as_deref(),
+            Some("\"2026-11-03T08:00:00Z\"")
+        );
+    }
+
+    /// Each override field is its own entry: a move on one device and a rename on another of the
+    /// same occurrence, both its first change, merge.
+    #[test]
+    fn a_move_and_a_rename_of_one_occurrence_on_two_devices_both_survive() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let added = store
+            .add_event(series(
+                work.id,
+                "Run",
+                date(2026, 11, 2).at(7, 0, 0, 0),
+                every(Freq::Week, 1),
+                End::Never,
+            ))
+            .unwrap();
+        let mut other = elsewhere(&mut store, folder.path());
+        let monday = key(date(2026, 11, 9).at(7, 0, 0, 0));
+        store
+            .edit_occurrence(
+                added.id,
+                monday,
+                Scope::This,
+                patch(EventPatch {
+                    when: Some(at(date(2026, 11, 10).at(18, 0, 0, 0), 30)),
+                    ..EventPatch::default()
+                }),
+                &home(),
+            )
+            .unwrap();
+        other
+            .edit_occurrence(
+                added.id,
+                monday,
+                Scope::This,
+                patch(EventPatch {
+                    title: Some("Long run".to_owned()),
+                    ..EventPatch::default()
+                }),
+                &home(),
+            )
+            .unwrap();
+        store.doc.merge(&mut other.doc).unwrap();
+        store.save().unwrap();
+
+        let mut store = open(&path);
+        assert_eq!(
+            week(&store, date(2026, 11, 9)),
+            [(
+                date(2026, 11, 10).at(18, 0, 0, 0),
+                "Long run".to_owned(),
+                false
+            )]
+        );
+
+        // Skipping one, and undoing it.
+        let next = key(date(2026, 11, 16).at(7, 0, 0, 0));
+        store
+            .delete_occurrence(added.id, next, Scope::This, NOW, &home())
+            .unwrap();
+        assert_eq!(week(&open(&path), date(2026, 11, 16)).len(), 0);
+        store.restore_occurrence(added.id, next).unwrap();
+        assert_eq!(week(&open(&path), date(2026, 11, 16)).len(), 1);
+    }
+
+    #[test]
+    fn this_and_following_ends_the_series_and_adds_the_rest_as_a_new_event() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let mut new = series(
+            work.id,
+            "Run",
+            date(2026, 11, 2).at(7, 0, 0, 0),
+            every(Freq::Week, 1),
+            End::Never,
+        );
+        new.completable = true;
+        let added = store.add_event(new).unwrap();
+        let later = key(date(2026, 11, 23).at(7, 0, 0, 0));
+        store
+            .complete_occurrence(added.id, later, NOW, &home())
+            .unwrap();
+        store
+            .edit_occurrence(
+                added.id,
+                key(date(2026, 11, 16).at(7, 0, 0, 0)),
+                Scope::Following,
+                patch(EventPatch {
+                    title: Some("Early run".to_owned()),
+                    when: Some(at(date(2026, 11, 16).at(6, 30, 0, 0), 30)),
+                    ..EventPatch::default()
+                }),
+                &home(),
+            )
+            .unwrap();
+
+        let reopened = open(&path);
+        assert_eq!(
+            week(&reopened, date(2026, 11, 9)),
+            [(date(2026, 11, 9).at(7, 0, 0, 0), "Run".to_owned(), false)]
+        );
+        assert_eq!(
+            week(&reopened, date(2026, 11, 16)),
+            [(
+                date(2026, 11, 16).at(6, 30, 0, 0),
+                "Early run".to_owned(),
+                false
+            )]
+        );
+        assert_eq!(
+            week(&reopened, date(2026, 11, 23)),
+            [(
+                date(2026, 11, 23).at(6, 30, 0, 0),
+                "Early run".to_owned(),
+                true
+            )]
+        );
+        assert_eq!(
+            stored(&reopened, added.id, &[END]).as_deref(),
+            Some(r#""{"kind":"until","date":"2026-11-15"}""#)
+        );
+        assert_eq!(
+            stored(&reopened, added.id, &[&completion_field(later)]),
+            None
+        );
+        assert_eq!(reopened.index.len(), 2);
+    }
+
+    #[test]
+    fn all_at_a_new_time_moves_the_check_offs_and_deleting_ends_or_removes_the_series() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let mut new = series(
+            work.id,
+            "Run",
+            date(2026, 11, 2).at(7, 0, 0, 0),
+            every(Freq::Week, 1),
+            End::Never,
+        );
+        new.completable = true;
+        let added = store.add_event(new).unwrap();
+        store
+            .complete_occurrence(
+                added.id,
+                key(date(2026, 11, 9).at(7, 0, 0, 0)),
+                NOW,
+                &home(),
+            )
+            .unwrap();
+        store
+            .edit_occurrence(
+                added.id,
+                key(date(2026, 11, 16).at(7, 0, 0, 0)),
+                Scope::All,
+                patch(EventPatch {
+                    when: Some(at(date(2026, 11, 16).at(8, 15, 0, 0), 30)),
+                    ..EventPatch::default()
+                }),
+                &home(),
+            )
+            .unwrap();
+        let reopened = open(&path);
+        assert_eq!(
+            week(&reopened, date(2026, 11, 2)),
+            [(date(2026, 11, 2).at(8, 15, 0, 0), "Run".to_owned(), false)]
+        );
+        assert_eq!(
+            week(&reopened, date(2026, 11, 9)),
+            [(date(2026, 11, 9).at(8, 15, 0, 0), "Run".to_owned(), true)]
+        );
+
+        let mut store = reopened;
+        let monday = key(date(2026, 11, 16).at(8, 15, 0, 0));
+        store
+            .delete_occurrence(added.id, monday, Scope::Following, NOW, &home())
+            .unwrap();
+        assert_eq!(week(&open(&path), date(2026, 11, 9)).len(), 1);
+        assert_eq!(week(&open(&path), date(2026, 11, 16)).len(), 0);
+        let at: Timestamp = "2026-11-20T12:00:00Z".parse().unwrap();
+        store
+            .delete_occurrence(
+                added.id,
+                key(date(2026, 11, 9).at(8, 15, 0, 0)),
+                Scope::All,
+                at,
+                &home(),
+            )
+            .unwrap();
+        assert_eq!(week(&open(&path), date(2026, 11, 9)).len(), 0);
+        store.restore_event(added.id).unwrap();
+        assert_eq!(week(&open(&path), date(2026, 11, 9)).len(), 1);
+    }
+
+    /// 1 000 series of every kind, begun over four years, some with overrides and check-offs: open
+    /// and index the file, then ask for a week.
+    #[test]
+    fn a_thousand_series_open_and_answer_a_week_quickly() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        let events = store.map_at_root(EVENTS).unwrap();
+        let first = date(2022, 1, 3).at(7, 0, 0, 0);
+        for number in 0..1_000_u32 {
+            let start = first
+                .checked_add(jiff::Span::new().days(i64::from(number) * 3 / 2))
+                .unwrap()
+                .checked_add(jiff::Span::new().hours(i64::from(number % 12)))
+                .unwrap();
+            let repeat = match number % 5 {
+                0 => every(Freq::Day, 1 + number % 3),
+                1 => Repeat::Rule(Rule {
+                    by_weekday: vec![
+                        ByWeekday {
+                            ordinal: None,
+                            weekday: RuleWeekday::Monday,
+                        },
+                        ByWeekday {
+                            ordinal: None,
+                            weekday: RuleWeekday::Thursday,
+                        },
+                    ],
+                    ..Rule::every(Freq::Week, 1)
+                }),
+                2 => every(Freq::Day, 5),
+                3 => Repeat::Cycle {
+                    pattern: vec![true, true, false],
+                },
+                _ => every(Freq::Month, 1),
+            };
+            let end = match number % 3 {
+                0 => End::Count { count: 400 },
+                1 => End::Until {
+                    date: date(2027, 6, 30),
+                },
+                _ => End::Never,
+            };
+            let mut new = series(work.id, &format!("Series {number}"), start, repeat, end);
+            new.completable = number % 2 == 0;
+            if number % 10 == 0 {
+                let own = key(start);
+                new.completions.insert(own, NOW);
+                new.overrides.insert(
+                    own,
+                    Override {
+                        title: Some(Title::parse("Changed").unwrap()),
+                        ..Override::default()
+                    },
+                );
+            }
+            write_new_event(
+                &mut store.doc,
+                &events,
+                EventId::new(Uuid::from_u128(u128::from(number) + 1)),
+                &new,
+            )
+            .unwrap();
+        }
+        store.save().unwrap();
+
+        let opening = Instant::now();
+        let reopened = open(&path);
+        let opened = opening.elapsed();
+        let asking = Instant::now();
+        let found = reopened
+            .occurrences(week_of(date(2026, 3, 12)), &home(), NOW)
+            .unwrap();
+        let asked = asking.elapsed();
+        println!(
+            "1k series: open {opened:?}, week query {asked:?} ({} occurrences)",
+            found.len()
+        );
+        assert_eq!(reopened.index.len(), 1_000);
+        assert!(
+            found.len() > 1_000,
+            "{} occurrences in the week",
+            found.len()
+        );
+        // Generous for a debug build on a busy machine.
+        assert!(opened < Duration::from_secs(10), "open took {opened:?}");
+        assert!(
+            asked < Duration::from_millis(500),
+            "week query took {asked:?}"
         );
     }
 }

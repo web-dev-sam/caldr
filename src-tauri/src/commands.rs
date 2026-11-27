@@ -2,8 +2,8 @@
 //! main thread, which on Android is the UI thread.
 
 use caldr_core::{
-    Color, Event, EventId, EventInput, EventPatch, GridView, Place, TimeGrid, TimeZoneName, Type,
-    TypeId, TypeName,
+    Color, End, Event, EventId, EventInput, EventPatch, GridView, OccurrenceKey, Place, Repeat,
+    Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName, preview_starts,
 };
 use caldr_store::TypeChange;
 use jiff::Timestamp;
@@ -31,6 +31,12 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         update_event,
         delete_event,
         restore_event,
+        complete_occurrence,
+        uncomplete_occurrence,
+        edit_occurrence,
+        delete_occurrence,
+        restore_occurrence,
+        preview_repeat,
         search_places,
         open_place,
         open_link
@@ -102,7 +108,7 @@ async fn occurrences(
     on_worker(move || {
         let (_, home) = zones::home();
         let range = view.range(date, WEEK_START);
-        let occurrences = shared.lock().occurrences(range, &home)?;
+        let occurrences = shared.lock().occurrences(range, &home, Timestamp::now())?;
         Ok(TimeGrid::lay_out(view, date, range, occurrences))
     })
     .await
@@ -147,6 +153,103 @@ async fn delete_event(shared: State<'_, Shared>, id: EventId) -> Result<(), AppE
 async fn restore_event(shared: State<'_, Shared>, id: EventId) -> Result<(), AppError> {
     let shared = shared.inner().clone();
     on_worker(move || Ok(shared.lock().restore_event(id)?)).await
+}
+
+/// Checks off one occurrence of a completable event, `key` naming it as the occurrence says.
+#[tauri::command]
+#[specta::specta]
+async fn complete_occurrence(
+    shared: State<'_, Shared>,
+    id: EventId,
+    key: OccurrenceKey,
+) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || {
+        let (_, home) = zones::home();
+        Ok(shared
+            .lock()
+            .complete_occurrence(id, key, Timestamp::now(), &home)?)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn uncomplete_occurrence(
+    shared: State<'_, Shared>,
+    id: EventId,
+    key: OccurrenceKey,
+) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || Ok(shared.lock().uncomplete_occurrence(id, key)?)).await
+}
+
+/// Changes one occurrence of a series, it and the ones after it, or all of them; `patch` as for
+/// `update_event`, its `when` being where this occurrence goes.
+#[tauri::command]
+#[specta::specta]
+async fn edit_occurrence(
+    shared: State<'_, Shared>,
+    id: EventId,
+    key: OccurrenceKey,
+    scope: Scope,
+    patch: EventPatch,
+) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || {
+        let change = patch.check(&SystemZones)?;
+        let (_, home) = zones::home();
+        Ok(shared
+            .lock()
+            .edit_occurrence(id, key, scope, change, &home)?)
+    })
+    .await
+}
+
+/// Skips one occurrence of a series, ends the series before it, or deletes the whole event. Undo:
+/// `restore_occurrence`, `update_event` with the occurrence's `repeatEnd` as `end`, or
+/// `restore_event`.
+#[tauri::command]
+#[specta::specta]
+async fn delete_occurrence(
+    shared: State<'_, Shared>,
+    id: EventId,
+    key: OccurrenceKey,
+    scope: Scope,
+) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || {
+        let (_, home) = zones::home();
+        Ok(shared
+            .lock()
+            .delete_occurrence(id, key, scope, Timestamp::now(), &home)?)
+    })
+    .await
+}
+
+/// Undoes skipping one occurrence.
+#[tauri::command]
+#[specta::specta]
+async fn restore_occurrence(
+    shared: State<'_, Shared>,
+    id: EventId,
+    key: OccurrenceKey,
+) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || Ok(shared.lock().restore_occurrence(id, key)?)).await
+}
+
+/// The repeat editor's preview: the first starts of a series beginning at `first_start`, or Rust's
+/// refusal of the repeat and its end.
+#[tauri::command]
+#[specta::specta]
+async fn preview_repeat(
+    repeat: Repeat,
+    end: End,
+    first_start: DateTime,
+    last_completion: Option<Date>,
+) -> Result<Vec<DateTime>, AppError> {
+    on_worker(move || Ok(preview_starts(&repeat, end, first_start, last_completion)?)).await
 }
 
 /// The location field's suggestions for `query`: past places, and from 3 characters on Photon's results

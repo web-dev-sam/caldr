@@ -23,7 +23,7 @@ use automerge::{AutoCommit, AutomergeError, ObjId, ObjType, ROOT, ReadDoc, Value
 use autosurgeon::{
     Hydrate, HydrateError, MaybeMissing, Reconcile, ReconcileError, hydrate_prop, reconcile_prop,
 };
-use caldr_core::{Color, EventId, Type, TypeId, TypeName, Zones, sort_for_display};
+use caldr_core::{Color, EventError, EventId, Type, TypeId, TypeName, Zones, sort_for_display};
 use uuid::Uuid;
 
 /// The root key holding every type, keyed by id.
@@ -58,6 +58,11 @@ pub enum StoreError {
     InvalidEvent { key: String, reason: String },
     #[error("there is no event {id}")]
     NoSuchEvent { id: EventId },
+    /// A rule the change breaks, found once the stored event is known.
+    #[error("{0}")]
+    Refused(#[from] EventError),
+    #[error("cannot encode a repeat: {0}")]
+    Encode(#[from] serde_json::Error),
 }
 
 impl From<AutomergeError> for StoreError {
