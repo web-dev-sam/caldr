@@ -5,7 +5,8 @@
 #   entry still pointing at a dev build is pointed at it. A caldr installed before and running is
 #   restarted in the tray, so the new one runs.
 # - phone: the release APK, signed with the debug keystore, installed over the phone's caldr (its data
-#   stays) on the device adb reaches (USB, or wireless debugging; ANDROID_SERIAL picks one of several).
+#   stays) on the phone adb reaches (USB, or wireless debugging), never an emulator; ANDROID_SERIAL
+#   picks one of several.
 #
 # Both use caldr's own app id (`com.webry.caldr`), its calendar and its pairing; `just dev` and
 # `just android-dev` run as `com.webry.caldr.dev` beside it, with data of their own.
@@ -66,14 +67,9 @@ EOF
 }
 
 install_phone() {
-    : "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
-    local adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
-    local states
-    states=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
-    if ! grep -qx device <<<"$states"; then
-        echo "No phone reachable by adb: plug it in with USB debugging on (or pair wireless debugging), then run \`just install phone\`." >&2
-        return 1
-    fi
+    # adb, and the phone pinned: an emulator running beside it is never the target.
+    source scripts/android-env
+    pick_device || { echo "Then run \`just install phone\`." >&2; return 1; }
     local abi target apk log
     abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
     case $abi in

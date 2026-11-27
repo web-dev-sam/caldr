@@ -1,0 +1,68 @@
+# Sourced by the Android scripts from the repository root: .env read, adb found, caldr's debug
+# package and activity, and the serial the `caldr` emulator runs under (scripts/emulator).
+# ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
+
+# Run directly, .env fills in what is unset, as just's dotenv-load does: an exported JAVA_HOME wins.
+if [[ -f .env ]]; then
+    while IFS='=' read -r key value; do
+        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
+    done <.env
+fi
+
+: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
+adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
+[[ -x $adb ]] || { echo "No adb at $adb: set ADB, or ANDROID_HOME to the Android SDK." >&2; exit 1; }
+[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
+android=src-tauri/gen/android
+
+# The debug APK's package: the application id with the debug suffix (`.dev`, from tauri.conf.json's
+# `debugApplicationIdSuffix`), so it sits beside the installed caldr (`just install`) with data of its own.
+package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")$(
+    sed -n 's/^ *applicationIdSuffix *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
+# The activity's class, in full: its `.MainActivity` is relative to the namespace, not to the debug
+# package (`am start -n com.webry.caldr.dev/.MainActivity` looks for com.webry.caldr.dev.MainActivity).
+namespace=$(sed -n 's/^ *namespace *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
+activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
+[[ $activity == .* ]] && activity=$namespace$activity
+[[ -n $package && -n $namespace && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
+
+# The `caldr` AVD always runs on this console port, so the emulator scripts pin its serial and never
+# reach another emulator or a phone on USB.
+emulator_avd=caldr
+emulator_port=5584
+emulator_serial=emulator-$emulator_port
+
+# Pins the device the owner checks talk to by exporting ANDROID_SERIAL, which adb reads: the one phone
+# on USB or wireless debugging, never an emulator running beside it. `pick_device or-emulator` takes
+# the one emulator when no phone is connected. An ANDROID_SERIAL already set wins (e.g.
+# ANDROID_SERIAL=emulator-5584 runs a check on the `caldr` emulator with the phone plugged in).
+pick_device() {
+    local states candidates
+    if [[ -n ${ANDROID_SERIAL:-} ]]; then
+        [[ $("$adb" -s "$ANDROID_SERIAL" get-state 2>/dev/null) == device ]] && return 0
+        echo "$ANDROID_SERIAL (ANDROID_SERIAL) is not connected." >&2
+        return 1
+    fi
+    states=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF')
+    candidates=$(awk '$2 == "device" && $1 !~ /^emulator-/ { print $1 }' <<<"$states")
+    if [[ -z $candidates && ${1:-} == or-emulator ]]; then
+        candidates=$(awk '$2 == "device" && $1 ~ /^emulator-/ { print $1 }' <<<"$states")
+    fi
+    case $(grep -c . <<<"$candidates" || true) in
+        1)
+            export ANDROID_SERIAL=$candidates
+            return 0
+            ;;
+        0)
+            if grep -q unauthorized <<<"$states"; then
+                echo "The phone has not allowed this computer yet: accept the USB debugging prompt on the phone." >&2
+            elif [[ ${1:-} == or-emulator ]]; then
+                echo "No Android device or emulator is connected: plug in the phone with USB debugging on, or start one (\`just emulator\`)." >&2
+            else
+                echo "No phone reachable by adb: plug it in with USB debugging on (or pair wireless debugging)." >&2
+            fi
+            ;;
+        *) echo "Several devices are connected (" $candidates "): set ANDROID_SERIAL to one." >&2 ;;
+    esac
+    return 1
+}

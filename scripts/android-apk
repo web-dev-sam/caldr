@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The debug APK for x86_64 alone (the `caldr` emulator's ABI), built only when it is out of date; prints
+# its path. Debug builds read a start route from the intent (src-tauri/src/dev_route.rs). A stamp beside
+# the APK records a hash of every source file git sees (tracked or untracked, not ignored) and the APK's
+# own time and size, so a second call with nothing changed returns at once, and an APK another command
+# rebuilt (`just apk`, the phone checks' arm64 build, which share its path) is rebuilt. The build's
+# output goes to the file in `$ANDROID_APK_LOG` if set.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+source scripts/android-env
+
+apk=$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+stamp=$android/app/build/.caldr-x86_64-debug
+
+# Examples (`just seed`) are no part of the app.
+sources() {
+    git ls-files -z --cached --others --exclude-standard -- \
+        Cargo.toml Cargo.lock rust-toolchain.toml crates src-tauri frontend ':!frontend/repos' ':!crates/*/examples/**' |
+        { xargs -0 sha256sum 2>/dev/null || true; } | sha256sum | cut -d' ' -f1
+}
+apk_id() { stat -c '%Y %s' "$apk" 2>/dev/null || echo none; }
+
+wanted="x86_64 $(sources)"
+if ! [[ -f $stamp && -f $apk && $(<"$stamp") == "$wanted $(apk_id)" ]]; then
+    log=${ANDROID_APK_LOG:-$(mktemp)}
+    echo "android-apk: building the debug APK for x86_64" >&2
+    start=$SECONDS
+    cargo tauri android build --apk --debug --target x86_64 >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+    echo "android-apk: built in $((SECONDS - start)) s" >&2
+    echo "$wanted $(apk_id)" >"$stamp"
+fi
+echo "$apk"

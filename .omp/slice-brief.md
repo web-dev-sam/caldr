@@ -71,6 +71,34 @@ scenario at `/` (stable any day):
 - undo toast: `just shot /tmp/x.png week / 'click 360 520; click 1147 697'` (the panel's Delete);
 - month, dark: `just shot --dark /tmp/x.png series / 'key m'`.
 
+On the phone, the same through the `caldr` emulator (`just emulator` starts it; `just android-shot` does too):
+
+    just android-shot [--dark] <png> [scenario | data folder] [route] [steps | steps file]
+
+- Scenario and data folder as above, seeded on the emulator's zone (Europe/Amsterdam); the debug APK
+  (x86_64, rebuilt only when a source changed) is installed fresh each time. A data folder gets back what
+  the app saved.
+- Route as above, through the start intent's `route` extra (debug APKs only). `/` opens today's day.
+- Steps (`scripts/android-drive`, 1080x2400 pixels, the PNG's own): `tap <x> <y>` or `tap <text>` (the
+  middle of what shows the text: a label or an aria-label), `longpress <x> <y> | <text>`, `swipe <x1> <y1>
+  <x2> <y2> [ms]`, `drag <x1> <y1> <x2> <y2>` (a long press, then moved), `type <text>` (ASCII), `key BACK`
+  (`ENTER`, `TAB`, `DEL`), `wait <ms>`, `shot <png>`, `expect <text>` and `expect-no <text>` (in the
+  accessibility tree `uiautomator dump` gives, up to 10 s). Every `shot` waits until the screen is still
+  (a blinking caret counts as still).
+- `--dark`: the system's night mode.
+
+Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (at `/`, 07:00
+sits at y 450 and an hour is 127 px). Keys reach the page only once it has focus, so use the touch path:
+
+- panel on an event: `just android-shot /tmp/x.png week / 'tap Day; tap Week; tap Design review'`;
+- draft: `just android-shot /tmp/x.png week / 'tap New event; type Haircut'`;
+- a draft by long press: `just android-shot /tmp/x.png week / 'longpress 600 1720'` (17:00, free any day); Back closes it:
+  `... 'tap New event; key BACK; key BACK'` (the first closes the keyboard);
+- month, dark: `just android-shot --dark /tmp/x.png series / 'tap Day; tap Month'`.
+
+A steps file with `expect` is a test: `just android-test` runs every `scripts/android-tests/*.steps` from a
+fresh install, `# scenario: week`, `# route: /…` and `# dark` comment lines on top choosing its start.
+
 Look at every PNG you take, and fix what looks wrong.
 
 Frontend pages: run the `audit-program` skill on the page folder; fix every BLOCKER, list the rest.

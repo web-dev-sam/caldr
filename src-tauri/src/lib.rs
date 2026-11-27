@@ -6,6 +6,8 @@ mod bindings;
 mod commands;
 #[cfg(desktop)]
 mod desktop;
+#[cfg(debug_assertions)]
+mod dev_route;
 mod error;
 mod places;
 mod reminders;
@@ -122,6 +124,9 @@ pub fn run() {
     // permission.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(sync::plugin());
+    // Debug builds: the start intent's `route` extra opens that page (`just android-shot`).
+    #[cfg(all(target_os = "android", debug_assertions))]
+    let builder = builder.plugin(dev_route::plugin());
     // A phone scans the other device's pairing QR code; the pairing page calls its JS API.
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
@@ -175,7 +180,7 @@ pub fn run() {
             #[cfg(all(desktop, debug_assertions))]
             {
                 transfer::drop_from_env(app.handle());
-                desktop::open_route_from_env(app);
+                dev_route::open_from_env(app);
             }
             // Dev builds print the frontend's navigation timings (`nav-timing …`) to the terminal.
             #[cfg(debug_assertions)]

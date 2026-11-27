@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# The phone's checks on the `caldr` emulator: `scripts/android-test [steps file...]` (default: every
+# `*.steps` in scripts/android-tests/). Each file is `scripts/android-drive` steps whose `expect` and
+# `expect-no` make it a test; comment lines at its top choose where it starts:
+#
+#     # scenario: week          `just seed`'s scenario (default `empty`), seeded on the emulator's clock
+#     # route: /month/2026-11   the address caldr opens at (default `/`, today's day on a phone)
+#     # dark                    the system's dark theme (light otherwise)
+#
+# Starts the emulator unless it runs, builds the x86_64 debug APK when a source changed, then runs
+# every file from a fresh install with its scenario seeded. Prints one line per file, PASS or FAIL
+# with the failing step; a failing file's pictures (its `shot`s, relative to its folder, and the screen
+# when it failed) are kept under /tmp/caldr-android-test.*/<file>. Exits 1 when any file failed.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+source scripts/android-env
+source scripts/android-app
+
+files=("$@")
+if ((${#files[@]} == 0)); then
+    shopt -s nullglob
+    files=(scripts/android-tests/*.steps)
+    ((${#files[@]})) || { echo "No steps files in scripts/android-tests." >&2; exit 1; }
+fi
+
+scripts/emulator
+runs=$(mktemp -d /tmp/caldr-android-test.XXXXXX)
+apk=$(ANDROID_APK_LOG="$runs/build.log" scripts/android-apk)
+
+# The value of the `# <key>:` line among the file's leading comments; `# <key>` alone is `true`.
+header() {
+    awk -v key="$2" '
+        !/^#/ { exit }
+        $0 ~ "^# *" key " *:" { sub("^# *" key " *: *", ""); print; exit }
+        $0 ~ "^# *" key " *$" { print "true"; exit }
+    ' "$1"
+}
+
+failed=0
+for file in "${files[@]}"; do
+    name=$(basename "$file" .steps)
+    work=$runs/$name
+    mkdir -p "$work"
+    start=$SECONDS
+    status=0
+    {
+        seed_folder "$(header "$file" scenario | grep . || echo empty)" "$work/data" &&
+            fresh_install "$apk" &&
+            put_calendar "$(calendar_folder "$work/data")" &&
+            launch "$(header "$file" route)" "$(header "$file" dark)" &&
+            drive "$file" "$work" "$work/failed.png"
+    } >"$work/log" 2>&1 || status=$?
+    seconds=$((SECONDS - start))
+    if ((status == 0)); then
+        echo "PASS $name (${seconds} s)"
+        rm -rf "$work"
+    else
+        failed=1
+        why=$(grep -m1 '^android-drive: line' "$work/log" | sed 's/^android-drive: //' || true)
+        echo "FAIL $name (${seconds} s): ${why:-$(tail -1 "$work/log")} (pictures and log: $work)"
+    fi
+done
+emu shell am force-stop "$package"
+((failed == 0)) && rm -rf "$runs"
+exit "$failed"

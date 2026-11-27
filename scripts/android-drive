@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Drives caldr on the `caldr` emulator through adb, one step per line: `scripts/android-drive [--fail
+<png>] <steps file>` (the phone's `scripts/drive`). ADB, ANDROID_SERIAL and CALDR_PACKAGE come from
+scripts/android-shot and scripts/android-test; every adb call names the serial. Before the first step
+it waits until caldr's page shows text. `#` starts a comment line. Coordinates are the screen's pixels
+(1080x2400 on the `caldr` AVD), the same as a shot's PNG.
+
+    tap <x> <y> | tap <text>          a tap at a point, or in the middle of what shows <text>
+    longpress <x> <y> | <text>        a finger held for a second, then lifted
+    swipe <x1> <y1> <x2> <y2> [ms]    a fling from the first point to the second (default 300 ms)
+    drag <x1> <y1> <x2> <y2>          a long press at the first point, then moved to the second and lifted
+    type <text>                       types the rest of the line into what has focus (ASCII)
+    key <name>                        a key press: BACK, ENTER, DEL, TAB, ESCAPE (Android's KEYCODE_ names);
+                                      it reaches the view with focus, which the page may not have right
+                                      after the start: a page shortcut (`key W`) wants a tap or `key TAB` first
+    wait <ms>                         pause
+    shot <png>                        waits for the screen to settle, then saves it (`screencap`)
+    expect <text>                     waits up to 10 s until something on screen shows <text>, or fails
+    expect-no <text>                  once the screen is still, waits up to 10 s until caldr's page shows
+                                      nothing with <text>, or fails
+
+<text> is matched against the accessibility tree `uiautomator dump` gives, which includes the WebView's
+page: a node's text or its content description (an aria-label) containing <text>, case-sensitive. `tap
+<text>` waits for it as `expect` does, and prefers a node whose text or description is exactly <text>.
+On a failed step it prints the line and why, saves the screen to the `--fail` PNG, and exits 1."""
+
+import argparse
+import collections
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ElementTree
+
+EXPECT_SECONDS = 10.0
+READY_SECONDS = 60.0
+HOLD_SECONDS = 1.0
+# A text caret's height in pixel rows, with room (about 60 at the `caldr` AVD's 420 dpi).
+CARET_ROWS = 80
+DRAG_STEPS = 10
+
+ADB = [os.environ.get("ADB", "adb"), "-s", os.environ["ANDROID_SERIAL"]]
+PACKAGE = os.environ["CALDR_PACKAGE"]
+
+
+class StepFailed(Exception):
+    pass
+
+
+def adb(*args, check=True):
+    done = subprocess.run([*ADB, *args], capture_output=True)
+    if check and done.returncode != 0:
+        raise StepFailed(f"adb {' '.join(args)}: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout
+
+
+def shell(command):
+    """One command line in the emulator's shell (adb joins its arguments into one)."""
+    return adb("shell", command)
+
+
+def screen():
+    """The screen's raw pixels: `screencap`'s 16-byte header (width, height, format, colour space),
+    then 4 bytes a pixel."""
+    return adb("exec-out", "screencap")
+
+
+def rows_apart(first, second):
+    """How many pixel rows differ between two raw screens."""
+    row = int.from_bytes(first[:4], "little") * 4
+    return sum(first[i : i + row] != second[i : i + row] for i in range(16, len(first), row))
+
+
+def settle(timeout=15.0):
+    """Until the screen holds still: the same over three looks about 0.3 s apart, or a text caret
+    blinking in it (looks alternating between two pictures that differ in a few rows)."""
+    deadline = time.monotonic() + timeout
+    looks = []
+    while time.monotonic() < deadline:
+        looks = [*looks[-3:], screen()]
+        if len(set(looks[-3:])) == 1 and len(looks) >= 3:
+            return
+        changes = sum(a != b for a, b in zip(looks, looks[1:]))
+        pictures = list(dict.fromkeys(looks))
+        if len(looks) == 4 and len(pictures) == 2 and changes >= 2 and rows_apart(*pictures) <= CARET_ROWS:
+            return
+        time.sleep(0.25)
+    print(f"android-drive: the screen did not settle within {timeout:.0f} s; going on", file=sys.stderr)
+
+
+def save_shot(path):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "wb") as png:
+        png.write(adb("exec-out", "screencap", "-p"))
+
+
+Node = collections.namedtuple("Node", "text description kind package bounds")
+
+
+def nodes():
+    """The screen's accessibility nodes in document order; None while the screen does not hold
+    still long enough for a dump."""
+    dump = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False).decode(errors="replace")
+    start, end = dump.find("<hierarchy"), dump.rfind("</hierarchy>")
+    if start < 0 or end < 0:
+        return None
+    root = ElementTree.fromstring(dump[start : end + len("</hierarchy>")])
+    return [
+        Node(
+            node.get("text", ""),
+            node.get("content-desc", ""),
+            node.get("class", ""),
+            node.get("package", ""),
+            tuple(int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))),
+        )
+        for node in root.iter("node")
+    ]
+
+
+def shows(node, text):
+    return text in node.text or text in node.description
+
+
+def visible(node):
+    bounds = node.bounds
+    return len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]
+
+
+def find(text, timeout=EXPECT_SECONDS):
+    """The middle of the on-screen node showing `text`, waiting for it up to `timeout`."""
+    deadline = time.monotonic() + timeout
+    while True:
+        shown = [node for node in nodes() or [] if shows(node, text) and visible(node)]
+        if shown:
+            exact = [node for node in shown if text in (node.text, node.description)]
+            left, top, right, bottom = (exact or shown)[0].bounds
+            return (left + right) // 2, (top + bottom) // 2
+        if time.monotonic() >= deadline:
+            raise StepFailed(f"nothing on screen shows {text!r}")
+        time.sleep(0.3)
+
+
+def gone(text, timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until caldr's page, settled, shows nothing with `text`."""
+    settle()
+    deadline = time.monotonic() + timeout
+    while True:
+        found = nodes()
+        if found and any(node.package == PACKAGE for node in found):
+            if not any(shows(node, text) for node in found):
+                return
+            why = f"something on screen still shows {text!r}"
+        else:
+            why = "caldr is not on screen"
+        if time.monotonic() >= deadline:
+            raise StepFailed(why)
+        time.sleep(0.3)
+
+
+def point(args, step):
+    """`<x> <y>` or `<text>`."""
+    if len(args) == 2 and all(arg.lstrip("-").isdigit() for arg in args):
+        return int(args[0]), int(args[1])
+    if not args:
+        raise StepFailed(f"{step} needs <x> <y> or <text>")
+    return find(" ".join(args))
+
+
+def numbers(args, count, step, optional=0):
+    if not count <= len(args) <= count + optional or not all(arg.isdigit() for arg in args):
+        raise StepFailed(f"{step} needs {count} numbers")
+    return [int(arg) for arg in args]
+
+
+def ready():
+    """Until caldr's page has painted text into the accessibility tree (the WebView's own node holds
+    the page's title as soon as it loads)."""
+    deadline = time.monotonic() + READY_SECONDS
+    while time.monotonic() < deadline:
+        if any(
+            node.package == PACKAGE
+            and node.kind != "android.webkit.WebView"
+            and visible(node)
+            and (node.text or node.description)
+            for node in nodes() or []
+        ):
+            settle()
+            return
+        time.sleep(0.5)
+    raise StepFailed(f"caldr's page showed no text within {READY_SECONDS:.0f} s")
+
+
+def motion(*events):
+    """`input motionevent` events in one shell, `(action, x, y)` or a pause in seconds."""
+    parts = []
+    for event in events:
+        if isinstance(event, tuple):
+            parts.append("input motionevent {} {} {}".format(*event))
+        else:
+            parts.append(f"sleep {event}")
+    shell("; ".join(parts))
+
+
+def run(step, rest):
+    args = rest.split()
+    if step == "tap":
+        x, y = point(args, step)
+        shell(f"input tap {x} {y}")
+    elif step == "longpress":
+        x, y = point(args, step)
+        motion(("DOWN", x, y), HOLD_SECONDS, ("UP", x, y))
+    elif step == "swipe":
+        x1, y1, x2, y2, *ms = numbers(args, 4, step, optional=1)
+        shell(f"input swipe {x1} {y1} {x2} {y2} {ms[0] if ms else 300}")
+    elif step == "drag":
+        x1, y1, x2, y2 = numbers(args, 4, step)
+        moves = [
+            ("MOVE", x1 + (x2 - x1) * i // DRAG_STEPS, y1 + (y2 - y1) * i // DRAG_STEPS)
+            for i in range(1, DRAG_STEPS + 1)
+        ]
+        motion(("DOWN", x1, y1), HOLD_SECONDS, *moves, ("UP", x2, y2))
+    elif step == "type":
+        if not rest or not rest.isascii():
+            raise StepFailed("type needs ASCII text (Android's `input text` takes nothing else)")
+        shell("input text " + shlex.quote(rest.replace(" ", "%s")))
+    elif step == "key":
+        if len(args) != 1:
+            raise StepFailed("key needs one name, e.g. BACK")
+        name = args[0].upper()
+        if not name.startswith("KEYCODE_") and not name.isdigit():
+            name = "KEYCODE_" + name
+        shell("input keyevent " + name)
+    elif step == "wait":
+        time.sleep(numbers(args, 1, step)[0] / 1000)
+    elif step == "shot":
+        if not rest:
+            raise StepFailed("shot needs a file name")
+        settle()
+        save_shot(rest)
+    elif step == "expect":
+        find(rest)
+    elif step == "expect-no":
+        gone(rest)
+    else:
+        raise StepFailed(f"no step {step!r}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Drives caldr on the emulator, one step per line.")
+    parser.add_argument("--fail", help="where to save the screen when a step fails")
+    parser.add_argument("steps", help="the steps file")
+    options = parser.parse_args()
+    with open(options.steps) as steps:
+        lines = [line.strip() for line in steps]
+    number, line = 0, "(waiting for caldr's page)"
+    try:
+        ready()
+        for number, line in enumerate(lines, start=1):
+            if not line or line.startswith("#"):
+                continue
+            step, _, rest = line.partition(" ")
+            run(step, rest.strip())
+    except Exception as failure:
+        why = failure if isinstance(failure, StepFailed) else f"{type(failure).__name__}: {failure}"
+        where = f"line {number} `{line}`" if number else line
+        print(f"android-drive: {where}: {why}", file=sys.stderr)
+        if options.fail:
+            try:
+                save_shot(options.fail)
+                print(f"android-drive: the screen then: {options.fail}", file=sys.stderr)
+            except Exception:
+                pass
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

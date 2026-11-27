@@ -1,41 +1,23 @@
 #!/usr/bin/env bash
-# Cold-start time of the release APK on the connected phone or emulator: `scripts/startup-time [runs]`.
+# Cold-start time of the release APK on the connected phone, or the emulator when no phone is connected
+# (ANDROID_SERIAL picks another): `scripts/startup-time [runs]`.
 # Builds the release APK for the device's ABI, signs it with the debug keystore if unsigned, installs it,
 # then starts the app `runs` times (default 5), force-stopping it before each, and prints `am start -W`'s
 # TotalTime (launch to first frame) per run and the median.
 # ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-# Run directly, .env fills in what is unset, as just's dotenv-load does: an exported JAVA_HOME wins.
-if [[ -f .env ]]; then
-    while IFS='=' read -r key value; do
-        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
-    done <.env
-fi
 
 runs=${1:-5}
 [[ $runs =~ ^[1-9][0-9]*$ ]] || { echo "usage: startup-time [runs]" >&2; exit 2; }
-: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
-adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
-[[ -x $adb ]] || { echo "No adb at $adb: set ADB, or ANDROID_HOME to the Android SDK." >&2; exit 1; }
-# apksigner and keytool run the `java` on PATH.
-[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
-android=src-tauri/gen/android
+# .env, adb, and `java` on PATH for apksigner and keytool; the activity's full class name.
+source scripts/android-env
 
 # Fail before the build: it takes minutes and is useless without a device.
-devices=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
-if ! grep -qx device <<<"$devices"; then
-    if grep -qx unauthorized <<<"$devices"; then
-        echo "The phone has not allowed this computer yet: accept the USB debugging prompt on the phone." >&2
-    else
-        echo "No Android device or emulator is connected: plug in the phone with USB debugging on, or start an emulator." >&2
-    fi
-    exit 1
-fi
+pick_device or-emulator || exit 1
 
+# The release package: the application id without the debug suffix.
 package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
-activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
-[[ -n $package && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
 
 abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
 case $abi in

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# A screenshot of the real app on the `caldr` emulator in any state, the phone's `scripts/shot`:
+# `scripts/android-shot [--dark] <out.png> [scenario | data folder] [route] [steps | steps file]`.
+#
+# - scenario: one of `just seed`'s (default `empty`), seeded on the emulator's clock and zone
+#   (Europe/Amsterdam) into a fresh folder; a data folder that exists (`<folder>/com.webry.caldr/
+#   caldr.automerge`, as `just seed` and `just shot` lay it out) goes in as it is, and what the app
+#   saved comes back into it, so a second shot continues where one ended.
+# - route: the address the app opens at (`/week/2026-11-23`, `/day/…`, `/month/2026-11`, `/import`,
+#   `/settings`; default `/`), the start intent's `route` extra, which only debug builds read.
+# - steps: `scripts/android-drive` steps, inline and separated by `;` (`tap 540 1200; key BACK`), or a
+#   file of them, one per line; a `shot <png>` among them saves an extra picture on the way.
+# - `--dark`: the system's dark theme (`cmd uimode night yes`); light otherwise.
+#
+# Starts the emulator unless it runs (scripts/emulator), builds the x86_64 debug APK only when a source
+# changed (scripts/android-apk), installs it fresh, puts the calendar in, starts caldr, waits until its
+# page shows, runs the steps and saves the screen (`screencap`, 1080x2400) to <out.png>.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+source scripts/android-env
+source scripts/android-app
+
+dark=false
+if [[ ${1:-} == --dark ]]; then
+    dark=true
+    shift
+fi
+usage="usage: android-shot [--dark] <out.png> [scenario | data folder] [route] [steps | steps file]"
+out=$(realpath -m "${1:?$usage}")
+source=${2:-empty}
+route=${3:-}
+steps=${4:-}
+mkdir -p "$(dirname "$out")"
+
+work=$(mktemp -d /tmp/caldr-android-shot.XXXXXX)
+if [[ -d $source ]]; then
+    calendar=$(calendar_folder "$source")
+else
+    seed_folder "$source" "$work/data"
+    calendar=$(calendar_folder "$work/data")
+fi
+
+: >"$work/steps"
+if [[ -n $steps && -f $steps ]]; then
+    cat "$steps" >>"$work/steps"
+elif [[ -n $steps ]]; then
+    tr ';' '\n' <<<"$steps" >>"$work/steps"
+fi
+echo "shot $out" >>"$work/steps"
+
+scripts/emulator >/dev/null
+apk=$(ANDROID_APK_LOG="$work/build.log" scripts/android-apk)
+fresh_install "$apk"
+put_calendar "$calendar"
+launch "$route" "$dark"
+status=0
+drive "$work/steps" "$PWD" "$work/failed.png" || status=$?
+[[ -d $source ]] && take_calendar "$calendar"
+if ((status)); then
+    echo "android-shot: failed ($work)" >&2
+    exit "$status"
+fi
+echo "$out (calendar: $calendar)"

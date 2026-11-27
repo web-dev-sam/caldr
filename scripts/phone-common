@@ -1,38 +1,12 @@
 # Sourced by the phone checks (scripts/phone-reminder-check, scripts/phone-sync-check) from the
-# repository root: .env read, adb and the connected phone checked, caldr's package and activity, the
-# debug APK built and installed, and the phone's calendar copied off.
-# ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
+# repository root: scripts/android-env (.env, adb, caldr's package and activity), the device pinned
+# (the phone; the emulator only when no phone is connected, see pick_device), the debug APK built and
+# installed, and the phone's calendar copied off.
 
-# Run directly, .env fills in what is unset, as just's dotenv-load does: an exported JAVA_HOME wins.
-if [[ -f .env ]]; then
-    while IFS='=' read -r key value; do
-        if [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -z ${!key+set} ]]; then export "$key=$value"; fi
-    done <.env
-fi
-
-: "${ANDROID_HOME:?ANDROID_HOME is not set (see .env)}"
-adb=${ADB:-$ANDROID_HOME/platform-tools/adb}
-[[ -x $adb ]] || { echo "No adb at $adb: set ADB, or ANDROID_HOME to the Android SDK." >&2; exit 1; }
-[[ -n ${JAVA_HOME:-} ]] && export PATH=$JAVA_HOME/bin:$PATH
-android=src-tauri/gen/android
+source scripts/android-env
 
 # Fail before the build: it takes minutes and is useless without a device.
-devices=$("$adb" devices 2>/dev/null | awk 'NR > 1 && NF { print $2 }')
-if ! grep -qx device <<<"$devices"; then
-    if grep -qx unauthorized <<<"$devices"; then
-        echo "The phone has not allowed this computer yet: accept the USB debugging prompt on the phone." >&2
-    else
-        echo "No Android device or emulator is connected: plug in the phone with USB debugging on, or start an emulator." >&2
-    fi
-    exit 1
-fi
-
-# The debug APK's package: the application id with the debug suffix (`.dev`, from tauri.conf.json's
-# `debugApplicationIdSuffix`), so it sits beside the installed caldr (`just install`) with data of its own.
-package=$(sed -n 's/^ *applicationId *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")$(
-    sed -n 's/^ *applicationIdSuffix *= *"\(.*\)"/\1/p' "$android/app/build.gradle.kts")
-activity=$(sed -n 's/^ *android:name="\(.*Activity\)".*/\1/p' "$android/app/src/main/AndroidManifest.xml" | head -1)
-[[ -n $package && -n $activity ]] || { echo "Couldn't find the package or activity in $android." >&2; exit 1; }
+pick_device or-emulator || exit 1
 
 abi=$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')
 case $abi in

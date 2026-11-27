@@ -150,6 +150,29 @@ shot *args:
 seed scenario data:
     cargo run --quiet -p caldr-store --example seed -- "{{ scenario }}" "{{ data }}"
 
+# The `caldr` AVD (Android 17, x86_64) headless on emulator-5584, booted and set to a known state:
+# English, 24-hour clock, Europe/Amsterdam, animations off, the status bar at 12:00. Running already,
+# it only sets the state again. Never touches another emulator or a phone. See scripts/emulator.
+emulator:
+    scripts/emulator
+
+emulator-stop:
+    scripts/emulator stop
+
+# `just shot` on the emulator (1080x2400): `just android-shot [--dark] <png> [scenario or data folder]
+# [route] [steps or steps file]`, e.g. `just android-shot /tmp/a.png week / 'tap Day; tap Week'`.
+# Starts the emulator, rebuilds the x86_64 debug APK only when a source changed and installs it fresh.
+# See scripts/android-shot and scripts/android-drive.
+[positional-arguments]
+android-shot *args:
+    scripts/android-shot "$@"
+
+# The emulator's gate (minutes, so not in `check`): every steps file in scripts/android-tests, or the
+# files given, each from a fresh install with its scenario seeded; one line per file, exits 1 on a failure.
+[positional-arguments]
+android-test *files:
+    scripts/android-test "$@"
+
 # A reminder fires with the window closed: the debug app hidden in a stand-in tray on a virtual display,
 # a stand-in notification server logging what it receives; seeds an event, waits up to four minutes.
 reminder-check:

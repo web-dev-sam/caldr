@@ -1,0 +1,12 @@
+# The seeded week on the phone, switched from today's day to the whole week through the view picker:
+# each event with its time; the next week keeps the weekday Standup and drops the week's one-off events.
+# scenario: week
+tap Day
+tap Week
+expect Design review, 14:00
+expect Lunch with Sam, 12:30
+expect Standup, 09:00
+expect Product conference
+tap Next week
+expect Standup, 09:00
+expect-no Design review

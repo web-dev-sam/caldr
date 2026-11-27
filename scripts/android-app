@@ -1,0 +1,79 @@
+# Sourced by scripts/android-shot and scripts/android-test after scripts/android-env: caldr's debug APK
+# put fresh on the `caldr` emulator, a calendar put into it and taken back, caldr started at a route,
+# and steps run. Every adb call names the emulator's serial.
+
+emu() { "$adb" -s "$emulator_serial" "$@"; }
+
+# The APK `$1` installed from scratch: no data, no permissions but the notifications one (asked for on
+# a real first start; granted here, so no prompt covers the page).
+fresh_install() {
+    emu uninstall "$package" >/dev/null 2>&1 || true
+    emu install "$1" >/dev/null
+    emu shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+}
+
+# Seeds `just seed`'s scenario `$1` into the new folder `$2`, on the emulator's clock (Europe/Amsterdam),
+# so this week's events fall on the days the emulator shows.
+seed_folder() {
+    TZ=Europe/Amsterdam cargo run --quiet -p caldr-store --example seed -- "$1" "$2" >/dev/null
+}
+
+# The folder holding the calendar in data folder `$1`: laid out as `just seed` and the desktop app
+# write it (`<folder>/com.webry.caldr/caldr.automerge`), or the calendar's own folder. A folder with no
+# calendar yet (the `empty` scenario writes none) gets the app's layout, for the app to save into.
+calendar_folder() {
+    local document
+    for document in "$1"/caldr.automerge "$1"/*/caldr.automerge; do
+        [[ -f $document ]] && { dirname "$document"; return; }
+    done
+    mkdir -p "$1/com.webry.caldr"
+    echo "$1/com.webry.caldr"
+}
+
+# The calendar (and this device's settings, when there) in folder `$1` into caldr's data folder, which
+# `run-as` starts in, so the files belong to caldr. `exec-in` can return before the emulator has written
+# the last bytes, so each copy is waited for until it matches its original; fails if it never does.
+put_calendar() {
+    local file want
+    for file in caldr.automerge device.json; do
+        [[ -f $1/$file ]] || continue
+        emu exec-in run-as "$package" sh -c "cat > $file" <"$1/$file" || return
+        want=$(md5sum <"$1/$file" | cut -d' ' -f1)
+        for _ in $(seq 20); do
+            [[ $(emu shell run-as "$package" md5sum "$file" | tr -d '\r' | cut -d' ' -f1) == "$want" ]] &&
+                continue 2
+            sleep 0.1
+        done
+        echo "Couldn't put $1/$file into caldr's data folder on the emulator." >&2
+        return 1
+    done
+}
+
+# caldr's calendar and settings back into folder `$1`, once it has stopped.
+take_calendar() {
+    local file
+    emu shell am force-stop "$package"
+    for file in caldr.automerge device.json; do
+        if [[ $(emu shell run-as "$package" sh -c "'[ -e $file ] && echo yes'" | tr -d '\r') == yes ]]; then
+            emu exec-out run-as "$package" cat "$file" >"$1/$file.new" && mv "$1/$file.new" "$1/$file"
+        fi
+    done
+}
+
+# caldr started at route `$1` (none: `/`), in the dark theme when `$2` is true; the night mode is set
+# first, so the page starts in it.
+launch() {
+    emu shell cmd uimode night "$([[ $2 == true ]] && echo yes || echo no)" >/dev/null
+    local route=()
+    [[ -n $1 ]] && route=(--es route "$1")
+    emu shell am start -W -n "$package/$activity" "${route[@]}" >/dev/null
+}
+
+# Runs steps file `$1` (scripts/android-drive) from folder `$2`, where a relative `shot` lands; a
+# failure's picture goes to `$3`.
+drive() {
+    local steps driver=$PWD/scripts/android-drive
+    steps=$(realpath "$1")
+    (cd "$2" && ADB=$adb ANDROID_SERIAL=$emulator_serial CALDR_PACKAGE=$package \
+        python3 "$driver" --fail "$(realpath -m "$3")" "$steps")
+}
