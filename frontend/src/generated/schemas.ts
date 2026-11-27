@@ -12,6 +12,9 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("invalidName"),
 	reason: Schema.suspend(() => NameErrorSchema)
 }), Schema.Struct({
+	kind: Schema.Literal("invalidReminder"),
+	reason: Schema.suspend(() => ReminderErrorSchema)
+}), Schema.Struct({
 	kind: Schema.Literal("noSuchType")
 }), Schema.Struct({
 	kind: Schema.Literal("invalidEvent"),
@@ -50,6 +53,13 @@ export const ColorSchema = Schema.Union([Schema.Literal("slate"), Schema.Literal
 
 export const DaysSchema = Schema.Int;
 
+export const DefaultReminderInputSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("none")
+}), Schema.Struct({
+	kind: Schema.Literal("at"),
+	minutesBefore: Schema.Int
+})]);
+
 export const EndSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("never")
 }), Schema.Struct({
@@ -70,6 +80,7 @@ export const EventSchema = Schema.Struct({
 	completable: Schema.Boolean,
 	location: Schema.NullOr(Schema.suspend(() => PlaceSchema)),
 	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	reminder: Schema.suspend(() => ReminderSettingSchema),
 	deletedAt: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
 
@@ -100,6 +111,9 @@ export const EventErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("invalidRepeat"),
 	reason: Schema.suspend(() => RepeatErrorSchema)
 }), Schema.Struct({
+	kind: Schema.Literal("invalidReminder"),
+	reason: Schema.suspend(() => ReminderErrorSchema)
+}), Schema.Struct({
 	kind: Schema.Literal("noSuchOccurrence")
 }), Schema.Struct({
 	kind: Schema.Literal("notCompletable")
@@ -120,7 +134,8 @@ export const EventInputSchema = Schema.Struct({
 	completable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	location: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	locationLatLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema))),
-	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	reminder: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => ReminderSettingInputSchema)))
 });
 
 export const EventPatchSchema = Schema.Struct({
@@ -132,7 +147,8 @@ export const EventPatchSchema = Schema.Struct({
 	completable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	location: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
 	locationLatLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema))),
-	description: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
+	description: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	reminder: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => ReminderSettingInputSchema)))
 });
 
 export const FreqSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week"), Schema.Literal("month"), Schema.Literal("year")]);
@@ -189,6 +205,33 @@ export const PlaceSuggestionsSchema = Schema.Struct({
 	suggestions: Schema.Array(Schema.suspend(() => PlaceSuggestionSchema)),
 	offline: Schema.Boolean
 });
+
+export const ReminderSchema = Schema.Struct({
+	minutesBefore: Schema.Int
+});
+
+export const ReminderErrorSchema = Schema.Struct({
+	kind: Schema.Literal("tooEarly"),
+	days: Schema.Int
+});
+
+export const ReminderSettingSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("typeDefault")
+}), Schema.Struct({
+	kind: Schema.Literal("none")
+}), Schema.Struct({
+	kind: Schema.Literal("at"),
+	minutesBefore: Schema.Int
+})]);
+
+export const ReminderSettingInputSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("typeDefault")
+}), Schema.Struct({
+	kind: Schema.Literal("none")
+}), Schema.Struct({
+	kind: Schema.Literal("at"),
+	minutesBefore: Schema.Int
+})]);
 
 export const RepeatSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("none")
@@ -288,7 +331,8 @@ export const TitleSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((va
 export const TypeSchema = Schema.Struct({
 	id: Schema.suspend(() => TypeIdSchema),
 	name: Schema.suspend(() => TypeNameSchema),
-	color: Schema.suspend(() => ColorSchema)
+	color: Schema.suspend(() => ColorSchema),
+	defaultReminder: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => ReminderSchema)))
 });
 
 export const TypeIdSchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));

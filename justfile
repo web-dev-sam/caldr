@@ -113,6 +113,11 @@ decision +title:
 screenshot out data="":
     scripts/screenshot "{{ out }}" {{ data }}
 
+# A reminder fires with the window closed: the debug app hidden in a stand-in tray on a virtual display,
+# a stand-in notification server logging what it receives; seeds an event, waits up to four minutes.
+reminder-check:
+    scripts/reminder-check
+
 # Dev only: key press to painted grid in the debug app (dev frontend) on a virtual display, from an empty data
 # folder or the one given; prints the app's `nav-timing` lines and a summary. A proxy: software rendering.
 nav-timing data="" rounds="15":

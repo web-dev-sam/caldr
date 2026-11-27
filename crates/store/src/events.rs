@@ -20,11 +20,15 @@ use automerge::{
 };
 use caldr_core::{
     DayRange, Days, End, Event, EventChange, EventId, LatLon, Minutes, NewEvent, Occurrence,
-    OccurrenceKey, Override, PastPlace, Place, Repeat, Schedule, Scope, SeriesEdit, TimeZoneName,
-    Timing, Title, TypeId, When, Zones, delete_scope, edit_scope, edit_series, settle_series,
+    OccurrenceKey, Override, PastPlace, Place, Reminder, ReminderOccurrence, ReminderSetting,
+    ReminderSettingInput, Repeat, Schedule, Scope, SeriesEdit, TimeZoneName, Timing, Title, TypeId,
+    When, Zones, delete_scope, edit_scope, edit_series, occurrence_range, reminder_start,
+    settle_series,
 };
+use jiff::civil::Date;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
 
 use crate::{Store, StoreError};
@@ -47,6 +51,8 @@ const LAT: &str = "lat";
 const LON: &str = "lon";
 const DESCRIPTION: &str = "description";
 const DELETED_AT: &str = "deleted_at";
+/// The event's own reminder setting as JSON text, like `repeat`; absent follows the type's default.
+const REMINDER: &str = "reminder";
 const KIND: &str = "kind";
 const START: &str = "start";
 const ZONE: &str = "zone";
@@ -155,6 +161,63 @@ impl Store {
             }
             let event = read_event(&self.doc, &events, *id)?;
             found.extend(slots.iter().map(|slot| Occurrence::new(&event, slot, home)));
+        }
+        Ok(found)
+    }
+
+    /// Every occurrence whose reminder can fire in `[from, until)`: those starting in
+    /// [`occurrence_range`], with what [`caldr_core::next_reminders`] needs. An override's title,
+    /// type and place apply. `home` is the clock all-day occurrences start on; `now` decides which
+    /// occurrence of a series repeating after completion is the pending one.
+    pub fn reminder_occurrences(
+        &self,
+        from: Timestamp,
+        until: Timestamp,
+        home: &TimeZone,
+        now: Timestamp,
+    ) -> Result<Vec<ReminderOccurrence>, StoreError> {
+        let Some(events) = events_map(&self.doc)? else {
+            return Ok(Vec::new());
+        };
+        let (first, last) = occurrence_range(from, until);
+        let Some(range) = days_around(first, last, home) else {
+            return Ok(Vec::new());
+        };
+        let window = range.window(home);
+        let defaults: HashMap<TypeId, Option<Reminder>> = self
+            .list_types()?
+            .into_iter()
+            .map(|kind| (kind.id, kind.default_reminder))
+            .collect();
+        let mut found = Vec::new();
+        for (id, indexed) in &self.index {
+            let slots: Vec<_> = indexed
+                .schedule
+                .slots(&window, now, self.zones.as_ref(), home)
+                .into_iter()
+                .filter_map(|slot| {
+                    let start = reminder_start(&slot.timing, home)?;
+                    (first <= start && start < last).then_some((slot, start))
+                })
+                .collect();
+            if slots.is_empty() {
+                continue;
+            }
+            let event = read_event(&self.doc, &events, *id)?;
+            found.extend(slots.into_iter().map(|(slot, start)| {
+                let shown = Occurrence::new(&event, &slot, home);
+                ReminderOccurrence {
+                    event_id: event.id,
+                    key: slot.key,
+                    start,
+                    all_day: matches!(slot.timing, Timing::AllDay { .. }),
+                    title: shown.title,
+                    location: shown.location,
+                    setting: event.reminder,
+                    type_default: defaults.get(&shown.type_id).copied().flatten(),
+                    completed: slot.completed,
+                }
+            }));
         }
         Ok(found)
     }
@@ -467,6 +530,9 @@ pub(crate) fn write_new_event(
     if let Some(place) = &new.location {
         write_location(doc, &event, LOCATION, place)?;
     }
+    if new.reminder != ReminderSetting::TypeDefault {
+        doc.put(&event, REMINDER, serde_json::to_string(&new.reminder)?)?;
+    }
     let description = doc.put_object(&event, DESCRIPTION, ObjType::Text)?;
     doc.splice_text(&description, 0, 0, &new.description)?;
     for (key, changed) in &new.overrides {
@@ -493,6 +559,7 @@ fn write_change(
         completable,
         location,
         description,
+        reminder,
     } = change;
     if let Some(type_id) = type_id {
         put_changed(doc, event, TYPE_ID, &type_id.to_string())?;
@@ -517,6 +584,9 @@ fn write_change(
     }
     if let Some(description) = description {
         update_description(doc, event, &description)?;
+    }
+    if let Some(reminder) = reminder {
+        put_changed(doc, event, REMINDER, &serde_json::to_string(&reminder)?)?;
     }
     Ok(())
 }
@@ -889,6 +959,7 @@ fn read_event(doc: &AutoCommit, events: &ObjId, id: EventId) -> Result<Event, St
     let (mut type_id, mut title, mut when, mut location) = (None, None, None, None);
     let (mut repeat, mut end, mut completable) = (Ok(Repeat::None), Ok(End::Never), false);
     let (mut description, mut deleted_at) = (String::new(), None);
+    let mut reminder = ReminderSetting::TypeDefault;
     let (mut overrides, mut completions) = (BTreeMap::new(), BTreeMap::new());
     for field in doc.map_range(&event, ..) {
         match (field.key.as_ref(), &field.value) {
@@ -909,6 +980,9 @@ fn read_event(doc: &AutoCommit, events: &ObjId, id: EventId) -> Result<Event, St
             (LOCATION, ValueRef::Object(ObjType::Map)) => location = read_place(doc, &field.id()),
             (DESCRIPTION, ValueRef::Object(ObjType::Text)) => description = doc.text(field.id())?,
             (DELETED_AT, ValueRef::Scalar(ScalarValueRef::Str(at))) => deleted_at = at.parse().ok(),
+            (REMINDER, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
+                reminder = read_reminder(text);
+            }
             _ => read_series_field(doc, &field, true, &mut overrides, &mut completions),
         }
     }
@@ -927,9 +1001,31 @@ fn read_event(doc: &AutoCommit, events: &ObjId, id: EventId) -> Result<Event, St
         completable,
         location,
         description,
+        reminder,
         overrides,
         completions,
         deleted_at,
+    })
+}
+
+/// A stored reminder setting; one this build cannot read (a kind a newer build added) follows the
+/// type's default here, and is left as it is in the document.
+fn read_reminder(text: &str) -> ReminderSetting {
+    serde_json::from_str::<ReminderSettingInput>(text)
+        .ok()
+        .and_then(|input| input.check().ok())
+        .unwrap_or_default()
+}
+
+/// The home-zone days holding every instant in `[from, until)`, a day wider on each side so an
+/// all-day occurrence starting at a midnight a zone moves is inside too. `None` outside the calendar.
+fn days_around(from: Timestamp, until: Timestamp, home: &TimeZone) -> Option<DayRange> {
+    let first: Date = home.to_datetime(from).date().yesterday().ok()?;
+    let end: Date = home.to_datetime(until).date().tomorrow().ok()?;
+    let days = first.until(end).ok()?.get_days();
+    Some(DayRange {
+        first,
+        days: u32::try_from(days).ok()?,
     })
 }
 
@@ -968,6 +1064,7 @@ mod tests {
             location: String::new(),
             location_lat_lon: None,
             description: String::new(),
+            reminder: None,
         }
         .check(&TestZones)
         .unwrap()
@@ -1190,6 +1287,16 @@ mod tests {
         assert_eq!(titles(&open(&path), week), ["Dentist"]);
     }
 
+        assert!(
+            map_at(&purged.doc, &events, &old.id.to_string())
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            map_at(&reopened.doc, &events, &old.id.to_string())
+                .unwrap()
+                .is_none()
+        );
     /// A rename on one device and a resize plus typing in the description on another all survive the
     /// merge. Were `update_event` to rewrite unchanged fields, the side with the higher actor id would
     /// win them and the other side's edits would be lost.
@@ -2089,5 +2196,133 @@ mod tests {
             asked < Duration::from_millis(500),
             "week query took {asked:?}"
         );
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one document, read back through each part"
+    )]
+    fn reminders_come_from_the_events_own_setting_or_its_types_default() {
+        use caldr_core::{ReminderSettingInput, next_reminders};
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+        store
+            .update_type(
+                work.id,
+                crate::TypeChange {
+                    default_reminder: Some(Some(Reminder::new(10).unwrap())),
+                    ..crate::TypeChange::default()
+                },
+            )
+            .unwrap();
+        let follows = store
+            .add_event(input(
+                work.id,
+                "Standup",
+                at(date(2026, 11, 26).at(9, 0, 0, 0), 15),
+            ))
+            .unwrap();
+        let mut own = input(
+            work.id,
+            "Dentist",
+            at(date(2026, 11, 26).at(14, 0, 0, 0), 30),
+        );
+        own.reminder = ReminderSetting::At(Reminder::new(60).unwrap());
+        own.location = Place::parse("Main street 1", None);
+        let own = store.add_event(own).unwrap();
+        let mut silent = input(
+            work.id,
+            "Holiday",
+            WhenInput::AllDay {
+                date: "2026-11-27".to_owned(),
+                days: 1,
+            },
+        );
+        silent.reminder = ReminderSetting::None;
+        let silent = store.add_event(silent).unwrap();
+        store
+            .add_event(input(
+                work.id,
+                "Later",
+                at(date(2026, 12, 30).at(9, 0, 0, 0), 15),
+            ))
+            .unwrap();
+        assert_eq!(stored(&store, follows.id, &[REMINDER]), None);
+        assert_eq!(
+            stored(&store, own.id, &[REMINDER]).as_deref(),
+            Some(r#""{"kind":"at","minutesBefore":60}""#)
+        );
+
+        let mut store = open(&path);
+        let utc = |day: i8, hour: i8, minute: i8| {
+            date(2026, 11, day)
+                .at(hour, minute, 0, 0)
+                .to_zoned(TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+        };
+        let (from, until) = (utc(26, 0, 0), utc(28, 0, 0));
+        let mut found = store
+            .reminder_occurrences(from, until, &home(), NOW)
+            .unwrap();
+        found.sort_by_key(|occurrence| occurrence.start);
+        let summary: Vec<_> = found
+            .iter()
+            .map(|occurrence| (occurrence.event_id, occurrence.start, occurrence.all_day))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (follows.id, utc(26, 8, 0), false),
+                (own.id, utc(26, 13, 0), false),
+                // Midnight on Amsterdam's clock.
+                (silent.id, utc(26, 23, 0), true),
+            ],
+            "the event a month on is outside the range"
+        );
+        let due = next_reminders(found, from, until);
+        let fired: Vec<_> = due
+            .iter()
+            .map(|reminder| {
+                (
+                    reminder.title.as_str().to_owned(),
+                    reminder.fire_at,
+                    reminder.location.as_ref().map(|place| place.label.clone()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            fired,
+            [
+                ("Standup".to_owned(), utc(26, 7, 50), None),
+                (
+                    "Dentist".to_owned(),
+                    utc(26, 12, 0),
+                    Some("Main street 1".to_owned())
+                ),
+            ]
+        );
+
+        store
+            .update_event(
+                follows.id,
+                patch(EventPatch {
+                    reminder: Some(ReminderSettingInput::None),
+                    ..EventPatch::default()
+                }),
+            )
+            .unwrap();
+        let after = open(&path)
+            .reminder_occurrences(from, until, &home(), NOW)
+            .unwrap();
+        let standup = after
+            .iter()
+            .find(|occurrence| occurrence.event_id == follows.id)
+            .unwrap();
+        assert_eq!(standup.setting, ReminderSetting::None);
     }
 }

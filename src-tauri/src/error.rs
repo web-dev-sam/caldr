@@ -1,4 +1,4 @@
-use caldr_core::{EventError, NameError};
+use caldr_core::{EventError, NameError, ReminderError};
 use caldr_store::{DeviceError, StoreError};
 use serde::Serialize;
 use specta::Type;
@@ -9,6 +9,10 @@ use specta::Type;
 pub(crate) enum AppError {
     InvalidName {
         reason: NameError,
+    },
+    /// A type's default reminder was refused.
+    InvalidReminder {
+        reason: ReminderError,
     },
     /// No type has that id in this device's document.
     NoSuchType,
@@ -38,6 +42,12 @@ pub(crate) enum AppError {
 impl From<NameError> for AppError {
     fn from(reason: NameError) -> Self {
         Self::InvalidName { reason }
+    }
+}
+
+impl From<ReminderError> for AppError {
+    fn from(reason: ReminderError) -> Self {
+        Self::InvalidReminder { reason }
     }
 }
 

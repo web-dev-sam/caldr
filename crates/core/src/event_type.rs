@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::reminder::{Reminder, ReminderError};
+
 /// Identity of a type on every device; minted once by whoever creates it.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
@@ -133,10 +135,38 @@ impl Color {
 
 /// A type is a calendar: every event belongs to one and takes its colour from it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Type {
     pub id: TypeId,
     pub name: TypeName,
     pub color: Color,
+    /// The reminder its events get unless they say otherwise; left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_reminder: Option<Reminder>,
+}
+
+/// A type's default reminder as the frontend sends it, before its rules are checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum DefaultReminderInput {
+    /// Its events have no reminder unless they set one.
+    None,
+    At {
+        minutes_before: u32,
+    },
+}
+
+impl DefaultReminderInput {
+    pub fn check(self) -> Result<Option<Reminder>, ReminderError> {
+        match self {
+            Self::None => Ok(None),
+            Self::At { minutes_before } => Reminder::new(minutes_before).map(Some),
+        }
+    }
 }
 
 /// The order types are listed in: by name ignoring case, then by id so equal names stay put.
@@ -175,6 +205,7 @@ mod tests {
             id: TypeId::new(Uuid::from_u128(id)),
             name: TypeName::parse(name).unwrap(),
             color: Color::Blue,
+            default_reminder: None,
         };
         let mut types = vec![kind(3, "work"), kind(2, "Home"), kind(1, "Work")];
         sort_for_display(&mut types);
@@ -190,6 +221,36 @@ mod tests {
                 ("work", TypeId::new(Uuid::from_u128(3))),
             ]
         );
+    }
+
+    #[test]
+    fn a_default_reminder_is_checked_and_left_out_when_there_is_none() {
+        let input: DefaultReminderInput =
+            serde_json::from_str(r#"{"kind":"at","minutesBefore":15}"#).unwrap();
+        let reminder = input.check().unwrap();
+        assert_eq!(reminder, Some(Reminder::new(15).unwrap()));
+        assert_eq!(DefaultReminderInput::None.check(), Ok(None));
+        assert_eq!(
+            DefaultReminderInput::At {
+                minutes_before: u32::MAX
+            }
+            .check(),
+            Err(ReminderError::TooEarly { days: 28 })
+        );
+        let kind = Type {
+            id: TypeId::new(Uuid::from_u128(1)),
+            name: TypeName::parse("Work").unwrap(),
+            color: Color::Blue,
+            default_reminder: None,
+        };
+        let sent = serde_json::to_value(&kind).unwrap();
+        assert_eq!(sent.get("defaultReminder"), None);
+        let sent = serde_json::to_value(Type {
+            default_reminder: reminder,
+            ..kind
+        })
+        .unwrap();
+        assert_eq!(sent["defaultReminder"]["minutesBefore"], 15);
     }
 
     #[test]

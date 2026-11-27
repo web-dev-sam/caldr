@@ -1,5 +1,5 @@
 //! This device's own state, never synced: `device.json` beside the document. It holds settings that
-//! only make sense on one device (the tray, starting at login) and, later, what reminders were shown.
+//! only make sense on one device (the tray, starting at login) and when reminders were shown up to.
 //!
 //! Fields this build does not know are kept when it rewrites the file, so a newer build's state
 //! survives an older one. A file that does not read whole is refused and left as it is: caldr then runs
@@ -9,6 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -55,6 +56,9 @@ struct DeviceFile {
     close_to_tray: bool,
     #[serde(default)]
     start_at_login: bool,
+    /// Reminders firing before this instant were shown or skipped (desktop's reminder timer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shown_up_to: Option<Timestamp>,
     /// Whatever a newer build wrote, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -70,6 +74,7 @@ impl Default for DeviceFile {
             version: VERSION,
             close_to_tray: true,
             start_at_login: false,
+            shown_up_to: None,
             rest: Map::new(),
         }
     }
@@ -130,6 +135,16 @@ impl Device {
 
     pub fn set_start_at_login(&mut self, on: bool) -> Result<(), DeviceError> {
         self.change(|file| file.start_at_login = on)
+    }
+
+    /// Reminders firing before this instant were already shown or skipped; `None` before the first.
+    #[must_use]
+    pub fn reminders_shown_up_to(&self) -> Option<Timestamp> {
+        self.file.shown_up_to
+    }
+
+    pub fn set_reminders_shown_up_to(&mut self, at: Timestamp) -> Result<(), DeviceError> {
+        self.change(|file| file.shown_up_to = Some(at))
     }
 
     /// Writes the changed state, then keeps it: a failed write leaves memory as the disk is.
@@ -231,7 +246,7 @@ mod tests {
         let (_dir, path) = folder();
         fs::write(
             &path,
-            r#"{"version":1,"start_at_login":true,"shown_up_to":"2026-11-27T10:00:00Z"}"#,
+            r#"{"version":1,"start_at_login":true,"peers":[{"name":"phone"}]}"#,
         )
         .unwrap();
         let mut device = Device::open(&path);
@@ -239,9 +254,24 @@ mod tests {
         assert!(device.settings().start_at_login);
         device.set_close_to_tray(false).unwrap();
         let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(written["shown_up_to"], "2026-11-27T10:00:00Z");
+        assert_eq!(written["peers"][0]["name"], "phone");
         assert_eq!(written["close_to_tray"], false);
         assert_eq!(written["start_at_login"], true);
+    }
+
+    #[test]
+    fn when_reminders_were_shown_up_to_survives_reopening_and_a_setting_change() {
+        let (_dir, path) = folder();
+        let mut device = Device::open(&path);
+        assert_eq!(device.reminders_shown_up_to(), None);
+        let at: Timestamp = "2026-11-27T10:00:00Z".parse().unwrap();
+        device.set_reminders_shown_up_to(at).unwrap();
+        let mut reopened = Device::open(&path);
+        assert_eq!(reopened.reminders_shown_up_to(), Some(at));
+        reopened.set_start_at_login(true).unwrap();
+        assert_eq!(Device::open(&path).reminders_shown_up_to(), Some(at));
+        let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["shown_up_to"], "2026-11-27T10:00:00Z");
     }
 
     #[test]

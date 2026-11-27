@@ -454,6 +454,7 @@ mod tests {
             location: String::new(),
             location_lat_lon: None,
             description: String::new(),
+            reminder: None,
         }
         .check(zones)
         .unwrap()

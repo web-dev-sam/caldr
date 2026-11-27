@@ -473,7 +473,12 @@ pub fn edit_scope(
             if series_changed {
                 return Err(EventError::RepeatForOne);
             }
+            // The reminder is the event's, so it changes for the whole series.
             Ok(SeriesEdit {
+                change: EventChange {
+                    reminder: change.reminder,
+                    ..EventChange::default()
+                },
                 overrides: vec![(key, Override::of_change(change))],
                 ..SeriesEdit::default()
             })
@@ -862,6 +867,7 @@ fn split(
         repeat,
         end,
         completable,
+        reminder: change.reminder.unwrap_or(event.reminder),
     };
     Ok(SeriesEdit {
         change: EventChange {

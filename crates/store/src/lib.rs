@@ -21,17 +21,21 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use automerge::transaction::Transactable;
-use automerge::{AutoCommit, AutomergeError, ObjId, ObjType, ROOT, ReadDoc, Value};
+use automerge::{AutoCommit, AutomergeError, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, Value};
 use autosurgeon::{
     Hydrate, HydrateError, MaybeMissing, Reconcile, ReconcileError, hydrate_prop, reconcile_prop,
 };
-use caldr_core::{Color, EventError, EventId, Type, TypeId, TypeName, Zones, sort_for_display};
+use caldr_core::{
+    Color, EventError, EventId, Reminder, Type, TypeId, TypeName, Zones, sort_for_display,
+};
 use uuid::Uuid;
 
 /// The root key holding every type, keyed by id.
 const TYPES: &str = "types";
 const NAME: &str = "name";
 const COLOR: &str = "color";
+/// Minutes before, as a number; absent for a type whose events have no reminder by default.
+const DEFAULT_REMINDER: &str = "default_reminder";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -75,10 +79,40 @@ impl From<AutomergeError> for StoreError {
 
 /// One type's own fields as stored. Hydrating it reads only these keys, so whatever a type holds later
 /// is not read to list types.
-#[derive(Hydrate, Reconcile)]
+#[derive(Hydrate)]
 struct StoredType {
     name: String,
     color: String,
+    #[autosurgeon(hydrate = "hydrate_minutes")]
+    default_reminder: Option<u32>,
+}
+
+/// A new type's fields as first written: it has no default reminder yet.
+#[derive(Reconcile)]
+struct NewType {
+    name: String,
+    color: String,
+}
+
+/// A whole number of minutes, or `None` for no value or one this build cannot read (a shape a newer
+/// build wrote), which stays as it is in the document.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the signature autosurgeon's `hydrate` attribute calls"
+)]
+fn hydrate_minutes<D: autosurgeon::ReadDoc>(
+    doc: &D,
+    obj: &ObjId,
+    prop: autosurgeon::Prop<'_>,
+) -> Result<Option<u32>, HydrateError> {
+    Ok(match doc.get(obj, &prop)? {
+        Some((Value::Scalar(scalar), _)) => match *scalar.as_ref() {
+            ScalarValue::Uint(minutes) => u32::try_from(minutes).ok(),
+            ScalarValue::Int(minutes) => u32::try_from(minutes).ok(),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// Only a type's colour, for picking the next type's colour without reading names.
@@ -92,6 +126,8 @@ struct StoredColor {
 pub struct TypeChange {
     pub name: Option<TypeName>,
     pub color: Option<Color>,
+    /// `Some(None)` clears the default reminder.
+    pub default_reminder: Option<Option<Reminder>>,
 }
 
 pub struct Store {
@@ -163,13 +199,18 @@ impl Store {
             &mut self.doc,
             &types,
             id.to_string().as_str(),
-            StoredType {
+            NewType {
                 name: name.as_str().to_owned(),
                 color: color.name().to_owned(),
             },
         )?;
         self.save()?;
-        Ok(Type { id, name, color })
+        Ok(Type {
+            id,
+            name,
+            color,
+            default_reminder: None,
+        })
     }
 
     /// Writes only the fields `change` names on type `id`, so a concurrent edit of another field (or of
@@ -182,6 +223,23 @@ impl Store {
         }
         if let Some(color) = change.color {
             reconcile_prop(&mut self.doc, &kind, COLOR, color.name())?;
+        }
+        match change.default_reminder {
+            Some(Some(reminder)) => {
+                let minutes = u64::from(reminder.minutes_before());
+                let current = self.doc.get(&kind, DEFAULT_REMINDER)?;
+                let same = matches!(
+                    &current,
+                    Some((Value::Scalar(scalar), _)) if **scalar == ScalarValue::Uint(minutes)
+                );
+                if !same {
+                    self.doc.put(&kind, DEFAULT_REMINDER, minutes)?;
+                }
+            }
+            Some(None) if self.doc.get(&kind, DEFAULT_REMINDER)?.is_some() => {
+                self.doc.delete(&kind, DEFAULT_REMINDER)?;
+            }
+            Some(None) | None => {}
         }
         let stored: StoredType = hydrate_prop(&self.doc, &types, key.as_str())?;
         let updated = type_from(&key, &stored)?;
@@ -237,7 +295,15 @@ fn type_from(key: &str, stored: &StoredType) -> Result<Type, StoreError> {
     let name = TypeName::parse(&stored.name).map_err(|error| invalid(error.to_string()))?;
     // A colour a newer build added reads as slate here, and is left as it is in the document.
     let color = Color::from_name(&stored.color).unwrap_or(Color::Slate);
-    Ok(Type { id, name, color })
+    let default_reminder = stored
+        .default_reminder
+        .and_then(|minutes| Reminder::new(minutes).ok());
+    Ok(Type {
+        id,
+        name,
+        color,
+        default_reminder,
+    })
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -332,6 +398,7 @@ mod tests {
                 TypeChange {
                     name: Some(name("Job")),
                     color: None,
+                    default_reminder: None,
                 },
             )
             .unwrap();
@@ -341,6 +408,7 @@ mod tests {
                 TypeChange {
                     name: None,
                     color: Some(Color::Teal),
+                    default_reminder: None,
                 },
             )
             .unwrap();
@@ -363,6 +431,7 @@ mod tests {
         let change = TypeChange {
             name: Some(name("Work")),
             color: None,
+            default_reminder: None,
         };
         assert!(matches!(
             store.update_type(missing, change.clone()),
@@ -401,6 +470,7 @@ mod tests {
                 TypeChange {
                     name: None,
                     color: Some(Color::Purple),
+                    default_reminder: None,
                 },
             )
             .unwrap();
@@ -473,6 +543,7 @@ mod tests {
                 TypeChange {
                     name: Some(name("Job")),
                     color: None,
+                    default_reminder: None,
                 },
             )
             .unwrap();
@@ -487,5 +558,56 @@ mod tests {
             Some("magenta")
         );
         assert_eq!(reopened.list_types().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_default_reminder_is_set_kept_and_cleared() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("caldr.automerge");
+        let mut store = open(&path);
+        let work = store.add_type(name("Work")).unwrap();
+        assert_eq!(work.default_reminder, None);
+        let has_key = |store: &Store| {
+            let (_, kind) = store.type_map(work.id, &work.id.to_string()).unwrap();
+            store.doc.get(&kind, DEFAULT_REMINDER).unwrap().is_some()
+        };
+        assert!(!has_key(&store), "a new type writes no default reminder");
+        let fifteen = Reminder::new(15).unwrap();
+        let set = store
+            .update_type(
+                work.id,
+                TypeChange {
+                    default_reminder: Some(Some(fifteen)),
+                    ..TypeChange::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(set.default_reminder, Some(fifteen));
+        let mut reopened = open(&path);
+        assert_eq!(
+            reopened.list_types().unwrap()[0].default_reminder,
+            Some(fifteen)
+        );
+        let renamed = reopened
+            .update_type(
+                work.id,
+                TypeChange {
+                    name: Some(name("Job")),
+                    ..TypeChange::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(renamed.default_reminder, Some(fifteen), "a rename keeps it");
+        let cleared = reopened
+            .update_type(
+                work.id,
+                TypeChange {
+                    default_reminder: Some(None),
+                    ..TypeChange::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(cleared.default_reminder, None);
+        assert!(!has_key(&open(&path)), "clearing removes the key");
     }
 }

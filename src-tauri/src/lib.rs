@@ -8,6 +8,7 @@ mod commands;
 mod desktop;
 mod error;
 mod places;
+mod reminders;
 mod settings;
 #[cfg(desktop)]
 mod theme;
@@ -17,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use caldr_store::{Device, Store};
 use tauri::Manager;
+use tokio::sync::Notify;
 
 #[cfg(feature = "bindings")]
 pub use bindings::export_bindings;
@@ -27,11 +29,40 @@ const DEVICE_FILE: &str = "device.json";
 
 /// The open document, cloned into the blocking worker each command runs on.
 #[derive(Clone)]
-struct Shared(Arc<Mutex<Store>>);
+struct Shared {
+    store: Arc<Mutex<Store>>,
+    /// Wakes the reminders to recompute; see [`Shared::change`].
+    changed: Arc<Notify>,
+}
 
 impl Shared {
+    fn new(store: Store) -> Self {
+        Self {
+            store: Arc::new(Mutex::new(store)),
+            changed: Arc::new(Notify::new()),
+        }
+    }
+
+    /// The document, to read. A change goes through [`Shared::change`].
     fn lock(&self) -> MutexGuard<'_, Store> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Changes the document, then wakes the reminders so they follow the change.
+    fn change<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T, error::AppError>,
+    ) -> Result<T, error::AppError> {
+        let changed = work(&mut self.lock());
+        if changed.is_ok() {
+            self.changed.notify_one();
+        }
+        changed
+    }
+
+    /// What [`Shared::change`] notifies; a notice sent while nobody waits is kept for the next wait.
+    fn changed(&self) -> Arc<Notify> {
+        Arc::clone(&self.changed)
     }
 }
 
@@ -50,6 +81,10 @@ pub fn run() {
             .open_js_links_on_click(false)
             .build(),
     );
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    // After the notification plugin: a second handle on its Kotlin class, for scheduling alarms.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(reminders::plugin());
     // macOS registers a Launch Agent, the plugin's default.
     #[cfg(desktop)]
     let builder = builder
@@ -74,9 +109,13 @@ pub fn run() {
                 theme::follow_system(app);
                 desktop::setup(app, device.settings().close_to_tray)?;
             }
-            app.manage(settings::DeviceState::new(device));
+            let device = settings::DeviceState::new(device);
+            app.manage(device.clone());
             let store = Store::open(folder.join(DOCUMENT_FILE), zones::SystemZones)?;
-            app.manage(Shared(Arc::new(Mutex::new(store))));
+            let shared = Shared::new(store);
+            app.manage(shared.clone());
+            // Its first pass reads the document just opened; later ones follow every change.
+            reminders::start(app.handle(), shared, device);
             app.manage(places::Photon::new()?);
             // Dev builds print the frontend's navigation timings (`nav-timing …`) to the terminal.
             #[cfg(debug_assertions)]

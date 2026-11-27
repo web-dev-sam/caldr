@@ -2,8 +2,9 @@
 //! main thread, which on Android is the UI thread.
 
 use caldr_core::{
-    Color, End, Event, EventId, EventInput, EventPatch, GridView, OccurrenceKey, Place, Repeat,
-    Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName, preview_starts,
+    Color, DefaultReminderInput, End, Event, EventId, EventInput, EventPatch, GridView,
+    OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type, TypeId, TypeName,
+    preview_starts,
 };
 use caldr_store::TypeChange;
 use jiff::Timestamp;
@@ -42,7 +43,8 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         open_link,
         crate::settings::settings,
         crate::settings::set_close_to_tray,
-        crate::settings::set_start_at_login
+        crate::settings::set_start_at_login,
+        crate::reminders::ensure_notification_permission
     ])
 }
 
@@ -58,10 +60,11 @@ async fn list_types(shared: State<'_, Shared>) -> Result<Vec<Type>, AppError> {
 async fn add_type(shared: State<'_, Shared>, name: &str) -> Result<Type, AppError> {
     let name = TypeName::parse(name)?;
     let shared = shared.inner().clone();
-    on_worker(move || Ok(shared.lock().add_type(name)?)).await
+    on_worker(move || shared.change(|store| Ok(store.add_type(name)?))).await
 }
 
-/// Renames and/or recolours one type; a field sent as `null` stays as it is.
+/// Renames, recolours and/or sets the default reminder of one type; a field sent as `null` stays as
+/// it is (`defaultReminder: { kind: "none" }` removes the default).
 #[tauri::command]
 #[specta::specta]
 async fn update_type(
@@ -69,13 +72,17 @@ async fn update_type(
     id: TypeId,
     name: Option<&str>,
     color: Option<Color>,
+    default_reminder: Option<DefaultReminderInput>,
 ) -> Result<Type, AppError> {
     let change = TypeChange {
         name: name.map(TypeName::parse).transpose()?,
         color,
+        default_reminder: default_reminder
+            .map(DefaultReminderInput::check)
+            .transpose()?,
     };
     let shared = shared.inner().clone();
-    on_worker(move || Ok(shared.lock().update_type(id, change)?)).await
+    on_worker(move || shared.change(|store| Ok(store.update_type(id, change)?))).await
 }
 
 /// The time on the home zone's clock, and that zone: where new events are set.
@@ -123,7 +130,7 @@ async fn add_event(shared: State<'_, Shared>, event: EventInput) -> Result<Event
     let shared = shared.inner().clone();
     on_worker(move || {
         let new = event.check(&SystemZones)?;
-        Ok(shared.lock().add_event(new)?)
+        shared.change(|store| Ok(store.add_event(new)?))
     })
     .await
 }
@@ -139,7 +146,7 @@ async fn update_event(
     let shared = shared.inner().clone();
     on_worker(move || {
         let change = patch.check(&SystemZones)?;
-        Ok(shared.lock().update_event(id, change)?)
+        shared.change(|store| Ok(store.update_event(id, change)?))
     })
     .await
 }
@@ -148,14 +155,14 @@ async fn update_event(
 #[specta::specta]
 async fn delete_event(shared: State<'_, Shared>, id: EventId) -> Result<(), AppError> {
     let shared = shared.inner().clone();
-    on_worker(move || Ok(shared.lock().delete_event(id, Timestamp::now())?)).await
+    on_worker(move || shared.change(|store| Ok(store.delete_event(id, Timestamp::now())?))).await
 }
 
 #[tauri::command]
 #[specta::specta]
 async fn restore_event(shared: State<'_, Shared>, id: EventId) -> Result<(), AppError> {
     let shared = shared.inner().clone();
-    on_worker(move || Ok(shared.lock().restore_event(id)?)).await
+    on_worker(move || shared.change(|store| Ok(store.restore_event(id)?))).await
 }
 
 /// Checks off one occurrence of a completable event, `key` naming it as the occurrence says.
@@ -169,9 +176,7 @@ async fn complete_occurrence(
     let shared = shared.inner().clone();
     on_worker(move || {
         let (_, home) = zones::home();
-        Ok(shared
-            .lock()
-            .complete_occurrence(id, key, Timestamp::now(), &home)?)
+        shared.change(|store| Ok(store.complete_occurrence(id, key, Timestamp::now(), &home)?))
     })
     .await
 }
@@ -184,7 +189,7 @@ async fn uncomplete_occurrence(
     key: OccurrenceKey,
 ) -> Result<(), AppError> {
     let shared = shared.inner().clone();
-    on_worker(move || Ok(shared.lock().uncomplete_occurrence(id, key)?)).await
+    on_worker(move || shared.change(|store| Ok(store.uncomplete_occurrence(id, key)?))).await
 }
 
 /// Changes one occurrence of a series, it and the ones after it, or all of them; `patch` as for
@@ -202,9 +207,7 @@ async fn edit_occurrence(
     on_worker(move || {
         let change = patch.check(&SystemZones)?;
         let (_, home) = zones::home();
-        Ok(shared
-            .lock()
-            .edit_occurrence(id, key, scope, change, &home)?)
+        shared.change(|store| Ok(store.edit_occurrence(id, key, scope, change, &home)?))
     })
     .await
 }
@@ -223,9 +226,8 @@ async fn delete_occurrence(
     let shared = shared.inner().clone();
     on_worker(move || {
         let (_, home) = zones::home();
-        Ok(shared
-            .lock()
-            .delete_occurrence(id, key, scope, Timestamp::now(), &home)?)
+        shared
+            .change(|store| Ok(store.delete_occurrence(id, key, scope, Timestamp::now(), &home)?))
     })
     .await
 }
@@ -239,7 +241,7 @@ async fn restore_occurrence(
     key: OccurrenceKey,
 ) -> Result<(), AppError> {
     let shared = shared.inner().clone();
-    on_worker(move || Ok(shared.lock().restore_occurrence(id, key)?)).await
+    on_worker(move || shared.change(|store| Ok(store.restore_occurrence(id, key)?))).await
 }
 
 /// The repeat editor's preview: the first starts of a series beginning at `first_start`, or Rust's

@@ -56,3 +56,9 @@ What fires, when and under which id is one pure function in core; the shells onl
 unopened for a week runs out of window until the next start or background sync; a force-stop drops alarms
 until the next launch. Linux without a notification daemon shows nothing and `show()` still succeeds. A
 Play release needs the exact-alarm declaration. Revisit if the plugin gains a Rust `batch` or stores `show`.
+
+Found while building it: `batch` stores each notification's `sourceJson` field verbatim, and only the
+plugin's JavaScript fills it in. A caller that leaves it out stores the text "null", which `getPending`
+cannot read and the boot receiver skips. Boot restore and reading what is scheduled from `pending()`,
+both premises above, therefore hold only because caldr sends `sourceJson` itself (the notification as
+JSON, without that field); a plugin release that changes what the store holds breaks them silently.

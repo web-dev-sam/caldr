@@ -10,6 +10,7 @@ import {
   deleteEvent,
   deleteOccurrence,
   editOccurrence,
+  ensureNotificationPermission,
   listTypes,
   loadSettings,
   nowAndZone,
@@ -25,6 +26,7 @@ import {
   searchPlaces,
   setCloseToTray,
   setStartAtLogin,
+  setTypeDefaultReminder,
   uncompleteOccurrence,
   updateEvent,
 } from './backend'
@@ -60,18 +62,95 @@ describe('backend', () => {
     ])
   })
 
-  test('a rename sends only the name, a recolour only the colour', async () => {
+  test('a rename, a recolour or a default reminder sends only its own field', async () => {
     const sent: Array<unknown> = []
     mockIPC((command, args) => {
       sent.push([command, args])
-      return work
+      return command === 'update_type'
+        ? { ...work, defaultReminder: { minutesBefore: 15 } }
+        : work
     })
     await Effect.runPromise(renameType(work.id, 'Job'))
     await Effect.runPromise(recolorType(work.id, 'teal'))
+    await expect(
+      Effect.runPromise(
+        setTypeDefaultReminder(work.id, { kind: 'at', minutesBefore: 15 }),
+      ),
+    ).resolves.toEqual({ ...work, defaultReminder: { minutesBefore: 15 } })
+    await Effect.runPromise(setTypeDefaultReminder(work.id, { kind: 'none' }))
     expect(sent).toEqual([
-      ['update_type', { id: work.id, name: 'Job', color: null }],
-      ['update_type', { id: work.id, name: null, color: 'teal' }],
+      [
+        'update_type',
+        { id: work.id, name: 'Job', color: null, defaultReminder: null },
+      ],
+      [
+        'update_type',
+        { id: work.id, name: null, color: 'teal', defaultReminder: null },
+      ],
+      [
+        'update_type',
+        {
+          id: work.id,
+          name: null,
+          color: null,
+          defaultReminder: { kind: 'at', minutesBefore: 15 },
+        },
+      ],
+      [
+        'update_type',
+        {
+          id: work.id,
+          name: null,
+          color: null,
+          defaultReminder: { kind: 'none' },
+        },
+      ],
     ])
+  })
+
+  test('a refused reminder reads as a sentence, on a type or an event', async () => {
+    mockIPC(() => {
+      throw { kind: 'invalidReminder', reason: { kind: 'tooEarly', days: 28 } }
+    })
+    await expect(
+      Effect.runPromise(
+        Effect.flip(
+          setTypeDefaultReminder(work.id, { kind: 'at', minutesBefore: 1e6 }),
+        ),
+      ),
+    ).resolves.toBe('A reminder comes at most 28 days before the event.')
+    mockIPC(() => {
+      throw {
+        kind: 'invalidEvent',
+        reason: {
+          kind: 'invalidReminder',
+          reason: { kind: 'tooEarly', days: 28 },
+        },
+      }
+    })
+    await expect(
+      Effect.runPromise(
+        Effect.flip(
+          updateEvent('e1', {
+            typeId: null,
+            title: null,
+            when: null,
+            location: null,
+            description: null,
+            reminder: { kind: 'at', minutesBefore: 1e6 },
+          }),
+        ),
+      ),
+    ).resolves.toBe('A reminder comes at most 28 days before the event.')
+  })
+
+  test('asking to show notifications answers whether caldr may', async () => {
+    mockIPC(command =>
+      command === 'ensure_notification_permission' ? true : undefined,
+    )
+    await expect(Effect.runPromise(ensureNotificationPermission)).resolves.toBe(
+      true,
+    )
   })
 
   test("Rust's name refusal reads as a sentence", async () => {
@@ -184,6 +263,7 @@ describe('backend', () => {
             location: null,
             description: '',
             deletedAt: null,
+            reminder: { kind: 'typeDefault' },
           }
         : null
     })

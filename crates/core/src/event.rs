@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::TypeId;
 use crate::place::{LatLon, Place};
+use crate::reminder::{ReminderError, ReminderSetting, ReminderSettingInput};
 use crate::repeat::{End, OccurrenceKey, Repeat, RepeatError};
 use crate::series::{Override, check_series};
 
@@ -65,6 +66,8 @@ pub enum EventError {
     BadTime,
     #[error("{reason}")]
     InvalidRepeat { reason: RepeatError },
+    #[error("{reason}")]
+    InvalidReminder { reason: ReminderError },
     #[error("that occurrence is not part of the series")]
     NoSuchOccurrence,
     #[error("only a completable event can be checked off")]
@@ -246,6 +249,8 @@ pub struct Event {
     pub completable: bool,
     pub location: Option<Place>,
     pub description: String,
+    /// Its own reminder, or its type's default.
+    pub reminder: ReminderSetting,
     /// Single occurrences changed, moved or skipped, by original start. Their effect reaches the
     /// frontend through each [`crate::Occurrence`], so they are not sent.
     #[serde(skip)]
@@ -362,6 +367,9 @@ pub struct EventInput {
     #[serde(default)]
     pub location_lat_lon: Option<LatLon>,
     pub description: String,
+    /// Left out to follow the type's default.
+    #[serde(default)]
+    pub reminder: Option<ReminderSettingInput>,
 }
 
 /// A new event's fields, checked.
@@ -375,6 +383,7 @@ pub struct NewEvent {
     pub completable: bool,
     pub location: Option<Place>,
     pub description: String,
+    pub reminder: ReminderSetting,
     /// Carried over when "this and following" splits a series; empty for an event made new.
     pub overrides: BTreeMap<OccurrenceKey, Override>,
     pub completions: BTreeMap<OccurrenceKey, Timestamp>,
@@ -394,6 +403,7 @@ impl NewEvent {
             completable: self.completable,
             location: self.location,
             description: self.description,
+            reminder: self.reminder,
             overrides: self.overrides,
             completions: self.completions,
             deleted_at: None,
@@ -417,6 +427,11 @@ impl EventInput {
             completable,
             location: Place::parse(&self.location, self.location_lat_lon),
             description: self.description,
+            reminder: self
+                .reminder
+                .unwrap_or(ReminderSettingInput::TypeDefault)
+                .check()
+                .map_err(|reason| EventError::InvalidReminder { reason })?,
             overrides: BTreeMap::new(),
             completions: BTreeMap::new(),
         })
@@ -443,6 +458,8 @@ pub struct EventPatch {
     #[serde(default)]
     pub location_lat_lon: Option<LatLon>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub reminder: Option<ReminderSettingInput>,
 }
 
 /// An edit, checked field by field; a field left `None` is not written. Whether the repeat and its
@@ -458,6 +475,8 @@ pub struct EventChange {
     /// `Some(None)` removes the place.
     pub location: Option<Option<Place>>,
     pub description: Option<String>,
+    /// The event's own reminder setting: a whole series' even when one occurrence is edited.
+    pub reminder: Option<ReminderSetting>,
 }
 
 impl EventPatch {
@@ -474,6 +493,11 @@ impl EventPatch {
                 .as_deref()
                 .map(|text| Place::parse(text, self.location_lat_lon)),
             description: self.description,
+            reminder: self
+                .reminder
+                .map(ReminderSettingInput::check)
+                .transpose()
+                .map_err(|reason| EventError::InvalidReminder { reason })?,
         })
     }
 }
@@ -609,6 +633,7 @@ pub(crate) mod tests {
             location: String::new(),
             location_lat_lon: None,
             description: String::new(),
+            reminder: None,
         }
     }
 
@@ -619,6 +644,44 @@ pub(crate) mod tests {
             ..input(timed(date(2026, 11, 26).at(9, 0, 0, 0), "UTC", 20))
         };
         assert_eq!(input.check(&TestZones::new()), Err(EventError::NoType));
+    }
+
+    #[test]
+    fn a_new_event_follows_its_types_reminder_unless_it_sets_one() {
+        let zones = TestZones::new();
+        let when = || timed(date(2026, 11, 26).at(9, 0, 0, 0), "UTC", 20);
+        assert_eq!(
+            input(when()).check(&zones).unwrap().reminder,
+            ReminderSetting::TypeDefault
+        );
+        let own = EventInput {
+            reminder: Some(ReminderSettingInput::At { minutes_before: 30 }),
+            ..input(when())
+        };
+        assert_eq!(
+            own.check(&zones).unwrap().reminder,
+            ReminderSetting::At(crate::Reminder::new(30).unwrap())
+        );
+        let too_early = EventInput {
+            reminder: Some(ReminderSettingInput::At {
+                minutes_before: u32::MAX,
+            }),
+            ..input(when())
+        };
+        assert_eq!(
+            too_early.check(&zones),
+            Err(EventError::InvalidReminder {
+                reason: ReminderError::TooEarly { days: 28 }
+            })
+        );
+        let patch = EventPatch {
+            reminder: Some(ReminderSettingInput::None),
+            ..EventPatch::default()
+        };
+        assert_eq!(
+            patch.check(&zones).unwrap().reminder,
+            Some(ReminderSetting::None)
+        );
     }
 
     #[test]

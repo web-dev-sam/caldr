@@ -7,6 +7,7 @@ import {
   AppErrorSchema,
   ClockSchema,
   ColorSchema,
+  DefaultReminderInputSchema,
   EndSchema,
   EventInputSchema,
   EventPatchSchema,
@@ -15,6 +16,10 @@ import {
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
+  ReminderErrorSchema,
+  ReminderSchema,
+  ReminderSettingInputSchema,
+  ReminderSettingSchema,
   RepeatSchema,
   RuleSchema,
   ScopeSchema,
@@ -94,6 +99,30 @@ export type PlaceSuggestion = PlaceSuggestions['suggestions'][number]
 export const Settings = SettingsSchema
 export type Settings = typeof Settings.Type
 
+/** A reminder `minutesBefore` an occurrence starts (0 is at the start); Rust caps how far ahead. */
+export const Reminder = ReminderSchema
+export type Reminder = typeof Reminder.Type
+
+/** An event's reminder: its type's default (`typeDefault`), `none`, or its own (`at`). */
+export const ReminderSetting = ReminderSettingSchema
+export type ReminderSetting = typeof ReminderSetting.Type
+/** The same, as sent in `EventInput.reminder` / `EventPatch.reminder`; checked by Rust. */
+export const ReminderSettingInput = ReminderSettingInputSchema
+export type ReminderSettingInput = typeof ReminderSettingInput.Type
+
+/** A type's default reminder as sent: `none`, or `at` some minutes before. */
+export const DefaultReminderInput = DefaultReminderInputSchema
+export type DefaultReminderInput = typeof DefaultReminderInput.Type
+
+/** One sentence for a refused reminder, whether on a type or an event. */
+const describeReminderError = (reason: typeof ReminderErrorSchema.Type) =>
+  Match.value(reason).pipe(
+    Match.discriminatorsExhaustive('kind')({
+      tooEarly: ({ days }) =>
+        `A reminder comes at most ${days} days before the event.`,
+    }),
+  )
+
 const describeFailure = (rejection: unknown): string =>
   Option.match(Schema.decodeUnknownOption(AppErrorSchema)(rejection), {
     onNone: () => `caldr could not be reached: ${String(rejection)}`,
@@ -108,6 +137,7 @@ const describeFailure = (rejection: unknown): string =>
                   `A type name has at most ${max} characters.`,
               }),
             ),
+          invalidReminder: ({ reason }) => describeReminderError(reason),
           noSuchType: () => 'That type no longer exists.',
           invalidEvent: ({ reason }) =>
             Match.value(reason).pipe(
@@ -150,6 +180,7 @@ const describeFailure = (rejection: unknown): string =>
                         'A position is 1 to 366, or counts back from the end.',
                     }),
                   ),
+                invalidReminder: ({ reason }) => describeReminderError(reason),
                 noSuchOccurrence: () =>
                   'That occurrence is no longer part of the series.',
                 notCompletable: () =>
@@ -219,10 +250,16 @@ export const addType = (name: string) =>
   call(Type, () => commands.addType(name))
 
 export const renameType = (id: string, name: string) =>
-  call(Type, () => commands.updateType(id, name, null))
+  call(Type, () => commands.updateType(id, name, null, null))
 
 export const recolorType = (id: string, color: Color) =>
-  call(Type, () => commands.updateType(id, null, color))
+  call(Type, () => commands.updateType(id, null, color, null))
+
+/** Sets or removes (`{ kind: 'none' }`) the reminder a type's events get unless they set their own. */
+export const setTypeDefaultReminder = (
+  id: string,
+  defaultReminder: DefaultReminderInput,
+) => call(Type, () => commands.updateType(id, null, null, defaultReminder))
 
 export const nowAndZone = call(Clock, () => commands.nowAndZone())
 
@@ -319,3 +356,9 @@ export const setCloseToTray = (isOn: boolean) =>
 /** Registers caldr with the system to start, in the tray, at login, or removes it. */
 export const setStartAtLogin = (isOn: boolean) =>
   call(Settings, () => commands.setStartAtLogin(isOn))
+
+/** Asks to show notifications if nobody decided yet (Android 13+; call it the first time a reminder
+ *  is set) and answers whether caldr may show them; the desktop always may. */
+export const ensureNotificationPermission = call(Schema.Boolean, () =>
+  commands.ensureNotificationPermission(),
+)

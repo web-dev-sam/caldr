@@ -40,6 +40,7 @@ fn event(when: When, repeat: Repeat, end: End) -> Event {
         completable: false,
         location: None,
         description: String::new(),
+        reminder: crate::ReminderSetting::TypeDefault,
         overrides: BTreeMap::new(),
         completions: BTreeMap::new(),
     }
@@ -460,6 +461,51 @@ fn changing_this_one_writes_an_override_and_refuses_a_new_repeat() {
     assert_eq!(
         refused(titled("Long run"), date(2026, 11, 17).at(9, 0, 0, 0)),
         Err(EventError::NoSuchOccurrence)
+    );
+}
+
+#[test]
+fn a_reminder_set_on_one_occurrence_is_the_whole_series_reminder() {
+    let run = event(
+        timed(date(2026, 11, 2).at(9, 0, 0, 0), 20),
+        every(Freq::Week, 1),
+        End::Never,
+    );
+    let monday = date(2026, 11, 16).at(9, 0, 0, 0);
+    let none = crate::ReminderSetting::None;
+    let written = edit(
+        &run,
+        monday,
+        Scope::This,
+        EventChange {
+            reminder: Some(none),
+            ..titled("Long run")
+        },
+    );
+    assert_eq!(written.change.reminder, Some(none));
+    assert_eq!(
+        written.overrides,
+        vec![(
+            key(monday),
+            Override {
+                title: Some(Title::parse("Long run").unwrap()),
+                ..Override::default()
+            }
+        )]
+    );
+    let split = edit(
+        &run,
+        monday,
+        Scope::Following,
+        EventChange {
+            reminder: Some(none),
+            ..EventChange::default()
+        },
+    );
+    assert_eq!(split.split_off.map(|(_, new)| new.reminder), Some(none));
+    assert_eq!(
+        split.change.reminder, None,
+        "the earlier part keeps its own"
     );
 }
 

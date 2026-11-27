@@ -47,8 +47,12 @@ sys-locale.workspace = true
 # `tray-icon`: the desktop tray; its dependency is limited to desktop targets.
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-opener.workspace = true
+# Reminders: the desktop shows them from a timer, Android schedules them as alarms.
+tauri-plugin-notification = "2.8.1"
 tauri-specta.workspace = true
 webpki-roots.workspace = true
+# The reminder timer's sleeps and its wake-up signal; tokio is already tauri's runtime.
+tokio = { version = "1.54.1", features = ["sync", "time"] }
 specta-effect = { workspace = true, optional = true }
 specta-serde = { workspace = true, optional = true }
 specta-typescript = { workspace = true, optional = true }
@@ -65,3 +69,6 @@ tauri-plugin-single-instance = "2.5.5"
 # library is missing; with both features tray-icon uses ksni. Without a tray host, building the tray fails.
 [target.'cfg(target_os = "linux")'.dependencies]
 tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
+# Not used directly: pins the notification plugin's notify-rust to the last release on zbus 5, the zbus
+# ksni (the tray) uses, so the app carries one D-Bus stack instead of two. 4.19 moved to zbus 6.
+notify-rust = "=4.18.2"

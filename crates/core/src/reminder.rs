@@ -9,7 +9,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{EventId, OccurrenceKey, Timing, Title};
+use crate::{EventId, OccurrenceKey, Place, Timing, Title};
 
 /// A reminder a fixed number of minutes before an occurrence starts: `0` is at the start, at most
 /// [`Reminder::MAX_DAYS_BEFORE`] days before. The panel offers minutes, hours and days; they are all
@@ -170,7 +170,11 @@ pub struct ReminderOccurrence {
     pub key: OccurrenceKey,
     /// When the occurrence starts: [`reminder_start`].
     pub start: Timestamp,
+    /// An all-day occurrence: its notification names the day rather than a time.
+    pub all_day: bool,
     pub title: Title,
+    /// Where it happens, shown in the notification.
+    pub location: Option<Place>,
     /// The event's own setting.
     pub setting: ReminderSetting,
     /// The default of the event's type.
@@ -187,7 +191,9 @@ pub struct DueReminder {
     pub key: OccurrenceKey,
     pub fire_at: Timestamp,
     pub start: Timestamp,
+    pub all_day: bool,
     pub title: Title,
+    pub location: Option<Place>,
     pub reminder: Reminder,
 }
 
@@ -242,7 +248,9 @@ pub fn next_reminders(
                 key: occurrence.key,
                 fire_at,
                 start: occurrence.start,
+                all_day: occurrence.all_day,
                 title: occurrence.title,
+                location: occurrence.location,
                 reminder,
             })
         })
@@ -288,7 +296,9 @@ mod tests {
             event_id: event(n),
             key: OccurrenceKey::new(date(2026, 11, 27).at(hour, 0, 0, 0)),
             start: at(hour, 0),
+            all_day: false,
             title: Title::parse(&format!("Event {n}")).unwrap(),
+            location: None,
             setting: ReminderSetting::TypeDefault,
             type_default: Some(minutes(10)),
             completed: false,

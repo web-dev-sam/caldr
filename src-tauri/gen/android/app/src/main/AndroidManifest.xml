@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Reminders fire on time with the screen off: exact alarms. Android 13+ grants USE_EXACT_ALARM to a
+         calendar; 12 and 12L need SCHEDULE_EXACT_ALARM. POST_NOTIFICATIONS comes from the notification
+         plugin's manifest. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

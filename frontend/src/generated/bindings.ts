@@ -6,10 +6,13 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
-	listTypes: (options?: InvokeOptions) => __TAURI_INVOKE<Type[]>("list_types", undefined, options),
-	addType: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Type>("add_type", { name }, options),
-	/**  Renames and/or recolours one type; a field sent as `null` stays as it is. */
-	updateType: (id: TypeId, name: string | null, color: Color | null, options?: InvokeOptions) => __TAURI_INVOKE<Type>("update_type", { id, name, color }, options),
+	listTypes: (options?: InvokeOptions) => __TAURI_INVOKE<Type_Serialize[]>("list_types", undefined, options),
+	addType: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Type_Serialize>("add_type", { name }, options),
+	/**
+	 *  Renames, recolours and/or sets the default reminder of one type; a field sent as `null` stays as
+	 *  it is (`defaultReminder: { kind: "none" }` removes the default).
+	 */
+	updateType: (id: TypeId, name: string | null, color: Color | null, defaultReminder: DefaultReminderInput | null, options?: InvokeOptions) => __TAURI_INVOKE<Type_Serialize>("update_type", { id, name, color, defaultReminder }, options),
 	/**  The clock and the home zone, which is the system's zone for now. */
 	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
 	/**  The day, week or month view around `date`, on the home zone's clock. */
@@ -64,6 +67,12 @@ export const commands = {
 	 *  cannot be kept, the system's registration is put back as it was. Answers every setting.
 	 */
 	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_start_at_login", { on }, options),
+	/**
+	 *  Asks for permission to show notifications if nobody has decided yet (Android 13 and later; the UI
+	 *  calls this the first time a reminder is set) and answers whether caldr may show them. The desktop
+	 *  needs no permission.
+	 */
+	ensureNotificationPermission: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ensure_notification_permission", undefined, options),
 };
 
 /* Types */
@@ -100,6 +109,8 @@ export type AllDayBar_Serialize = {
 
 /**  What a command answers instead of its result; the frontend decodes it with the generated schema. */
 export type AppError = { kind: "invalidName"; reason: NameError } | 
+/**  A type's default reminder was refused. */
+{ kind: "invalidReminder"; reason: ReminderError } | 
 /**  No type has that id in this device's document. */
 { kind: "noSuchType" } | { kind: "invalidEvent"; reason: EventError } | 
 /**  No event has that id in this device's document. */
@@ -151,6 +162,11 @@ export type Color = "slate" | "red" | "orange" | "amber" | "green" | "teal" | "b
 /**  How many days an all-day event covers: at least one, at most [`MAX_DAYS`]. */
 export type Days = number;
 
+/**  A type's default reminder as the frontend sends it, before its rules are checked. */
+export type DefaultReminderInput = 
+/**  Its events have no reminder unless they set one. */
+{ kind: "none" } | { kind: "at"; minutesBefore: number };
+
 /**  When a [`Repeat::Rule`] or [`Repeat::Cycle`] series stops. Never set for the other kinds. */
 export type End = { kind: "never" } | 
 /**  The last date an occurrence may start on, inclusive. */
@@ -161,7 +177,7 @@ export type End = { kind: "never" } |
 export type Event = Event_Serialize | Event_Deserialize;
 
 /**  Why an event's fields were refused. */
-export type EventError = { kind: "emptyTitle" } | { kind: "noType" } | { kind: "titleTooLong"; max: number } | { kind: "noDuration" } | { kind: "noDays" } | { kind: "tooLong"; days: number } | { kind: "unknownZone"; zone: string } | { kind: "outOfRange" } | { kind: "badDate" } | { kind: "badTime" } | { kind: "invalidRepeat"; reason: RepeatError } | { kind: "noSuchOccurrence" } | { kind: "notCompletable" } | { kind: "repeatForOne" } | { kind: "moveNeedsNewDays" };
+export type EventError = { kind: "emptyTitle" } | { kind: "noType" } | { kind: "titleTooLong"; max: number } | { kind: "noDuration" } | { kind: "noDays" } | { kind: "tooLong"; days: number } | { kind: "unknownZone"; zone: string } | { kind: "outOfRange" } | { kind: "badDate" } | { kind: "badTime" } | { kind: "invalidRepeat"; reason: RepeatError } | { kind: "invalidReminder"; reason: ReminderError } | { kind: "noSuchOccurrence" } | { kind: "notCompletable" } | { kind: "repeatForOne" } | { kind: "moveNeedsNewDays" };
 
 /**  Identity of an event on every device; minted once by whoever creates it. */
 export type EventId = string;
@@ -186,6 +202,8 @@ export type EventInput_Deserialize = {
 	/**  Where `location` is, when it was picked from location search; left out for a typed place. */
 	locationLatLon?: LatLon | null,
 	description: string,
+	/**  Left out to follow the type's default. */
+	reminder?: ReminderSettingInput | null,
 };
 
 /**  A new event's fields as the frontend sends them. */
@@ -205,6 +223,8 @@ export type EventInput_Serialize = {
 	/**  Where `location` is, when it was picked from location search; left out for a typed place. */
 	locationLatLon: LatLon | null,
 	description: string,
+	/**  Left out to follow the type's default. */
+	reminder: ReminderSettingInput | null,
 };
 
 /**  The fields of an edit; one sent as `null` or left out stays as it is. */
@@ -226,6 +246,7 @@ export type EventPatch_Deserialize = {
 	 */
 	locationLatLon?: LatLon | null,
 	description?: string | null,
+	reminder?: ReminderSettingInput | null,
 };
 
 /**  The fields of an edit; one sent as `null` or left out stays as it is. */
@@ -244,6 +265,7 @@ export type EventPatch_Serialize = {
 	 */
 	locationLatLon: LatLon | null,
 	description: string | null,
+	reminder: ReminderSettingInput | null,
 };
 
 export type Event_Deserialize = {
@@ -258,6 +280,8 @@ export type Event_Deserialize = {
 	completable: boolean,
 	location?: Place_Deserialize | null,
 	description: string,
+	/**  Its own reminder, or its type's default. */
+	reminder: ReminderSetting,
 	/**
 	 *  Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
 	 *  with an edit made meanwhile on another device.
@@ -277,6 +301,8 @@ export type Event_Serialize = {
 	completable: boolean,
 	location: Place_Serialize | null,
 	description: string,
+	/**  Its own reminder, or its type's default. */
+	reminder: ReminderSetting,
 	/**
 	 *  Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
 	 *  with an edit made meanwhile on another device.
@@ -432,6 +458,32 @@ export type Place_Serialize = {
 	/**  Absent for a place typed by hand. */
 	latLon?: LatLon,
 };
+
+/**
+ *  A reminder a fixed number of minutes before an occurrence starts: `0` is at the start, at most
+ *  [`Reminder::MAX_DAYS_BEFORE`] days before. The panel offers minutes, hours and days; they are all
+ *  minutes here.
+ */
+export type Reminder = {
+	minutesBefore: number,
+};
+
+/**  Why a reminder was refused. */
+export type ReminderError = { kind: "tooEarly"; days: number };
+
+/**  An event's reminder: its type's default unless the event says otherwise. */
+export type ReminderSetting = 
+/**  Follows the type's default, including later changes to it. */
+{ kind: "typeDefault" } | 
+/**  No reminder, whatever the type's default. */
+{ kind: "none" } | 
+/**  This reminder, whatever the type's default. */
+{
+	kind: "at",
+} & Reminder;
+
+/**  [`ReminderSetting`] as the frontend sends it, before its rules are checked. Same wire shape. */
+export type ReminderSettingInput = { kind: "typeDefault" } | { kind: "none" } | { kind: "at"; minutesBefore: number };
 
 /**  How an event repeats. */
 export type Repeat = Repeat_Serialize | Repeat_Deserialize;
@@ -606,17 +658,31 @@ export type TimedBlock_Serialize = {
 export type Title = string;
 
 /**  A type is a calendar: every event belongs to one and takes its colour from it. */
-export type Type = {
-	id: TypeId,
-	name: TypeName,
-	color: Color,
-};
+export type Type = Type_Serialize | Type_Deserialize;
 
 /**  Identity of a type on every device; minted once by whoever creates it. */
 export type TypeId = string;
 
 /**  A type's name: trimmed, not empty, at most [`TypeName::MAX_CHARS`] characters. */
 export type TypeName = string;
+
+/**  A type is a calendar: every event belongs to one and takes its colour from it. */
+export type Type_Deserialize = {
+	id: TypeId,
+	name: TypeName,
+	color: Color,
+	/**  The reminder its events get unless they say otherwise; left out when there is none. */
+	defaultReminder?: Reminder | null,
+};
+
+/**  A type is a calendar: every event belongs to one and takes its colour from it. */
+export type Type_Serialize = {
+	id: TypeId,
+	name: TypeName,
+	color: Color,
+	/**  The reminder its events get unless they say otherwise; left out when there is none. */
+	defaultReminder?: Reminder,
+};
 
 /**  A day of the week. */
 export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
