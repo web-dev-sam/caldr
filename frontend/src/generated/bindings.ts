@@ -19,6 +19,18 @@ export const commands = {
 	updateEvent: (id: EventId, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("update_event", { id, patch }, options),
 	deleteEvent: (id: EventId, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_event", { id }, options),
 	restoreEvent: (id: EventId, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_event", { id }, options),
+	/**
+	 *  The location field's suggestions for `query`: past places, and from 3 characters on Photon's results
+	 *  too. The frontend asks once typing has paused for 250 ms.
+	 */
+	searchPlaces: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<PlaceSuggestions_Serialize>("search_places", { query }, options),
+	/**
+	 *  Shows `place` in the system's maps: the maps app on Android and macOS, OpenStreetMap in the browser
+	 *  elsewhere.
+	 */
+	openPlace: (place: Place_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_place", { place }, options),
+	/**  Opens a link from a description in the browser or mail app: `http`, `https` and `mailto` only. */
+	openLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_link", { url }, options),
 };
 
 /* Types */
@@ -58,7 +70,13 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  No type has that id in this device's document. */
 { kind: "noSuchType" } | { kind: "invalidEvent"; reason: EventError } | 
 /**  No event has that id in this device's document. */
-{ kind: "noSuchEvent" } | { kind: "storage"; message: string } | { kind: "workerStopped" };
+{ kind: "noSuchEvent" } | { kind: "storage"; message: string } | { kind: "workerStopped" } | 
+/**  The system would not open the maps app or the browser. */
+{ kind: "couldNotOpenMaps" } | 
+/**  Only web and email links are opened. */
+{ kind: "notALink" } | 
+/**  The system would not open the browser or the mail app. */
+{ kind: "couldNotOpenLink" };
 
 /**  The time on the home zone's clock, and that zone: where new events are set. */
 export type Clock = {
@@ -91,6 +109,8 @@ export type EventInput_Deserialize = {
 	when: WhenInput,
 	/**  Plain text; blank for no place. */
 	location: string,
+	/**  Where `location` is, when it was picked from location search; left out for a typed place. */
+	locationLatLon?: LatLon | null,
 	description: string,
 };
 
@@ -102,6 +122,8 @@ export type EventInput_Serialize = {
 	when: WhenInput,
 	/**  Plain text; blank for no place. */
 	location: string,
+	/**  Where `location` is, when it was picked from location search; left out for a typed place. */
+	locationLatLon: LatLon | null,
 	description: string,
 };
 
@@ -115,6 +137,11 @@ export type EventPatch_Deserialize = {
 	when?: WhenInput | null,
 	/**  Blank removes the place. */
 	location?: string | null,
+	/**
+	 *  Where `location` is, when it was picked from location search; left out for a typed place, and
+	 *  ignored without `location`.
+	 */
+	locationLatLon?: LatLon | null,
 	description?: string | null,
 };
 
@@ -125,6 +152,11 @@ export type EventPatch_Serialize = {
 	when: WhenInput | null,
 	/**  Blank removes the place. */
 	location: string | null,
+	/**
+	 *  Where `location` is, when it was picked from location search; left out for a typed place, and
+	 *  ignored without `location`.
+	 */
+	locationLatLon: LatLon | null,
 	description: string | null,
 };
 
@@ -133,7 +165,7 @@ export type Event_Deserialize = {
 	typeId: TypeId,
 	title: Title,
 	when: When,
-	location?: Place | null,
+	location?: Place_Deserialize | null,
 	description: string,
 	/**
 	 *  Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
@@ -147,7 +179,7 @@ export type Event_Serialize = {
 	typeId: TypeId,
 	title: Title,
 	when: When,
-	location: Place | null,
+	location: Place_Serialize | null,
 	description: string,
 	/**
 	 *  Set when the event was deleted; a deleted event is kept so the delete can be undone and merges
@@ -158,6 +190,12 @@ export type Event_Serialize = {
 
 /**  A view of the calendar. */
 export type GridView = "day" | "week" | "month";
+
+/**  Coordinates in degrees (WGS 84), each within its range; they cross IPC as two numbers. */
+export type LatLon = {
+	lat: number | null,
+	lon: number | null,
+};
 
 /**  How long a timed event lasts: at least a minute, at most [`MAX_DAYS`]. */
 export type Minutes = number;
@@ -174,7 +212,7 @@ export type Occurrence_Deserialize = {
 	title: Title,
 	/**  As the event was set: on its own zone's clock. */
 	when: When,
-	location?: Place | null,
+	location?: Place_Deserialize | null,
 	description: string,
 	/**
 	 *  On the home zone's clock; an all-day event runs from its first midnight to the one after its last
@@ -191,7 +229,7 @@ export type Occurrence_Serialize = {
 	title: Title,
 	/**  As the event was set: on its own zone's clock. */
 	when: When,
-	location: Place | null,
+	location: Place_Serialize | null,
 	description: string,
 	/**
 	 *  On the home zone's clock; an all-day event runs from its first midnight to the one after its last
@@ -201,9 +239,60 @@ export type Occurrence_Serialize = {
 	end: string,
 };
 
-/**  A place, as the text it was typed as. Coordinates come with location search. */
-export type Place = {
+/**  A place: the text it was typed or picked as, and where it is when location search found it. */
+export type Place = Place_Serialize | Place_Deserialize;
+
+/**  Where a suggestion comes from: the user's own events, or location search. */
+export type PlaceSource = "past" | "search";
+
+export type PlaceSuggestion = PlaceSuggestion_Serialize | PlaceSuggestion_Deserialize;
+
+export type PlaceSuggestion_Deserialize = {
+	place: Place_Deserialize,
+	source: PlaceSource,
+};
+
+export type PlaceSuggestion_Serialize = {
+	place: Place_Serialize,
+	source: PlaceSource,
+};
+
+/**
+ *  The location field's suggestions. `offline` when search could not be reached, so only past places
+ *  answered.
+ */
+export type PlaceSuggestions = PlaceSuggestions_Serialize | PlaceSuggestions_Deserialize;
+
+/**
+ *  The location field's suggestions. `offline` when search could not be reached, so only past places
+ *  answered.
+ */
+export type PlaceSuggestions_Deserialize = {
+	suggestions: PlaceSuggestion_Deserialize[],
+	offline: boolean,
+};
+
+/**
+ *  The location field's suggestions. `offline` when search could not be reached, so only past places
+ *  answered.
+ */
+export type PlaceSuggestions_Serialize = {
+	suggestions: PlaceSuggestion_Serialize[],
+	offline: boolean,
+};
+
+/**  A place: the text it was typed or picked as, and where it is when location search found it. */
+export type Place_Deserialize = {
 	label: string,
+	/**  Absent for a place typed by hand. */
+	latLon?: LatLon | null,
+};
+
+/**  A place: the text it was typed or picked as, and where it is when location search found it. */
+export type Place_Serialize = {
+	label: string,
+	/**  Absent for a place typed by hand. */
+	latLon?: LatLon,
 };
 
 /**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */

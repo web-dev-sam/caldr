@@ -2,17 +2,19 @@
 //! main thread, which on Android is the UI thread.
 
 use caldr_core::{
-    Color, Event, EventId, EventInput, EventPatch, GridView, TimeGrid, TimeZoneName, Type, TypeId,
-    TypeName,
+    Color, Event, EventId, EventInput, EventPatch, GridView, Place, TimeGrid, TimeZoneName, Type,
+    TypeId, TypeName,
 };
 use caldr_store::TypeChange;
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime, Weekday};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::Shared;
 use crate::error::AppError;
+use crate::places::{self, Maps, Photon, PlaceSuggestions};
 use crate::zones::{self, SystemZones};
 
 /// The first day of the week; a setting later.
@@ -28,7 +30,10 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         add_event,
         update_event,
         delete_event,
-        restore_event
+        restore_event,
+        search_places,
+        open_place,
+        open_link
     ])
 }
 
@@ -144,10 +149,91 @@ async fn restore_event(shared: State<'_, Shared>, id: EventId) -> Result<(), App
     on_worker(move || Ok(shared.lock().restore_event(id)?)).await
 }
 
+/// The location field's suggestions for `query`: past places, and from 3 characters on Photon's results
+/// too. The frontend asks once typing has paused for 250 ms.
+#[tauri::command]
+#[specta::specta]
+async fn search_places(
+    shared: State<'_, Shared>,
+    photon: State<'_, Photon>,
+    query: String,
+) -> Result<PlaceSuggestions, AppError> {
+    let shared = shared.inner().clone();
+    let past = on_worker(move || Ok(shared.lock().past_places()?)).await?;
+    let lang = places::system_language();
+    Ok(places::suggest(photon.inner(), &query, lang, &past).await)
+}
+
+/// Shows `place` in the system's maps: the maps app on Android and macOS, OpenStreetMap in the browser
+/// elsewhere.
+#[tauri::command]
+#[specta::specta]
+async fn open_place(app: AppHandle, place: Place) -> Result<(), AppError> {
+    let url = Maps::SYSTEM.url(&place);
+    on_worker(move || {
+        app.opener().open_url(url, None::<&str>).map_err(|error| {
+            eprintln!("caldr maps: {error}");
+            AppError::CouldNotOpenMaps
+        })
+    })
+    .await
+}
+
+/// Opens a link from a description in the browser or mail app: `http`, `https` and `mailto` only.
+#[tauri::command]
+#[specta::specta]
+async fn open_link(app: AppHandle, url: String) -> Result<(), AppError> {
+    let url = checked_link(&url).ok_or(AppError::NotALink)?;
+    on_worker(move || {
+        app.opener().open_url(url, None::<&str>).map_err(|error| {
+            eprintln!("caldr link: {error}");
+            AppError::CouldNotOpenLink
+        })
+    })
+    .await
+}
+
+/// `text` as a link caldr opens, or `None` for anything but a web or email address: a description
+/// comes from other devices and imports, and other schemes could start any app.
+fn checked_link(text: &str) -> Option<String> {
+    let url = reqwest::Url::parse(text.trim()).ok()?;
+    matches!(url.scheme(), "http" | "https" | "mailto").then(|| url.into())
+}
+
 async fn on_worker<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
     tauri::async_runtime::spawn_blocking(work)
         .await
         .unwrap_or(Err(AppError::WorkerStopped))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_link;
+
+    #[test]
+    fn only_web_and_email_links_are_opened() {
+        assert_eq!(
+            checked_link(" https://example.org/a b ").as_deref(),
+            Some("https://example.org/a%20b")
+        );
+        assert_eq!(
+            checked_link("HTTP://Example.org").as_deref(),
+            Some("http://example.org/")
+        );
+        assert_eq!(
+            checked_link("mailto:ana@example.org").as_deref(),
+            Some("mailto:ana@example.org")
+        );
+        for refused in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "tel:+31201234567",
+            "example.org",
+            "",
+        ] {
+            assert_eq!(checked_link(refused), None, "{refused}");
+        }
+    }
 }

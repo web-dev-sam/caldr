@@ -7,7 +7,8 @@ use jiff::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::TypeId;
-use crate::event::{Event, EventId, Place, Timing, Title, When};
+use crate::event::{Event, EventId, Timing, Title, When};
+use crate::place::Place;
 
 /// A view of the calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -411,6 +412,7 @@ mod tests {
             title: title.to_owned(),
             when,
             location: String::new(),
+            location_lat_lon: None,
             description: String::new(),
         }
         .check(zones)

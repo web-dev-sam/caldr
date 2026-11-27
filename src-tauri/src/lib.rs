@@ -5,6 +5,7 @@
 mod bindings;
 mod commands;
 mod error;
+mod places;
 #[cfg(desktop)]
 mod theme;
 mod zones;
@@ -33,6 +34,11 @@ impl Shared {
 pub fn run() {
     let commands = commands::specta_builder();
     let result = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .invoke_handler(commands.invoke_handler())
         .setup(|app| {
             #[cfg(desktop)]
@@ -41,6 +47,7 @@ pub fn run() {
             std::fs::create_dir_all(&folder)?;
             let store = Store::open(folder.join(DOCUMENT_FILE), zones::SystemZones)?;
             app.manage(Shared(Arc::new(Mutex::new(store))));
+            app.manage(places::Photon::new()?);
             // Dev builds print the frontend's navigation timings (`nav-timing …`) to the terminal.
             #[cfg(debug_assertions)]
             tauri::Listener::listen_any(app, "nav-timing", |event| {

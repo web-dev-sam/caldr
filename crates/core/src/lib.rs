@@ -4,15 +4,19 @@
 mod event;
 mod event_type;
 mod grid;
+mod place;
 mod reminder;
 mod repeat;
 
 pub use event::{
     Days, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS, Minutes,
-    NewEvent, Place, TimeZoneName, Timing, Title, When, WhenInput, Zones,
+    NewEvent, TimeZoneName, Timing, Title, When, WhenInput, Zones,
 };
 pub use event_type::{Color, NameError, Type, TypeId, TypeName, sort_for_display};
 pub use grid::{AllDayBar, DayRange, GridView, Occurrence, TimeGrid, TimedBlock, Window};
+pub use place::{
+    LatLon, PastPlace, Place, PlaceSource, PlaceSuggestion, merge_places, wants_search,
+};
 pub use reminder::{
     DueReminder, NotificationId, Reminder, ReminderError, ReminderOccurrence, ReminderSetting,
     ReminderSettingInput, next_reminders, occurrence_range, reminder_start,

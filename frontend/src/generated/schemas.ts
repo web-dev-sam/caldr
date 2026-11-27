@@ -23,6 +23,12 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 	message: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 }), Schema.Struct({
 	kind: Schema.Literal("workerStopped")
+}), Schema.Struct({
+	kind: Schema.Literal("couldNotOpenMaps")
+}), Schema.Struct({
+	kind: Schema.Literal("notALink")
+}), Schema.Struct({
+	kind: Schema.Literal("couldNotOpenLink")
 })]);
 
 export const ClockSchema = Schema.Struct({
@@ -76,6 +82,7 @@ export const EventInputSchema = Schema.Struct({
 	title: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	when: Schema.suspend(() => WhenInputSchema),
 	location: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	locationLatLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema))),
 	description: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 });
 
@@ -84,10 +91,16 @@ export const EventPatchSchema = Schema.Struct({
 	title: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
 	when: Schema.NullOr(Schema.suspend(() => WhenInputSchema)),
 	location: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	locationLatLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema))),
 	description: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
 
 export const GridViewSchema = Schema.Union([Schema.Literal("day"), Schema.Literal("week"), Schema.Literal("month")]);
+
+export const LatLonSchema = Schema.Struct({
+	lat: Schema.NullOr(Schema.Finite),
+	lon: Schema.NullOr(Schema.Finite)
+});
 
 export const MinutesSchema = Schema.Int;
 
@@ -110,7 +123,20 @@ export const OccurrenceSchema = Schema.Struct({
 });
 
 export const PlaceSchema = Schema.Struct({
-	label: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+	label: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	latLon: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => LatLonSchema)))
+});
+
+export const PlaceSourceSchema = Schema.Union([Schema.Literal("past"), Schema.Literal("search")]);
+
+export const PlaceSuggestionSchema = Schema.Struct({
+	place: Schema.suspend(() => PlaceSchema),
+	source: Schema.suspend(() => PlaceSourceSchema)
+});
+
+export const PlaceSuggestionsSchema = Schema.Struct({
+	suggestions: Schema.Array(Schema.suspend(() => PlaceSuggestionSchema)),
+	offline: Schema.Boolean
 });
 
 export const ResultSchema = <T extends Schema.Constraint, E extends Schema.Constraint>(T: T, E: E) => Schema.Union([Schema.Struct({

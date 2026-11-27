@@ -21,6 +21,12 @@ pub(crate) enum AppError {
         message: String,
     },
     WorkerStopped,
+    /// The system would not open the maps app or the browser.
+    CouldNotOpenMaps,
+    /// Only web and email links are opened.
+    NotALink,
+    /// The system would not open the browser or the mail app.
+    CouldNotOpenLink,
 }
 
 impl From<NameError> for AppError {

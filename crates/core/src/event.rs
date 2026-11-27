@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::TypeId;
+use crate::place::{LatLon, Place};
 
 /// Identity of an event on every device; minted once by whoever creates it.
 #[derive(
@@ -214,23 +215,6 @@ pub(crate) fn add_days(date: Date, days: u32) -> Option<Date> {
     date.checked_add(span).ok()
 }
 
-/// A place, as the text it was typed as. Coordinates come with location search.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
-pub struct Place {
-    pub label: String,
-}
-
-impl Place {
-    /// The place typed into a field: trimmed, and no place at all when blank.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        let label = text.trim();
-        (!label.is_empty()).then(|| Self {
-            label: label.to_owned(),
-        })
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
@@ -336,6 +320,9 @@ pub struct EventInput {
     pub when: WhenInput,
     /// Plain text; blank for no place.
     pub location: String,
+    /// Where `location` is, when it was picked from location search; left out for a typed place.
+    #[serde(default)]
+    pub location_lat_lon: Option<LatLon>,
     pub description: String,
 }
 
@@ -355,7 +342,7 @@ impl EventInput {
             type_id: self.type_id.ok_or(EventError::NoType)?,
             title: Title::parse(&self.title)?,
             when: self.when.check(zones)?,
-            location: Place::parse(&self.location),
+            location: Place::parse(&self.location, self.location_lat_lon),
             description: self.description,
         })
     }
@@ -370,6 +357,10 @@ pub struct EventPatch {
     pub when: Option<WhenInput>,
     /// Blank removes the place.
     pub location: Option<String>,
+    /// Where `location` is, when it was picked from location search; left out for a typed place, and
+    /// ignored without `location`.
+    #[serde(default)]
+    pub location_lat_lon: Option<LatLon>,
     pub description: Option<String>,
 }
 
@@ -390,7 +381,10 @@ impl EventPatch {
             type_id: self.type_id,
             title: self.title.as_deref().map(Title::parse).transpose()?,
             when: self.when.map(|when| when.check(zones)).transpose()?,
-            location: self.location.as_deref().map(Place::parse),
+            location: self
+                .location
+                .as_deref()
+                .map(|text| Place::parse(text, self.location_lat_lon)),
             description: self.description,
         })
     }
@@ -523,20 +517,10 @@ pub(crate) mod tests {
             title: "Dentist".to_owned(),
             when: timed(date(2026, 11, 26).at(9, 0, 0, 0), "UTC", 20),
             location: String::new(),
+            location_lat_lon: None,
             description: String::new(),
         };
         assert_eq!(input.check(&TestZones::new()), Err(EventError::NoType));
-    }
-
-    #[test]
-    fn a_place_is_trimmed_and_blank_is_none() {
-        assert_eq!(
-            Place::parse("  Café de Jaren "),
-            Some(Place {
-                label: "Café de Jaren".to_owned()
-            })
-        );
-        assert_eq!(Place::parse("   "), None);
     }
 
     #[test]

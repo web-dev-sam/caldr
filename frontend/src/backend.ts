@@ -12,6 +12,8 @@ import {
   EventSchema,
   GridViewSchema,
   OccurrenceSchema,
+  PlaceSchema,
+  PlaceSuggestionsSchema,
   TimeGridSchema,
   TypeSchema,
   WhenInputSchema,
@@ -57,6 +59,16 @@ export type EventInput = typeof EventInput.Type
 export const EventPatch = EventPatchSchema
 export type EventPatch = typeof EventPatch.Type
 
+/** A place: its label, and `latLon` when location search found it. Send it back as it came. */
+export const Place = PlaceSchema
+export type Place = typeof Place.Type
+
+/** The location field's suggestions, past places first; `offline` when search could not be reached,
+ *  so only past places answered. */
+export const PlaceSuggestions = PlaceSuggestionsSchema
+export type PlaceSuggestions = typeof PlaceSuggestions.Type
+export type PlaceSuggestion = PlaceSuggestions['suggestions'][number]
+
 const describeFailure = (rejection: unknown): string =>
   Option.match(Schema.decodeUnknownOption(AppErrorSchema)(rejection), {
     onNone: () => `caldr could not be reached: ${String(rejection)}`,
@@ -92,6 +104,9 @@ const describeFailure = (rejection: unknown): string =>
           noSuchEvent: () => 'That event no longer exists.',
           storage: ({ message }) => `Saving failed: ${message}`,
           workerStopped: () => 'caldr stopped working on that; try again.',
+          couldNotOpenMaps: () => "Couldn't open the map.",
+          notALink: () => 'caldr opens only web and email links.',
+          couldNotOpenLink: () => "Couldn't open the link.",
         }),
       ),
   })
@@ -138,6 +153,22 @@ export const deleteEvent = (id: string) =>
 
 export const restoreEvent = (id: string) =>
   call(Schema.Null, () => commands.restoreEvent(id))
+
+/** Suggestions for the location field. Ask once typing has paused for 250 ms: Rust searches online
+ *  from 3 characters on, under a public service's fair-use terms, and answers shorter queries from past
+ *  places alone. */
+export const searchPlaces = (query: string) =>
+  call(PlaceSuggestions, () => commands.searchPlaces(query))
+
+/** Shows the place in the system's maps app (OpenStreetMap in the browser on Linux and other
+ *  desktops). */
+export const openPlace = (place: Place) =>
+  call(Schema.Null, () => commands.openPlace(place))
+
+/** Opens a link from a description in the browser or mail app; Rust refuses anything but `http`,
+ *  `https` and `mailto`. */
+export const openLink = (url: string) =>
+  call(Schema.Null, () => commands.openLink(url))
 
 /** Dev builds: a `nav-timing …` line for the terminal the app runs in (Rust prints what it hears). A
  *  line that does not arrive is no loss, so a failure is ignored. */

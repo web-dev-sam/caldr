@@ -37,10 +37,17 @@ tauri-build.workspace = true
 caldr-core.workspace = true
 caldr-store.workspace = true
 jiff.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 specta.workspace = true
+sys-locale.workspace = true
 tauri.workspace = true
+tauri-plugin-opener.workspace = true
 tauri-specta.workspace = true
+webpki-roots.workspace = true
 specta-effect = { workspace = true, optional = true }
 specta-serde = { workspace = true, optional = true }
 specta-typescript = { workspace = true, optional = true }

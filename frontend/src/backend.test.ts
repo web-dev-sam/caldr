@@ -10,10 +10,13 @@ import {
   listTypes,
   nowAndZone,
   occurrences,
+  openLink,
+  openPlace,
   palette,
   recolorType,
   renameType,
   restoreEvent,
+  searchPlaces,
   updateEvent,
 } from './backend'
 
@@ -216,5 +219,63 @@ describe('backend', () => {
     await expect(
       Effect.runPromise(Effect.flip(deleteEvent('e1'))),
     ).resolves.toBe('That event no longer exists.')
+  })
+
+  test('suggestions decode with and without coordinates, and the offline flag', async () => {
+    const answer = {
+      suggestions: [
+        { place: { label: 'Home' }, source: 'past' },
+        {
+          place: {
+            label: 'Dam 1, Amsterdam, Netherlands',
+            latLon: { lat: 52.3731, lon: 4.8932 },
+          },
+          source: 'search',
+        },
+      ],
+      offline: false,
+    }
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return answer
+    })
+    await expect(Effect.runPromise(searchPlaces('dam'))).resolves.toEqual(
+      answer,
+    )
+    expect(sent).toEqual([['search_places', { query: 'dam' }]])
+  })
+
+  test('a place opens as it came, and a refusal reads as a sentence', async () => {
+    const place = { label: 'Dam', latLon: { lat: 52.3731, lon: 4.8932 } }
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return null
+    })
+    await Effect.runPromise(openPlace(place))
+    expect(sent).toEqual([['open_place', { place }]])
+    mockIPC(() => {
+      throw { kind: 'couldNotOpenMaps' }
+    })
+    await expect(
+      Effect.runPromise(Effect.flip(openPlace(place))),
+    ).resolves.toBe("Couldn't open the map.")
+  })
+
+  test('a link is sent as written, and a refused one reads as a sentence', async () => {
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return null
+    })
+    await Effect.runPromise(openLink('https://example.org'))
+    expect(sent).toEqual([['open_link', { url: 'https://example.org' }]])
+    mockIPC(() => {
+      throw { kind: 'notALink' }
+    })
+    await expect(
+      Effect.runPromise(Effect.flip(openLink('file:///etc/passwd'))),
+    ).resolves.toBe('caldr opens only web and email links.')
   })
 })
