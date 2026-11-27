@@ -113,12 +113,12 @@ export const DeleteEvent = Command.define('DeleteEvent', {
     maybeScope: Schema.Option(Scope),
     request: Schema.Number,
   },
-  messages: [Message.SucceededDeleteEvent, Message.FailedSaveEvent],
+  messages: [Message.SucceededDeleteEvent, Message.FailedDeleteEvent],
   execute: ({ occurrence, maybeScope, request }) =>
     deleteFor(occurrence, maybeScope).pipe(
       Effect.map(deleted => Message.SucceededDeleteEvent({ request, deleted })),
       Effect.catch(reason =>
-        Effect.succeed(Message.FailedSaveEvent({ request, reason })),
+        Effect.succeed(Message.FailedDeleteEvent({ request, reason })),
       ),
     ),
 })

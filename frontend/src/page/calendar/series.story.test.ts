@@ -664,7 +664,7 @@ describe('which occurrences a panel save or delete is for', () => {
       ),
       Command.resolve(
         DeleteEvent,
-        Editor.Message.FailedSaveEvent({ request: 1, reason: 'Busy.' }),
+        Editor.Message.FailedDeleteEvent({ request: 1, reason: 'Busy.' }),
       ),
       model(model => {
         expect(savingOf(model)).toEqual(Saving.Failed({ reason: 'Busy.' }))

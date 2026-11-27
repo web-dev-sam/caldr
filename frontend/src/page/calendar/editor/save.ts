@@ -43,9 +43,7 @@ const isBusy = (open: Open): boolean =>
 const send = (
   model: Model,
   open: Open,
-  command: (
-    request: number,
-  ) => NonNullable<Update.Return<Model, Message>['commands']>,
+  command: (request: number) => Update.Commands<Message>,
 ): UpdateReturn => {
   const request = LatestRequest.next(model.lastSaveRequest)
   return {
@@ -183,6 +181,19 @@ const sendWithScope = (
       ]),
   })
 
+/** A save or delete Rust refused: the panel it was waiting in shows why. */
+const fail = (model: Model, request: number, reason: string): UpdateReturn =>
+  isAwaiting(model, request)
+    ? {
+        model: modifyFields(model, {
+          panel: panel =>
+            Panel.guards.Open(panel)
+              ? modifyFields(panel, { saving: () => Saving.Failed({ reason }) })
+              : panel,
+        }),
+      }
+    : { model }
+
 /** Save and Delete, the "which occurrences?" question a series asks first, and their answers. */
 export const saveCases = (model: Model) =>
   ({
@@ -208,29 +219,16 @@ export const saveCases = (model: Model) =>
 
     // NOTE: focus does not go back to the event's block, which the fresh grid no longer has; the page
     // moves it.
-    SucceededDeleteEvent: ({ request, deleted }) =>
-      Update.withOutMessage(
-        {
-          model: isAwaiting(model, request)
-            ? modifyFields(model, { panel: () => Panel.Closed() })
-            : model,
-        },
-        OutMessage.DeletedEvent({ deleted }),
-      ),
+    SucceededDeleteEvent: ({ request, deleted }) => ({
+      model: isAwaiting(model, request)
+        ? modifyFields(model, { panel: () => Panel.Closed() })
+        : model,
+      outMessage: OutMessage.DeletedEvent({ deleted }),
+    }),
 
-    FailedSaveEvent: ({ request, reason }) =>
-      isAwaiting(model, request)
-        ? {
-            model: modifyFields(model, {
-              panel: panel =>
-                Panel.guards.Open(panel)
-                  ? modifyFields(panel, {
-                      saving: () => Saving.Failed({ reason }),
-                    })
-                  : panel,
-            }),
-          }
-        : { model },
+    FailedSaveEvent: ({ request, reason }) => fail(model, request, reason),
+
+    FailedDeleteEvent: ({ request, reason }) => fail(model, request, reason),
 
     CompletedFocusPanelControl: () => ({ model }),
   }) satisfies Partial<Cases>

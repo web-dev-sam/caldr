@@ -284,7 +284,7 @@ const ruleFieldsOf = (
       rule.freq === 'week' && Array.isReadonlyArrayNonEmpty(rule.byWeekday)
         ? Option.some(
             Array.filter(weekdays, weekday =>
-              rule.byWeekday.some(picked => picked.weekday === weekday),
+              Array.some(rule.byWeekday, picked => picked.weekday === weekday),
             ),
           )
         : Option.none(),

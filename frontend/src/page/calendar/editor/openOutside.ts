@@ -19,9 +19,7 @@ const refuseOpen = (model: Model, refusal: OpenRefusal): PanelReturn =>
 /** Asks the system to open something, a refusal shown for an earlier one gone. */
 const openOutside = (
   model: Model,
-  command: (
-    open: Open,
-  ) => NonNullable<Update.Return<Model, Message>['commands']>,
+  command: (open: Open) => Update.Commands<Message>,
 ): UpdateReturn =>
   whenOpen(model, open => ({
     model: modifyFields(model, {

@@ -65,6 +65,7 @@ export const Message = defineMessageUnion({
   SucceededSaveEvent: { request: Schema.Number },
   FailedSaveEvent: { request: Schema.Number, reason: Schema.String },
   SucceededDeleteEvent: { request: Schema.Number, deleted: Deleted },
+  FailedDeleteEvent: { request: Schema.Number, reason: Schema.String },
   CompletedFocusTitle: {},
   CompletedFocusOpener: {},
   CompletedFocusPanelControl: {},

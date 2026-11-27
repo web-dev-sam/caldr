@@ -338,6 +338,9 @@ const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
   )
 }
 
+/** The event's type, one of the user's types.
+ *  NOTE: native radios rather than Foldkit's RadioGroup, for `segmentedView`'s reason: the browser gives
+ *  arrow keys between them and a tap picks one, and the choice lives in the panel's Model. */
 const typesView = (
   fields: Fields,
   types: ReadonlyArray<Type>,
@@ -373,7 +376,8 @@ const typeOptionView = (
   isChosen: boolean,
   h: HtmlBuilder<Message>,
 ): Html =>
-  h.label(
+  h.keyed('label')(
+    type.id,
     [
       h.For(typeOptionId(type.id)),
       h.Class(

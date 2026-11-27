@@ -8,6 +8,7 @@ import { button } from '@/components/ui/button'
 import { inputClass, inputLabelClass } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+import { Checkbox } from '@foldkit/ui'
 
 import { dateOf, shortDate } from '../time'
 import { nativeSelectView } from '../view/nativeSelect'
@@ -273,9 +274,8 @@ const stepButtonView = (
     h,
   )
 
-/** A day that is on or off: a checkbox, so Space toggles it.
- *  NOTE: a native checkbox drawn as a small square chip rather than Foldkit's Checkbox: a row of seven
- *  (or up to sixty) stays rows of 28px squares (44px on a touch screen), with the box itself hidden. */
+/** A day that is on or off, drawn as a 28px square chip (44px on a touch screen) so a row of seven (or
+ *  up to sixty) stays rows of squares; Space toggles it. Its name is a hidden element the chip points at. */
 const toggleView = (
   config: Readonly<{
     id: string
@@ -286,24 +286,29 @@ const toggleView = (
   }>,
   h: HtmlBuilder<Message>,
 ): Html =>
-  h.label(
-    [
-      h.For(config.id),
-      h.Class(
-        'grid size-7 cursor-pointer place-items-center rounded-md bg-muted text-xs text-muted-foreground select-none hover:text-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-11',
-      ),
-    ],
-    [
-      h.input([
-        h.Id(config.id),
-        h.Type('checkbox'),
-        h.AriaLabel(config.label),
-        h.Checked(config.isOn),
-        h.Class('sr-only'),
-        h.OnClick(config.onToggle),
-      ]),
-      h.span([h.AriaHidden(true)], [config.text]),
-    ],
+  Checkbox.view(
+    {
+      id: config.id,
+      isChecked: config.isOn,
+      onToggle: () => config.onToggle,
+      toView: attributes =>
+        h.span(
+          [h.Class('contents')],
+          [
+            h.button(
+              [
+                ...attributes.checkbox,
+                h.Class(
+                  'grid size-7 cursor-pointer place-items-center rounded-md bg-muted text-xs text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-checked:text-primary-foreground pointer-coarse:size-11',
+                ),
+              ],
+              [h.span([h.AriaHidden(true)], [config.text])],
+            ),
+            h.span([...attributes.label, h.Hidden(true)], [config.label]),
+          ],
+        ),
+    },
+    h,
   )
 
 const afterCompletedView = (fields: Fields, h: HtmlBuilder<Message>): Html =>
@@ -342,7 +347,9 @@ const endView = (fields: Fields, h: HtmlBuilder<Message>): Html => {
         h,
       ),
       repeat.endMode === 'until'
-        ? h.input([
+        ? // NOTE: a bare input, not the foldcn `input`, for `numberView`'s reason: it sits inside the
+          // sentence "Ends [On date] [date]", which names it, so it has an aria-label and no label of its own.
+          h.input([
             h.Id('repeat-until'),
             h.Type('text'),
             h.Autocomplete('off'),
