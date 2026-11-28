@@ -13,7 +13,8 @@ import { call } from './call'
 
 /** The backups as the page shows them: the key's state (`none`, `notSaved`, `saved`), the device
  *  that makes them (`null` before the first key), the `devices` that can be chosen (this one first),
- *  a `notice` this device waits on the person for, this device's `folder` (`null` on a phone), and
+ *  a `notice` this device waits on the person for, this device's `folder` (none chosen yet, chosen,
+ *  or gone: chosen on a phone that can no longer reach it), and
  *  `lastBackup`, an instant, when this device makes the backups and made one. */
 export const BackupStatus = BackupStatusSchema
 export type BackupStatus = typeof BackupStatus.Type
@@ -60,7 +61,8 @@ export const keepBackupDevice = call(BackupStatus, () =>
 export const setBackupDevice = (id: string) =>
   call(BackupStatus, () => commands.setBackupDevice(id))
 
-/** Desktop: the folder picker; the status after (unchanged when cancelled). */
+/** The system's folder picker (a phone keeps the folder granted); the status after (unchanged
+ *  when cancelled). */
 export const chooseBackupFolder = call(BackupStatus, () =>
   commands.chooseBackupFolder(),
 )

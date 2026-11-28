@@ -165,7 +165,8 @@ fn the_backup_device_backs_up_once_a_day_and_snapshots_apart() {
     assert!(kinds.contains(&Kind::Backup));
 
     let key = SecretKey::parse(&words).unwrap();
-    let opened = OpenedBackup::open(&std::fs::read(written).unwrap(), &key).unwrap();
+    let sealed = std::fs::read(dir.path().join("backups").join(written)).unwrap();
+    let opened = OpenedBackup::open(&sealed, &key).unwrap();
     assert_eq!(
         opened.summary,
         BackupSummary {
@@ -266,7 +267,8 @@ fn bringing_back_after_a_synced_delete_reaches_every_device() {
     assert_eq!(titles(&phone), ["Dentist"]);
 
     let key = SecretKey::parse(&words).unwrap();
-    let opened = OpenedBackup::open(&std::fs::read(backup).unwrap(), &key).unwrap();
+    let sealed = std::fs::read(dir.path().join("backups").join(backup)).unwrap();
+    let opened = OpenedBackup::open(&sealed, &key).unwrap();
     let brought = opened.bring_back(&mut phone).unwrap();
     assert_eq!(
         brought,
@@ -290,7 +292,7 @@ fn a_fresh_install_starts_from_a_backup() {
     let backup = back_up_if_due(&store, &folder, LAPTOP, &agreed, "laptop", now())
         .unwrap()
         .unwrap();
-    let sealed = std::fs::read(backup).unwrap();
+    let sealed = std::fs::read(dir.path().join("backups").join(backup)).unwrap();
 
     let wrong = SecretKey::parse(&NewKey::generate().unwrap().file_text).unwrap();
     assert!(matches!(

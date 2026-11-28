@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Drives caldr on the `caldr` emulator through adb, one step per line: `scripts/android-drive [--fail
-<png>] <steps file>` (the phone's `scripts/drive`). ADB, ANDROID_SERIAL and CALDR_PACKAGE come from
-scripts/android-shot and scripts/android-test; every adb call names the serial. Before the first step
-it waits until caldr's page shows text. `#` starts a comment line. Coordinates are the screen's pixels
-(1080x2400 on the `caldr` AVD), the same as a shot's PNG.
+<png>] <steps file>` (the phone's `scripts/drive`). ADB, ANDROID_SERIAL, CALDR_PACKAGE, CALDR_ACTIVITY
+and CALDR_APK come from scripts/android-shot and scripts/android-test; every adb call names the serial.
+Before the first step it waits until caldr's page shows text. `#` starts a comment line. Coordinates
+are the screen's pixels (1080x2400 on the `caldr` AVD), the same as a shot's PNG.
 
     tap <x> <y> | tap <text>          a tap at a point, or in the middle of what shows <text>
     longpress <x> <y> | <text>        a finger held for a second, then lifted
@@ -51,20 +51,34 @@ it waits until caldr's page shows text. `#` starts a comment line. Coordinates a
                                       Android resolved it to), or fails; then stops that app (never the
                                       system's own: its UI, the permission question, the file picker, the
                                       launcher), which brings caldr back to the front
+    expect-file <path>                waits up to 10 s until the emulator's shared storage holds a file at
+                                      <path> (under /storage/emulated/0; `*` and `?` match in its last
+                                      part, e.g. `Documents/caldr dev/caldr-*.age`), or fails
+    delete <path>                     deletes the file or folder at <path> in Documents or Download (and
+                                      what MediaStore knows of it), as a person might in a file manager
+    uninstall                         uninstalls caldr (`adb uninstall`); its data folder goes with it
+    install                           installs the APK the steps began with again, from scratch, the
+                                      notifications permission granted as at the start; starts nothing
+    start [route]                     stops caldr and starts it again at <route> (default `/`), as the
+                                      steps began, and waits until its page shows text
 
 Files the steps pushed, and any other file new in Download when they end (an export saved there), are
-deleted after the last step, whether the steps passed or not. With an expect-opened among the steps,
-every other app (but the system's own) showing an activity caldr started is stopped before the first
-step (a link to an app left open by an earlier run would reach its old activity) and after the last.
+deleted after the last step, whether the steps passed or not; so is what is new in `Documents/caldr
+dev`, the debug APK's backup folder (the folder too, when the steps made it). With an expect-opened
+among the steps, every other app (but the system's own) showing an activity caldr started is stopped
+before the first step (a link to an app left open by an earlier run would reach its old activity) and
+after the last.
 
 <text> is matched against the accessibility tree `uiautomator dump` gives, which includes the WebView's
 page: a node's text or its content description (an aria-label) containing <text>, case-sensitive. `tap
 <text>` waits for it as `expect` does, and prefers a node whose text or description is exactly <text>,
-and of those one nothing later on screen overlaps (the drawer over a page, not the page under it). On
-a failed step it prints the line and why, saves the screen to the `--fail` PNG, and exits 1."""
+then one that starts with it, and of those one nothing later on screen overlaps (the drawer over a
+page, not the page under it). On a failed step it prints the line and why, saves the screen to the
+`--fail` PNG, and exits 1."""
 
 import argparse
 import collections
+import fnmatch
 import functools
 import os
 import re
@@ -87,12 +101,17 @@ REVEAL_SWIPES = 6
 REVEAL_MS = 500
 # How caldr's haptic tick shows in `dumpsys vibrator_manager` (HapticFeedbackConstants.CLOCK_TICK).
 TICK_REASON = "performHapticFeedback(constant=4)"
-# The emulator's Download folder, as the shell and MediaStore name it.
-DOWNLOADS = "/storage/emulated/0/Download"
+# The emulator's shared storage, its Download folder, and the debug APK's backup folder (the scripts
+# only drive debug APKs), as the shell and MediaStore name them.
+SHARED = "/storage/emulated/0"
+DOWNLOADS = f"{SHARED}/Download"
+BACKUP_FOLDER = f"{SHARED}/Documents/caldr dev"
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 ADB = [os.environ.get("ADB", "adb"), "-s", os.environ["ANDROID_SERIAL"]]
 PACKAGE = os.environ["CALDR_PACKAGE"]
+ACTIVITY = os.environ.get("CALDR_ACTIVITY", "")
+APK = os.environ.get("CALDR_APK", "")
 
 
 class StepFailed(Exception):
@@ -187,7 +206,8 @@ def visible(node):
 
 def find(text, timeout=EXPECT_SECONDS):
     """The middle of the on-screen node showing `text`, waiting for it up to `timeout`: one showing
-    exactly `text` first, and of those one that no later node outside it overlaps (a drawer or a
+    exactly `text` first, then one starting with it (a file's name, not the picker's "Preview the
+    file …" beside it), and of those one that no later node outside it overlaps (a drawer or a
     dialog drawn over the page holds the one a finger reaches)."""
     deadline = time.monotonic() + timeout
     while True:
@@ -195,7 +215,10 @@ def find(text, timeout=EXPECT_SECONDS):
         shown = [i for i, node in enumerate(found) if shows(node, text) and visible(node)]
         if shown:
             exact = [i for i in shown if text in (found[i].text, found[i].description)]
-            candidates = exact or shown
+            starting = [
+                i for i in shown if found[i].text.startswith(text) or found[i].description.startswith(text)
+            ]
+            candidates = exact or starting or shown
             uncovered = [
                 i
                 for i in candidates
@@ -419,11 +442,19 @@ def push(args):
         adb("push", source, f"{DOWNLOADS}/{name}")
 
 
-def clean_downloads():
-    """Deletes what the steps pushed and any file new in Download since they began (nothing else when
-    the folder could not be read at the start or the end). Through MediaStore first: a file saved
+def forget(path):
+    """Deletes the file or folder at `path` on the emulator. Through MediaStore first: a file saved
     through the picker is indexed there, and a row left behind would still show it in the picker, or
     turn the next `caldr.zip` into `caldr (1).zip`."""
+    quoted = path.replace("'", "''")
+    where = f"_data='{quoted}' OR _data LIKE '{quoted}/%'"
+    adb("shell", f"content delete --uri content://media/external/file --where {shlex.quote(where)}", check=False)
+    adb("shell", f"rm -rf {shlex.quote(path)}", check=False)
+
+
+def clean_downloads():
+    """Deletes what the steps pushed and any file new in Download since they began (nothing else when
+    the folder could not be read at the start or the end)."""
     new = set()
     try:
         if DOWNLOADS_AT_START:
@@ -431,10 +462,81 @@ def clean_downloads():
     except StepFailed as failure:
         print(f"android-drive: couldn't read the Download folder, deleting only what was pushed: {failure}", file=sys.stderr)
     for name in sorted(PUSHED | new):
-        path = f"{DOWNLOADS}/{name}"
-        where = "_data='{}'".format(path.replace("'", "''"))
-        adb("shell", f"content delete --uri content://media/external/file --where {shlex.quote(where)}", check=False)
-        adb("shell", f"rm -f {shlex.quote(path)}", check=False)
+        forget(f"{DOWNLOADS}/{name}")
+
+
+def listing(folder):
+    """The names in `folder` on the emulator, or None when there is no such folder."""
+    done = subprocess.run([*ADB, "shell", f"ls -1 {shlex.quote(folder)}"], capture_output=True)
+    if done.returncode != 0:
+        return None
+    return {name for name in done.stdout.decode(errors="replace").splitlines() if name}
+
+
+# The names in the backup folder when the steps began (None: there was none), once read.
+BACKUPS_AT_START = []
+
+
+def clean_backups():
+    """Deletes what is new in the backup folder since the steps began, or the folder when they made it."""
+    if not BACKUPS_AT_START:
+        return
+    if BACKUPS_AT_START[0] is None:
+        forget(BACKUP_FOLDER)
+        return
+    for name in sorted((listing(BACKUP_FOLDER) or set()) - BACKUPS_AT_START[0]):
+        forget(f"{BACKUP_FOLDER}/{name}")
+
+
+def shared_path(rest, step):
+    """`rest`, a path relative to the shared storage, made absolute; refused when it leaves it."""
+    if not rest or rest.startswith("/") or ".." in rest.split("/"):
+        raise StepFailed(f"{step} needs a path inside the shared storage, e.g. Documents/caldr dev")
+    return f"{SHARED}/{rest.rstrip('/')}"
+
+
+def expect_file(rest, timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until a file matching `rest` (its last part may hold `*` and `?`) is in
+    the shared storage."""
+    folder, _, pattern = shared_path(rest, "expect-file").rpartition("/")
+    deadline = time.monotonic() + timeout
+    while True:
+        names = listing(folder)
+        if names and any(fnmatch.fnmatchcase(name, pattern) for name in names):
+            return
+        if time.monotonic() >= deadline:
+            held = ", ".join(sorted(names)) if names else "nothing" if names is not None else "no such folder"
+            raise StepFailed(f"no file {pattern!r} in {folder} (it holds {held})")
+        time.sleep(0.3)
+
+
+def delete(rest):
+    """Deletes the file or folder `rest` in Documents or Download."""
+    path = shared_path(rest, "delete")
+    if not path.startswith((f"{SHARED}/Documents/", DOWNLOADS + "/")):
+        raise StepFailed("delete takes a file or folder in Documents or Download only")
+    forget(path)
+    folder, _, name = path.rpartition("/")
+    if name in (listing(folder) or set()):
+        raise StepFailed(f"{rest} is still there")
+
+
+def install():
+    """The APK the steps began with, installed from scratch, the notifications permission granted."""
+    if not APK:
+        raise StepFailed("install needs the APK the steps began with (CALDR_APK)")
+    adb("install", APK)
+    shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS")
+
+
+def start(route):
+    """caldr stopped and started again at `route` (none: `/`), as the steps began; waits for its page."""
+    if not ACTIVITY:
+        raise StepFailed("start needs caldr's activity (CALDR_ACTIVITY)")
+    shell(f"am force-stop {PACKAGE}")
+    extra = f" --es route {shlex.quote(route)}" if route else ""
+    shell(f"am start -W -n {PACKAGE}/{ACTIVITY}{extra}")
+    ready()
 
 
 # The activities an expect-opened counted.
@@ -602,6 +704,16 @@ def run(step, rest):
         push(args)
     elif step == "expect-opened":
         expect_opened(args)
+    elif step == "expect-file":
+        expect_file(rest)
+    elif step == "delete":
+        delete(rest)
+    elif step == "uninstall":
+        adb("uninstall", PACKAGE)
+    elif step == "install":
+        install()
+    elif step == "start":
+        start(rest)
     else:
         raise StepFailed(f"no step {step!r}")
 
@@ -617,6 +729,7 @@ def main():
     opens = any(line.startswith("expect-opened ") for line in lines)
     try:
         DOWNLOADS_AT_START.append(downloads())
+        BACKUPS_AT_START.append(listing(BACKUP_FOLDER))
         if "expect-tick" in lines:
             TICKS_SEEN.update(ticks())
         if opens:
@@ -648,6 +761,10 @@ def main():
             clean_downloads()
         except Exception as failure:
             print(f"android-drive: couldn't clean up the Download folder: {failure}", file=sys.stderr)
+        try:
+            clean_backups()
+        except Exception as failure:
+            print(f"android-drive: couldn't clean up the backup folder: {failure}", file=sys.stderr)
         if opens:
             try:
                 stop_opened()

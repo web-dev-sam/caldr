@@ -17,6 +17,7 @@ import { describe, test } from 'vitest'
 
 import {
   ChooseBackupFile,
+  ChooseBackupFolder,
   ConfirmBackupKeySaved,
   CopyWords,
   Focus,
@@ -37,6 +38,7 @@ import {
   notSaved,
   now,
   onPhone,
+  phoneAlone,
   phoneChosen,
   pixel,
   preview,
@@ -275,43 +277,95 @@ describe('view', () => {
     )
   })
 
-  test('a desktop whose backup device is a phone says plainly that none are made', () => {
+  test('a desktop whose backup device has no folder says plainly that none are made', () => {
     scene(
       { update, view: sceneView },
       given(showing(phoneChosen)),
       expect(
         text(
-          "Pixel 8 is the backup device, but a phone doesn't make backups yet, so none are made: choose this computer below.",
+          'Pixel 8 is the backup device but has no backup folder yet, so no backups are made: choose a folder there, or this device below.',
         ),
       ).toExist(),
     )
   })
 
-  test('a phone says plainly that it makes no backups and which device does', () => {
+  test('a phone whose backups another device makes shows no folder to choose', () => {
     scene(
       { update, view: sceneView },
       given(showing(onPhone)),
-      expect(
-        text("This phone doesn't make backups. Desk makes them."),
-      ).toExist(),
+      expect(text('Backing up on Desk.')).toExist(),
+      expect(role('button', { name: 'Choose a folder…' })).not.toExist(),
       expect(role('button', { name: 'Change…' })).not.toExist(),
     )
   })
 
-  test('a phone that is the backup device itself shows no key notice and says where to choose', () => {
+  test('a phone making the backups asks for a folder, then shows it', () => {
+    const withFolder = { ...pixel, thisDevice: true }
+    scene(
+      { update, view: sceneView },
+      given(showing(phoneAlone)),
+      expect(
+        text('Choose a folder for the backups: none are made until then.'),
+      ).toExist(),
+      click(role('button', { name: 'Choose a folder…' })),
+      Command.resolve(
+        ChooseBackupFolder,
+        Message.SucceededChooseBackupFolder({
+          request: 1,
+          status: {
+            ...phoneAlone,
+            devices: [withFolder],
+            backupDevice: withFolder,
+            folder: { kind: 'chosen', name: 'Documents/caldr' },
+          },
+          now,
+        }),
+      ),
+      expect(text('Documents/caldr')).toExist(),
+      expect(role('button', { name: 'Change…' })).toExist(),
+      expect(
+        text('Backing up on this device (Pixel 8). No backup yet.'),
+      ).toExist(),
+    )
+  })
+
+  test('a sole device can take over from a backup device no longer paired', () => {
     scene(
       { update, view: sceneView },
       given(
         showing({
-          ...onPhone,
-          backupDevice: { ...pixel, thisDevice: true, canBackUp: false },
+          ...phoneAlone,
+          backupDevice: {
+            id: 'cc'.repeat(32),
+            name: 'a device no longer paired',
+            thisDevice: false,
+            canBackUp: true,
+          },
         }),
       ),
+      expect(role('radio', { name: 'Pixel 8 (this device)' })).toExist(),
+    )
+  })
+
+  test('a phone that can no longer reach its folder asks for it again', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing({ ...phoneAlone, folder: { kind: 'gone' } })),
       expect(
         text(
-          "This phone doesn't make backups; choose a computer as the backup device in its Settings.",
+          "caldr can't reach the backup folder any more. Choose the folder again: no backups are made until then.",
         ),
       ).toExist(),
+      click(role('button', { name: 'Choose the folder again…' })),
+      Command.expectExact(ChooseBackupFolder({ request: 1 })),
+      Command.resolve(
+        ChooseBackupFolder,
+        Message.FailedChooseBackupFolder({
+          request: 1,
+          reason: "Couldn't use that folder",
+        }),
+      ),
+      expect(role('alert')).toHaveText("Couldn't use that folder"),
     )
   })
 

@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::{FsExt, OpenOptions};
 
-use super::Backups;
+use super::{Backups, FolderChoice};
 use crate::commands::on_worker;
 use crate::error::{AppError, BackupFailure};
 
@@ -34,12 +34,23 @@ pub(crate) struct BackupStatus {
     devices: Vec<BackupDevice>,
     /// Something changed on another device that this one, the backup device, waits on.
     notice: Option<BackupNotice>,
-    /// The folder this device writes backups to; `null` on a phone, which has none yet.
-    folder: Option<String>,
-    /// Whether the folder can be changed here: the desktop's folder picker.
-    can_choose_folder: bool,
+    /// The folder this device writes backups to.
+    folder: BackupFolder,
     /// When this device last made a backup, when it is the backup device.
     last_backup: Option<Timestamp>,
+}
+
+/// This device's backup folder, as the page shows it.
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum BackupFolder {
+    /// None chosen yet (a phone): no backups until one is.
+    None,
+    /// The backups go to `name`: a path, or the folder as the phone shows it (`Documents/caldr`).
+    Chosen { name: String },
+    /// The folder this phone chose can no longer be reached (its permission was taken back, or
+    /// it was deleted): no backups until it is chosen again.
+    Gone,
 }
 
 /// The backup key, as the reminder needs it.
@@ -115,15 +126,12 @@ impl From<BackupError> for AppError {
             BackupError::Random => failed("Couldn't make a backup key".to_owned()),
             BackupError::Encrypt => failed("Couldn't lock the backup".to_owned()),
             // The system's own words ("os error 13") go to the log; the person gets the place.
-            BackupError::ReadFolder { path, .. } => failed(format!(
-                "Couldn't read the backup folder {}",
-                path.display()
-            )),
-            BackupError::Write { path, .. } => {
-                failed(format!("Couldn't write the backup {}", path.display()))
+            BackupError::ReadFolder { folder, .. } => {
+                failed(format!("Couldn't read the backup folder {folder}"))
             }
-            BackupError::Rotate { path, .. } => {
-                failed(format!("Couldn't remove the old backup {}", path.display()))
+            BackupError::Write { file, .. } => failed(format!("Couldn't write the backup {file}")),
+            BackupError::Rotate { file, .. } => {
+                failed(format!("Couldn't remove the old backup {file}"))
             }
             BackupError::Store(_) => unreachable!("answered above"),
         };
@@ -142,9 +150,10 @@ impl Backups {
             })
     }
 
-    /// The backups as the page shows them. Reads the store, then the device (in that order), then
-    /// lists the folder holding neither.
+    /// The backups as the page shows them. Asks after the folder first, then reads the store, then
+    /// the device (in that order), then lists the folder holding neither.
     fn status(&self) -> Result<BackupStatus, AppError> {
+        let folder = self.chosen_folder();
         let (key, saved, chosen, without_folder) = {
             let store = self.shared.lock();
             (
@@ -154,12 +163,15 @@ impl Backups {
                 store.backup_device_without_folder()?,
             )
         };
+        let reached = match &folder {
+            FolderChoice::Reached(folder) => Some(folder),
+            FolderChoice::None | FolderChoice::Gone | FolderChoice::Unknown => None,
+        };
         let device = self.device.lock();
-        let folder = self.folder(&device);
         let this_device = device.keys().map(|keys| PublicKey(keys.public).to_string());
         let can_back_up = |id: &str, is_this: bool| {
             if is_this {
-                folder.is_some()
+                reached.is_some()
             } else {
                 without_folder.as_deref() != Some(id)
             }
@@ -197,13 +209,13 @@ impl Backups {
         });
         let is_backup_device = this_device.is_some() && chosen == this_device;
         // A device that can't make backups has nothing to wait on.
-        let notice = if is_backup_device && folder.is_some() {
+        let notice = if is_backup_device && reached.is_some() {
             match (device.backup_key_used(), &key) {
                 (Some(agreed), Some(key)) if &agreed != key => Some(BackupNotice::KeyChanged),
                 _ => None,
             }
         } else if !is_backup_device
-            && folder.is_some()
+            && reached.is_some()
             && this_device.is_some()
             && device.backup_device_known() == this_device
         {
@@ -214,8 +226,8 @@ impl Backups {
             None
         };
         drop(device);
-        let last_backup = match &folder {
-            Some(folder) if is_backup_device => last_backup(&Folder::new(folder)),
+        let last_backup = match reached {
+            Some(folder) if is_backup_device => last_backup(folder),
             _ => None,
         };
         Ok(BackupStatus {
@@ -228,8 +240,14 @@ impl Backups {
             backup_device,
             devices,
             notice,
-            folder: folder.map(|folder| folder.display().to_string()),
-            can_choose_folder: cfg!(desktop),
+            folder: match folder {
+                FolderChoice::None => BackupFolder::None,
+                // NOTE: unreachable for now either way: choosing it again is the way out.
+                FolderChoice::Gone | FolderChoice::Unknown => BackupFolder::Gone,
+                FolderChoice::Reached(folder) => BackupFolder::Chosen {
+                    name: folder.shown(),
+                },
+            },
             last_backup,
         })
     }
@@ -384,8 +402,8 @@ pub(crate) async fn set_backup_device(
     .await
 }
 
-/// Desktop: the system's folder picker, then the backups go to the folder picked. Cancelled, or
-/// on a phone, nothing changes.
+/// The system's folder picker, then the backups go to the folder picked: on a phone the folder
+/// granted, which stays granted across restarts. Cancelled, nothing changes.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn choose_backup_folder(
@@ -408,7 +426,27 @@ pub(crate) async fn choose_backup_folder(
             backups.device.lock().set_backup_folder(Some(folder))?;
             backups.check_now();
         }
-        #[cfg(mobile)]
+        // The URI the folder picker granted, kept as the folder in this device's settings.
+        #[cfg(target_os = "android")]
+        {
+            let previous = backups
+                .device
+                .lock()
+                .backup_folder()
+                .map(|tree| tree.to_string_lossy().into_owned());
+            if let Some(tree) = super::android::choose(&app, previous.as_deref())? {
+                backups
+                    .device
+                    .lock()
+                    .set_backup_folder(Some(std::path::PathBuf::from(&tree)))?;
+                // Given back only once the new folder is kept.
+                if let Some(previous) = previous.filter(|previous| *previous != tree) {
+                    super::android::release(&app, &previous);
+                }
+                backups.check_now();
+            }
+        }
+        #[cfg(not(any(desktop, target_os = "android")))]
         let _ = app;
         backups.status()
     })

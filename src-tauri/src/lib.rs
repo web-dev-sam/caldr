@@ -158,6 +158,9 @@ pub fn run() {
     // The haptic tick of the grid's gestures, from the activity's own haptic feedback.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(haptic::plugin());
+    // The backup folder a phone picks once, through the system's folder picker, and its files.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(backup::plugin());
     // Debug builds: the start intent's `route` extra opens that page (`just android-shot`), its `scan`
     // extra joins the device whose QR code held it (`just sync-emulator-check`).
     #[cfg(all(target_os = "android", debug_assertions))]

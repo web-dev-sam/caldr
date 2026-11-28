@@ -99,6 +99,15 @@ export const BackupFailureSchema = Schema.Union([Schema.Struct({
 	message: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
 })]);
 
+export const BackupFolderSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("none")
+}), Schema.Struct({
+	kind: Schema.Literal("chosen"),
+	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+}), Schema.Struct({
+	kind: Schema.Literal("gone")
+})]);
+
 export const BackupNoticeSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("keyChanged")
 }), Schema.Struct({
@@ -119,8 +128,7 @@ export const BackupStatusSchema = Schema.Struct({
 	backupDevice: Schema.NullOr(Schema.suspend(() => BackupDeviceSchema)),
 	devices: Schema.Array(Schema.suspend(() => BackupDeviceSchema)),
 	notice: Schema.NullOr(Schema.suspend(() => BackupNoticeSchema)),
-	folder: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
-	canChooseFolder: Schema.Boolean,
+	folder: Schema.suspend(() => BackupFolderSchema),
 	lastBackup: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
 

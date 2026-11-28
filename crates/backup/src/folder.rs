@@ -9,17 +9,17 @@
 //! read from the name, never from the file's times, which a copy changes. Files caldr did not name
 //! exactly so, or that do not start as age files do, are left alone.
 
-use std::fs::{self, File};
-use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::{fmt, io};
 
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::BackupError;
+use crate::place::{Directory, Place};
 
 /// Backups kept; the next one deletes the oldest.
 pub const KEPT_BACKUPS: usize = 14;
@@ -79,7 +79,9 @@ pub enum Kind {
 /// A backup or snapshot in the folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupFile {
-    pub path: PathBuf,
+    pub name: String,
+    /// What the folder's place finds it by: see [`Entry::id`](crate::Entry).
+    pub id: String,
     pub kind: Kind,
     pub made_at: Timestamp,
 }
@@ -128,70 +130,74 @@ fn is_name_part(text: &str) -> bool {
             .all(|run| !run.is_empty() && run.chars().all(char::is_alphanumeric))
 }
 
-/// Whether the file at `path` starts as every age file does: one caldr wrote, not merely named.
-fn is_age_file(path: &Path) -> bool {
-    let mut start = [0; AGE_HEADER.len()];
-    File::open(path)
-        .and_then(|mut file| file.read_exact(&mut start))
-        .is_ok_and(|()| start == *AGE_HEADER)
+/// Whether the file `id` starts as every age file does: one caldr wrote, not merely named.
+fn is_age_file(place: &dyn Place, id: &str) -> bool {
+    place
+        .read_start(id, AGE_HEADER.len())
+        .is_ok_and(|start| start == AGE_HEADER)
 }
 
 /// The folder backups are written to.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Folder {
-    path: PathBuf,
+    place: Arc<dyn Place>,
+}
+
+impl fmt::Debug for Folder {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Folder({})", self.place.shown())
+    }
 }
 
 impl Folder {
+    /// The directory at `path`, made when the first backup is written.
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self::at(Directory(path.into()))
     }
 
+    /// A folder some other place keeps: on a phone, one the system's storage framework reaches.
+    pub fn at(place: impl Place + 'static) -> Self {
+        Self {
+            place: Arc::new(place),
+        }
+    }
+
+    /// The folder as a person knows it.
     #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn shown(&self) -> String {
+        self.place.shown()
     }
 
     /// Every backup and snapshot in the folder, newest first; none when there is no folder yet.
     pub fn list(&self) -> Result<Vec<BackupFile>, BackupError> {
-        let unreadable = |source| BackupError::ReadFolder {
-            path: self.path.clone(),
-            source,
-        };
-        let entries = match fs::read_dir(&self.path) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(unreadable(error)),
-        };
-        let mut found = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(unreadable)?;
-            let Some((kind, at)) = entry.file_name().to_str().and_then(made_at) else {
-                continue;
-            };
-            if !is_age_file(&entry.path()) {
-                continue;
-            }
-            // Two made within a minute: the later written is the newer.
-            let written = entry
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .unwrap_or(SystemTime::UNIX_EPOCH);
-            found.push((
-                BackupFile {
-                    path: entry.path(),
-                    kind,
-                    made_at: at,
-                },
-                written,
-            ));
-        }
+        let entries = self
+            .place
+            .entries()
+            .map_err(|source| BackupError::ReadFolder {
+                folder: self.shown(),
+                source,
+            })?;
+        let mut found: Vec<(BackupFile, _)> = entries
+            .into_iter()
+            .filter_map(|entry| {
+                let (kind, made_at) = made_at(&entry.name)?;
+                is_age_file(self.place.as_ref(), &entry.id).then(|| {
+                    let written = entry.written;
+                    let file = BackupFile {
+                        name: entry.name,
+                        id: entry.id,
+                        kind,
+                        made_at,
+                    };
+                    (file, written)
+                })
+            })
+            .collect();
         found.sort_by(|(one, one_written), (other, other_written)| {
             (other.made_at, other_written).cmp(&(one.made_at, one_written))
         });
         Ok(found.into_iter().map(|(file, _)| file).collect())
     }
-
     /// Whether a backup is due at `now`: none was made in the last [`BACKUP_EVERY`]. A backup dated
     /// after `now` (beyond [`CLOCK_SLACK`]), made while a clock was wrong, does not count: it
     /// would stop backups until that date.
@@ -209,13 +215,13 @@ impl Folder {
     }
 
     /// Writes the backup `sealed` made at `at` by the device named `device`, then deletes the oldest
-    /// beyond [`KEPT_BACKUPS`]; answers the file written.
+    /// beyond [`KEPT_BACKUPS`]; answers the name of the file written.
     pub fn write_backup(
         &self,
         sealed: &[u8],
         device: &str,
         at: Timestamp,
-    ) -> Result<PathBuf, BackupError> {
+    ) -> Result<String, BackupError> {
         self.write(
             &file_name("", device, at),
             at,
@@ -226,14 +232,14 @@ impl Folder {
     }
 
     /// Writes the snapshot `sealed`, taken at `at` before `step` by the device named `device`, then
-    /// deletes the oldest beyond [`KEPT_SNAPSHOTS`]; answers the file written.
+    /// deletes the oldest beyond [`KEPT_SNAPSHOTS`]; answers the name of the file written.
     pub fn write_snapshot(
         &self,
         sealed: &[u8],
         step: Step,
         device: &str,
         at: Timestamp,
-    ) -> Result<PathBuf, BackupError> {
+    ) -> Result<String, BackupError> {
         let before = format!("{BEFORE}{}-", step.word());
         self.write(
             &file_name(&before, device, at),
@@ -251,35 +257,30 @@ impl Folder {
         sealed: &[u8],
         keep: usize,
         rotated: impl Fn(Kind) -> bool,
-    ) -> Result<PathBuf, BackupError> {
+    ) -> Result<String, BackupError> {
         let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
-        let target = self.unused(name);
-        let failed = |source| BackupError::Write {
-            path: target.clone(),
-            source,
-        };
-        fs::create_dir_all(&self.path).map_err(failed)?;
-        let partial = target.with_extension("age.partial");
-        if let Err(error) =
-            write_synced(&partial, sealed).and_then(|()| fs::rename(&partial, &target))
-        {
-            let _ = fs::remove_file(&partial);
-            return Err(failed(error));
-        }
+        let target = self.unused(name)?;
+        let shown_file = |name: &str| format!("{}/{name}", self.shown());
+        self.place
+            .write_whole(&target, sealed)
+            .map_err(|source| BackupError::Write {
+                file: shown_file(&target),
+                source,
+            })?;
         // The file just written is never deleted, and files dated past the clock (made while a
         // clock was wrong) count as the oldest: they go first, never the backups made since.
         let trusted = at.checked_add(CLOCK_SLACK).unwrap_or(at);
         let (mut newest_first, ahead): (Vec<BackupFile>, Vec<BackupFile>) = self
             .list()?
             .into_iter()
-            .filter(|file| rotated(file.kind) && file.path != target)
+            .filter(|file| rotated(file.kind) && file.name != target)
             .partition(|file| file.made_at <= trusted);
         newest_first.extend(ahead);
         for old in newest_first.into_iter().skip(keep.saturating_sub(1)) {
-            match fs::remove_file(&old.path) {
+            match self.place.remove(&old.id) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
                     return Err(BackupError::Rotate {
-                        path: old.path,
+                        file: shown_file(&old.name),
                         source: error,
                     });
                 }
@@ -289,17 +290,26 @@ impl Folder {
         Ok(target)
     }
 
-    /// `name` in the folder, or with `-2`, `-3`… before its extension when a file has it already.
-    fn unused(&self, name: &str) -> PathBuf {
-        let path = self.path.join(name);
-        if !path.exists() {
-            return path;
+    /// `name`, or with `-2`, `-3`… before its extension when the folder has a file by that name.
+    fn unused(&self, name: &str) -> Result<String, BackupError> {
+        let taken: HashSet<String> = self
+            .place
+            .entries()
+            .map_err(|source| BackupError::ReadFolder {
+                folder: self.shown(),
+                source,
+            })?
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        if !taken.contains(name) {
+            return Ok(name.to_owned());
         }
         let stem = name.strip_suffix(EXTENSION).unwrap_or(name);
-        (2..u32::MAX)
-            .map(|n| self.path.join(format!("{stem}-{n}{EXTENSION}")))
-            .find(|path| !path.exists())
-            .unwrap_or(path)
+        Ok((2..u32::MAX)
+            .map(|n| format!("{stem}-{n}{EXTENSION}"))
+            .find(|name| !taken.contains(name))
+            .unwrap_or_else(|| name.to_owned()))
     }
 }
 
@@ -323,12 +333,6 @@ fn file_name(before: &str, device: &str, at: Timestamp) -> String {
     } else {
         format!("{PREFIX}{before}{stamp}Z-{name}{EXTENSION}")
     }
-}
-
-fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
 }
 
 #[cfg(test)]

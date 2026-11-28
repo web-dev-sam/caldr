@@ -1,6 +1,6 @@
 # A backup key made on the phone: Settings leads to Backups, Make a backup key shows the 24 words
-# numbered, and "I saved it" puts them away for the page, which then says the phone makes no
-# backups. Settings' line under Backups follows.
+# numbered, and "I saved it" puts them away for the page, which then asks for a backup folder: the
+# phone makes the backups now, but none until it has one. Settings' line under Backups follows.
 # route: /settings
 expect No backup key yet
 tap Backups
@@ -11,7 +11,8 @@ expect The backup key
 reveal I saved it
 tap I saved it
 expect-no Your backup key
-expect This phone doesn't make backups; choose a computer as the backup device in its Settings.
+expect Choose a folder for the backups: none are made until then.
+expect Choose a folder…
 expect The backup key is saved. A new key locks the backups from now on; earlier ones still need the old key.
 key BACK
-expect This phone doesn't make backups
+expect No backups: choose a backup folder

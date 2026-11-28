@@ -2,14 +2,15 @@ import { Option } from 'effect'
 
 import { type BackupStatus } from '../../backend'
 import { ago } from '../../domain/ago'
+import { missingFolderLine } from '../../domain/backupFolder'
 
 /** `count` things in words: "1 event", "14 events". */
 export const counted = (count: number, thing: string): string =>
   `${count} ${thing}${count === 1 ? '' : 's'}`
 
-/** A phone has no folder picker, and makes no backups yet. */
-export const isPhone = (status: BackupStatus): boolean =>
-  !status.canChooseFolder
+/** Whether this device makes the backups. */
+export const isBackupDevice = (status: BackupStatus): boolean =>
+  status.backupDevice?.thisDevice === true
 
 /** Where the backups are made, in a sentence or two: on this device (and when it last made one), on
  *  another, or nowhere and why. Nothing before the first key: the key's own line says so. */
@@ -21,13 +22,6 @@ export const deviceLine = (
   if (status.key === 'none') {
     return Option.none()
   }
-  if (isPhone(status)) {
-    return Option.some(
-      chosen !== null && !chosen.thisDevice && chosen.canBackUp
-        ? `This phone doesn't make backups. ${chosen.name} makes them.`
-        : "This phone doesn't make backups; choose a computer as the backup device in its Settings.",
-    )
-  }
   if (chosen === null) {
     return Option.some('No device makes backups: choose one below.')
   }
@@ -35,8 +29,12 @@ export const deviceLine = (
     return Option.some(
       chosen.canBackUp
         ? `Backing up on ${chosen.name}.`
-        : `${chosen.name} is the backup device, but a phone doesn't make backups yet, so none are made: choose this computer below.`,
+        : `${chosen.name} is the backup device but has no backup folder yet, so no backups are made: choose a folder there, or this device below.`,
     )
+  }
+  const maybeMissing = missingFolderLine(status.folder, 'full')
+  if (Option.isSome(maybeMissing)) {
+    return maybeMissing
   }
   if (status.notice?.kind === 'keyChanged') {
     return Option.some('Backups on this device wait until you choose a key.')

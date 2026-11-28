@@ -12,9 +12,9 @@
 
 mod folder;
 mod key;
+mod place;
 
 use std::io;
-use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use caldr_store::{
@@ -26,6 +26,7 @@ pub use folder::{
     BACKUP_EVERY, BackupFile, Folder, KEPT_BACKUPS, KEPT_SNAPSHOTS, Kind, Step, made_at,
 };
 pub use key::{NewKey, PublicKey, SecretKey, WORDS};
+pub use place::{Entry, Place};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -55,12 +56,12 @@ pub enum BackupError {
     NotEmpty,
     #[error("Unpair this device before starting from a backup")]
     Paired,
-    #[error("Couldn't read the backup folder {}: {source}", path.display())]
-    ReadFolder { path: PathBuf, source: io::Error },
-    #[error("Couldn't write the backup {}: {source}", path.display())]
-    Write { path: PathBuf, source: io::Error },
-    #[error("Couldn't remove the old backup {}: {source}", path.display())]
-    Rotate { path: PathBuf, source: io::Error },
+    #[error("Couldn't read the backup folder {folder}: {source}")]
+    ReadFolder { folder: String, source: io::Error },
+    #[error("Couldn't write the backup {file}: {source}")]
+    Write { file: String, source: io::Error },
+    #[error("Couldn't remove the old backup {file}: {source}")]
+    Rotate { file: String, source: io::Error },
     /// Boxed: a store error is large.
     #[error(transparent)]
     Store(Box<StoreError>),
@@ -142,7 +143,7 @@ static CHECKING: Mutex<()> = Mutex::new(());
 
 /// Makes a backup in `folder` when one is due at `now` (see [`Folder::backup_due`]) and this device
 /// makes them (see [`seal`]); `device` is its name, for the file's. The store is locked only to
-/// take the document, not while it is encrypted. Answers the file written.
+/// take the document, not while it is encrypted. Answers the name of the file written.
 pub fn back_up_if_due(
     store: &Mutex<Store>,
     folder: &Folder,
@@ -150,7 +151,7 @@ pub fn back_up_if_due(
     agreed_key: &str,
     device: &str,
     now: Timestamp,
-) -> Result<Option<PathBuf>, BackupError> {
+) -> Result<Option<String>, BackupError> {
     let _checking = CHECKING.lock().unwrap_or_else(PoisonError::into_inner);
     if !folder.backup_due(now)? {
         return Ok(None);
@@ -165,7 +166,7 @@ pub fn back_up_if_due(
 
 /// Takes a snapshot in `folder` before `step` when this device makes backups (see [`seal`]); call
 /// it holding the store, right before the step changes it, once the step is sure to go ahead.
-/// Answers the file written.
+/// Answers the name of the file written.
 pub fn snapshot(
     store: &mut Store,
     folder: &Folder,
@@ -174,7 +175,7 @@ pub fn snapshot(
     agreed_key: &str,
     device: &str,
     now: Timestamp,
-) -> Result<Option<PathBuf>, BackupError> {
+) -> Result<Option<String>, BackupError> {
     let Some(sealed) = seal(store, this_device, agreed_key)? else {
         return Ok(None);
     };

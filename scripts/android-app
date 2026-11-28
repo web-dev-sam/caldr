@@ -92,10 +92,12 @@ launch() {
 }
 
 # Runs steps file `$1` (scripts/android-drive) from folder `$2`, where a relative `shot` lands; a
-# failure's picture goes to `$3`.
+# failure's picture goes to `$3`. The APK installed (`$apk`, when the caller set it) goes along for
+# the steps' `install`.
 drive() {
-    local steps driver=$PWD/scripts/android-drive
+    local steps driver=$PWD/scripts/android-drive installed=${apk:+$(realpath "$apk")}
     steps=$(realpath "$1")
     (cd "$2" && ADB=$adb ANDROID_SERIAL=$emulator_serial CALDR_PACKAGE=$package \
+        CALDR_ACTIVITY=$activity CALDR_APK=$installed \
         python3 "$driver" --fail "$(realpath -m "$3")" "$steps")
 }

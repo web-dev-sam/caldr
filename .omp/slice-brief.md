@@ -97,7 +97,11 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
   file picker; what the steps pushed or saved there is deleted after them), `expect-opened <word>...` (an
   activity caldr started in another app, e.g. the maps app for a `geo:` link, has an intent with those
   words, as `dumpsys activity activities` writes it: `dat=geo:… cmp=<package>/…`; that app is then
-  stopped, so caldr is in front again). Every `shot` waits until
+  stopped, so caldr is in front again), `expect-file <path>` (a file in shared storage, `*` in its
+  name, e.g. `Documents/caldr dev/caldr-*.age`), `delete <path>` (a file or folder in Documents or
+  Download), `uninstall`, `install` (the same APK again, from scratch), `start [route]` (caldr
+  stopped and started at the route); what the steps leave in `Documents/caldr dev`, the debug
+  backup folder, is deleted after them. Every `shot` waits until
   the screen is still (a blinking caret counts as still). The on-screen keyboard often does not show in
   a shot, though it is up: the page's layout above it shows where it is.
 - `--dark`: the system's night mode.

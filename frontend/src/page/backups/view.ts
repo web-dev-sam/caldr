@@ -1,4 +1,4 @@
-import { Array, Option } from 'effect'
+import { Array, Match, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft, FolderOpen } from 'lucide'
@@ -14,7 +14,7 @@ import { keyView, wordsView } from './keyView'
 import { Message } from './message'
 import { Change, type Model, NewKey } from './model'
 import { restoreView } from './restoreView'
-import { deviceLine, isPhone } from './state'
+import { deviceLine, isBackupDevice } from './state'
 
 // VIEW
 
@@ -198,14 +198,20 @@ const noticeView = (
   )
 }
 
-/** Which device makes the backups, and on the desktop the folder they go to. */
+/** Which device makes the backups, and the folder this device writes them to. */
 const deviceView = (
   status: BackupStatus,
   change: Change,
   h: HtmlBuilder<Message>,
 ): Html => {
-  const hasChoice = status.devices.length > 1
-  const showsFolder = !isPhone(status) && status.folder !== null
+  // A device to choose other than the chosen one: a paired one, or this one, even alone, taking
+  // over from a device no longer paired.
+  const hasChoice = Array.some(
+    status.devices,
+    device => device.id !== status.backupDevice?.id,
+  )
+  // NOTE: a folder still to choose matters only on the backup device.
+  const showsFolder = status.folder.kind === 'chosen' || isBackupDevice(status)
   if (status.key === 'none' || (!hasChoice && !showsFolder)) {
     return h.empty
   }
@@ -216,64 +222,94 @@ const deviceView = (
         [h.Id('backup-device-heading'), h.Class(sectionHeadingClass)],
         ['Backup device'],
       ),
-      hasChoice
-        ? h.div(
-            [h.Class('flex flex-wrap items-center gap-x-4 gap-y-2')],
-            [
-              h.span(
-                [h.Id('backup-device-label'), h.Class('text-sm select-none')],
-                ['Make backups on'],
-              ),
-              segmentedView(
-                {
-                  name: 'backup-device',
-                  labelledBy: 'backup-device-label',
-                  choices: status.devices.map(device => ({
-                    value: device.id,
-                    label: device.thisDevice
-                      ? `${device.name} (this device)`
-                      : device.name,
-                  })),
-                  chosen: Change.guards.Saving(change)
-                    ? Option.getOrElse(
-                        Option.orElse(
-                          change.maybeNextDeviceId,
-                          () => change.maybeDeviceId,
-                        ),
-                        () => status.backupDevice?.id ?? '',
-                      )
-                    : (status.backupDevice?.id ?? ''),
-                  onChoose: id => Message.SelectedBackupDevice({ id }),
-                },
-                h,
-              ),
-            ],
-          )
-        : h.empty,
-      showsFolder
-        ? h.div(
-            [h.Class('flex flex-wrap items-center gap-x-3 gap-y-2')],
-            [
-              h.p(
-                [h.Class('min-w-0 text-sm break-all')],
-                [
-                  h.span([h.Class('text-muted-foreground')], ['Folder: ']),
-                  status.folder ?? '',
-                ],
-              ),
-              button(
-                {
-                  onClick: Message.ClickedChooseFolder(),
-                  variant: 'outline',
-                  size: 'sm',
-                  isDisabled: Change.guards.Saving(change),
-                },
-                [icon(h, FolderOpen), 'Change…'],
-                h,
-              ),
-            ],
-          )
-        : h.empty,
+      hasChoice ? deviceChoiceView(status, change, h) : h.empty,
+      showsFolder ? folderView(status.folder, change, h) : h.empty,
+    ],
+  )
+}
+
+/** The devices that can make the backups; while a choice is saved it shows as chosen. */
+const deviceChoiceView = (
+  status: BackupStatus,
+  change: Change,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [h.Class('flex flex-wrap items-center gap-x-4 gap-y-2')],
+    [
+      h.span(
+        [h.Id('backup-device-label'), h.Class('text-sm select-none')],
+        ['Make backups on'],
+      ),
+      segmentedView(
+        {
+          name: 'backup-device',
+          labelledBy: 'backup-device-label',
+          choices: Array.map(status.devices, device => ({
+            value: device.id,
+            label: device.thisDevice
+              ? `${device.name} (this device)`
+              : device.name,
+          })),
+          chosen: Change.guards.Saving(change)
+            ? Option.getOrElse(
+                Option.orElse(
+                  change.maybeNextDeviceId,
+                  () => change.maybeDeviceId,
+                ),
+                () => status.backupDevice?.id ?? '',
+              )
+            : (status.backupDevice?.id ?? ''),
+          onChoose: id => Message.SelectedBackupDevice({ id }),
+        },
+        h,
+      ),
+    ],
+  )
+
+/** The folder and the way to change it; none chosen, or one caldr can no longer reach, a button
+ *  to choose it. The system's folder picker either way. */
+const folderView = (
+  folder: BackupStatus['folder'],
+  change: Change,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const isDisabled = Change.guards.Saving(change)
+  if (folder.kind !== 'chosen') {
+    return button(
+      {
+        onClick: Message.ClickedChooseFolder(),
+        isDisabled,
+        className: 'self-start',
+      },
+      [
+        icon(h, FolderOpen),
+        Match.value(folder.kind).pipe(
+          Match.when('none', () => 'Choose a folder…'),
+          Match.when('gone', () => 'Choose the folder again…'),
+          Match.exhaustive,
+        ),
+      ],
+      h,
+    )
+  }
+  return h.div(
+    [h.Class('flex flex-wrap items-center gap-x-3 gap-y-2')],
+    [
+      h.p(
+        [h.Class('min-w-0 text-sm break-all')],
+        [h.span([h.Class('text-muted-foreground')], ['Folder: ']), folder.name],
+      ),
+      button(
+        {
+          onClick: Message.ClickedChooseFolder(),
+          variant: 'outline',
+          size: 'sm',
+          isDisabled,
+        },
+        [icon(h, FolderOpen), 'Change…'],
+        h,
+      ),
     ],
   )
 }

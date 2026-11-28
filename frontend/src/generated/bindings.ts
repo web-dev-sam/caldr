@@ -156,8 +156,8 @@ export const commands = {
 	 */
 	setBackupDevice: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("set_backup_device", { id }, options),
 	/**
-	 *  Desktop: the system's folder picker, then the backups go to the folder picked. Cancelled, or
-	 *  on a phone, nothing changes.
+	 *  The system's folder picker, then the backups go to the folder picked: on a phone the folder
+	 *  granted, which stays granted across restarts. Cancelled, nothing changes.
 	 */
 	chooseBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("choose_backup_folder", undefined, options),
 	/**
@@ -278,6 +278,18 @@ export type BackupFailure = { kind: "wrongKey" } | { kind: "notABackup" } |
 /**  The rest, in `message`'s words: the folder, the random source. */
 { kind: "failed"; message: string };
 
+/**  This device's backup folder, as the page shows it. */
+export type BackupFolder = 
+/**  None chosen yet (a phone): no backups until one is. */
+{ kind: "none" } | 
+/**  The backups go to `name`: a path, or the folder as the phone shows it (`Documents/caldr`). */
+{ kind: "chosen"; name: string } | 
+/**
+ *  The folder this phone chose can no longer be reached (its permission was taken back, or
+ *  it was deleted): no backups until it is chosen again.
+ */
+{ kind: "gone" };
+
 /**  What the backup device waits on the person for. */
 export type BackupNotice = 
 /**
@@ -325,10 +337,8 @@ export type BackupStatus_Deserialize = {
 	devices: BackupDevice[],
 	/**  Something changed on another device that this one, the backup device, waits on. */
 	notice?: BackupNotice | null,
-	/**  The folder this device writes backups to; `null` on a phone, which has none yet. */
-	folder?: string | null,
-	/**  Whether the folder can be changed here: the desktop's folder picker. */
-	canChooseFolder: boolean,
+	/**  The folder this device writes backups to. */
+	folder: BackupFolder,
 	/**  When this device last made a backup, when it is the backup device. */
 	lastBackup?: string | null,
 };
@@ -344,10 +354,8 @@ export type BackupStatus_Serialize = {
 	devices: BackupDevice[],
 	/**  Something changed on another device that this one, the backup device, waits on. */
 	notice: BackupNotice | null,
-	/**  The folder this device writes backups to; `null` on a phone, which has none yet. */
-	folder: string | null,
-	/**  Whether the folder can be changed here: the desktop's folder picker. */
-	canChooseFolder: boolean,
+	/**  The folder this device writes backups to. */
+	folder: BackupFolder,
 	/**  When this device last made a backup, when it is the backup device. */
 	lastBackup: string | null,
 };

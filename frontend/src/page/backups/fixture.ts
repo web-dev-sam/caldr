@@ -28,8 +28,7 @@ export const noKey: BackupStatus = {
   backupDevice: null,
   devices: [desk, pixel],
   notice: null,
-  folder: '/home/ana/Documents/caldr',
-  canChooseFolder: true,
+  folder: { kind: 'chosen', name: '/home/ana/Documents/caldr' },
   lastBackup: null,
 }
 
@@ -55,14 +54,14 @@ export const deviceChanged: BackupStatus = {
   notice: { kind: 'deviceChanged', device: pixel },
 }
 
-/** The desk, its backup device a phone that can't back up yet. */
+/** The desk, its backup device a phone with no backup folder yet. */
 export const phoneChosen: BackupStatus = {
   ...backingUp,
   backupDevice: { ...pixel, canBackUp: false },
   lastBackup: null,
 }
 
-/** A phone: no folder, the desk makes the backups. */
+/** A phone with no folder, the desk makes the backups. */
 export const onPhone: BackupStatus = {
   ...backingUp,
   devices: [
@@ -70,9 +69,15 @@ export const onPhone: BackupStatus = {
     { ...desk, thisDevice: false },
   ],
   backupDevice: { ...desk, thisDevice: false },
-  folder: null,
-  canChooseFolder: false,
+  folder: { kind: 'none' },
   lastBackup: null,
+}
+
+/** A phone with no other device: it makes the backups, but has no folder yet. */
+export const phoneAlone: BackupStatus = {
+  ...onPhone,
+  devices: [{ ...pixel, thisDevice: true, canBackUp: false }],
+  backupDevice: { ...pixel, thisDevice: true, canBackUp: false },
 }
 
 export const words = Array.from({ length: 24 }, (_, index) => `word${index}`)

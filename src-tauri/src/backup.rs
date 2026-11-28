@@ -6,13 +6,14 @@
 //!
 //! The folder is the one chosen in this device's own settings, else `Documents/caldr` on the
 //! desktop (`Documents/caldr dev` for a debug build, which has a calendar of its own). A phone has no
-//! folder until one is picked with the system's folder picker, so it makes no backups yet.
+//! folder until one is picked with the system's folder picker (see `android`), and makes no backups
+//! until then, nor once that folder can no longer be reached.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use caldr_backup::{Folder, Step};
-use caldr_store::{Device, Store};
+use caldr_store::Store;
 use caldr_sync::PublicKey;
 use jiff::Timestamp;
 use tauri::{AppHandle, Manager, RunEvent};
@@ -20,8 +21,13 @@ use tauri::{AppHandle, Manager, RunEvent};
 use crate::Shared;
 use crate::settings::DeviceState;
 
+#[cfg(target_os = "android")]
+mod android;
 pub(crate) mod commands;
 pub(crate) mod restore;
+
+#[cfg(target_os = "android")]
+pub(crate) use android::plugin;
 
 /// How often a running caldr asks whether a backup is due: a check is a folder listing.
 const CHECK_EVERY: Duration = Duration::from_hours(1);
@@ -35,8 +41,8 @@ pub(crate) fn on_run_event(app: &AppHandle, event: &RunEvent) {
     }
 }
 
-/// The default folder's name inside the desktop's documents folder.
-#[cfg(desktop)]
+/// The default folder's name inside the documents folder: the desktop's, and the one a phone's
+/// folder picker suggests.
 const FOLDER: &str = if cfg!(debug_assertions) {
     "caldr dev"
 } else {
@@ -50,6 +56,30 @@ pub(crate) struct Backups {
     device: DeviceState,
     /// The folder when none was chosen: `Documents/caldr` on the desktop, none on a phone.
     default_folder: Option<PathBuf>,
+    /// The folder picker's and the granted folder's plugin.
+    #[cfg(target_os = "android")]
+    app: AppHandle,
+}
+
+/// This device's backup folder.
+pub(crate) enum FolderChoice {
+    /// None chosen: a phone before its folder picker, a desktop naming no documents folder.
+    None,
+    /// The folder chosen on this phone can no longer be reached: its grant was taken back or the
+    /// folder deleted. Nothing is backed up until it is chosen again.
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "only a phone's folder is reached through a grant")
+    )]
+    Gone,
+    /// Whether a phone's folder can be reached is not known: the system did not answer. Nothing
+    /// is backed up, and the calendar's note is left as it is.
+    #[cfg_attr(
+        not(target_os = "android"),
+        expect(dead_code, reason = "only a phone asks the system after its folder")
+    )]
+    Unknown,
+    Reached(Folder),
 }
 
 impl Backups {
@@ -58,6 +88,8 @@ impl Backups {
             shared,
             device,
             default_folder: default_folder(app),
+            #[cfg(target_os = "android")]
+            app: app.clone(),
         }
     }
 
@@ -85,8 +117,10 @@ impl Backups {
     /// first backup after a key or a device was chosen shows at once. Also notes in the calendar
     /// whether this device, being the backup device, has no folder, so the others can say so.
     pub(crate) fn check_now(&self) {
-        self.note_folder();
-        let Some(target) = self.target(&self.shared.lock()) else {
+        // Asked once, holding no lock, for both the note and the backup.
+        let folder = self.chosen_folder();
+        self.note_folder(&folder);
+        let Some(target) = self.target(&self.shared.lock(), folder) else {
             return;
         };
         let store = self.shared.store();
@@ -104,9 +138,10 @@ impl Backups {
     }
 
     /// Writes this device's id as the backup device without a folder when it is one, and clears
-    /// its own id once it is not. Read under the lock first: only a change is written, and syncs.
-    pub(crate) fn note_folder(&self) {
-        let write = match self.folder_note() {
+    /// its own id once it is not; `folder` is this device's, asked just before. Read under the lock
+    /// first: only a change is written, and syncs.
+    pub(crate) fn note_folder(&self, folder: &FolderChoice) {
+        let write = match self.folder_note(folder) {
             Ok(write) => write,
             Err(error) => {
                 eprintln!("caldr backup: couldn't read the backup folder note: {error:?}");
@@ -127,22 +162,32 @@ impl Backups {
     /// After a paired device's changes: one may have made this device the backup device.
     pub(crate) fn note_folder_soon(&self) {
         let backups = self.clone();
-        tauri::async_runtime::spawn_blocking(move || backups.note_folder());
+        tauri::async_runtime::spawn_blocking(move || backups.note_folder(&backups.chosen_folder()));
     }
 
     /// What the calendar's note of a backup device without a folder should say now, when it
     /// should say something else: this device's id, or `""` to clear this device's own.
-    fn folder_note(&self) -> Result<Option<String>, caldr_store::StoreError> {
-        let store = self.shared.lock();
-        let device = self.device.lock();
-        let Some(keys) = device.keys() else {
+    fn folder_note(
+        &self,
+        folder: &FolderChoice,
+    ) -> Result<Option<String>, caldr_store::StoreError> {
+        let lacks_folder = match folder {
+            FolderChoice::Reached(_) => false,
+            FolderChoice::None | FolderChoice::Gone => true,
+            FolderChoice::Unknown => return Ok(None),
+        };
+        let Some(this_device) = self.device.lock().keys().map(|keys| PublicKey(keys.public)) else {
             return Ok(None);
         };
-        let this_device = PublicKey(keys.public).to_string();
-        let is_backup_device = store.backup_device()?.as_deref() == Some(this_device.as_str());
-        let lacks = is_backup_device && self.folder(&device).is_none();
-        let is_noted =
-            store.backup_device_without_folder()?.as_deref() == Some(this_device.as_str());
+        let this_device = this_device.to_string();
+        let (is_backup_device, is_noted) = {
+            let store = self.shared.lock();
+            (
+                store.backup_device()?.as_deref() == Some(this_device.as_str()),
+                store.backup_device_without_folder()?.as_deref() == Some(this_device.as_str()),
+            )
+        };
+        let lacks = is_backup_device && lacks_folder;
         Ok(if lacks && !is_noted {
             Some(this_device)
         } else if !lacks && is_noted {
@@ -153,11 +198,11 @@ impl Backups {
     }
 
     /// Takes a snapshot before `step` when this device makes the backups: call it holding the
-    /// store, right before the step changes it (it reads `device.json` meanwhile: the store's lock
-    /// comes first). A snapshot that fails is logged, and the step goes on: it is undoable or adds
-    /// without replacing.
+    /// store, right before the step changes it (it reads `device.json` and asks after a phone's
+    /// folder meanwhile: the store's lock comes first). A snapshot that fails is logged, and the
+    /// step goes on: it is undoable or adds without replacing.
     pub(crate) fn snapshot(&self, store: &mut Store, step: Step) {
-        let Some(target) = self.target(store) else {
+        let Some(target) = self.target(store, self.chosen_folder()) else {
             return;
         };
         let now = Timestamp::now();
@@ -174,12 +219,15 @@ impl Backups {
         }
     }
 
-    /// Where and as whom this device backs up, when it is the calendar's backup device, has a
-    /// folder, a sync key (`device.json` readable) and a key it agreed to; `store` is held (its lock
-    /// comes before the device's). The first key this device backs up to is agreed to without
-    /// asking, and so is its being the backup device; a key changed since waits for the person
-    /// (see `commands::use_new_backup_key`).
-    fn target(&self, store: &Store) -> Option<Target> {
+    /// Where and as whom this device backs up, when it is the calendar's backup device, has
+    /// reached `folder`, a sync key (`device.json` readable) and a key it agreed to; `store` is held
+    /// (its lock comes before the device's). The first key this device backs up to is agreed to
+    /// without asking, and so is its being the backup device; a key changed since waits for the
+    /// person (see `commands::use_new_backup_key`).
+    fn target(&self, store: &Store, folder: FolderChoice) -> Option<Target> {
+        let FolderChoice::Reached(folder) = folder else {
+            return None;
+        };
         let key = store.backup_key().ok()??;
         let backup_device = store.backup_device().ok()??;
         let mut device = self.device.lock();
@@ -187,7 +235,6 @@ impl Backups {
         if backup_device != this_device {
             return None;
         }
-        let folder = self.folder(&device)?;
         if device.backup_device_known().as_deref() != Some(this_device.as_str())
             && let Err(error) = device.set_backup_device_known(&this_device)
         {
@@ -206,18 +253,32 @@ impl Backups {
         };
         let name = device.name().unwrap_or_else(crate::sync::default_name);
         Some(Target {
-            folder: Folder::new(folder),
+            folder,
             this_device,
             agreed_key,
             name,
         })
     }
 
-    /// The folder this device writes backups to: the one chosen, else the platform's default.
-    fn folder(&self, device: &Device) -> Option<PathBuf> {
-        device
-            .backup_folder()
-            .or_else(|| self.default_folder.clone())
+    /// This device's backup folder: the one chosen in its settings (on a phone the URI its folder
+    /// picker granted), else the platform's default. A phone's folder is asked after, so call it
+    /// holding no lock but the store's.
+    pub(crate) fn chosen_folder(&self) -> FolderChoice {
+        let chosen = self.device.lock().backup_folder();
+        let Some(chosen) = chosen.or_else(|| self.default_folder.clone()) else {
+            return FolderChoice::None;
+        };
+        #[cfg(target_os = "android")]
+        return match android::reach(&self.app, &chosen.to_string_lossy()) {
+            Ok(Some(folder)) => FolderChoice::Reached(folder),
+            Ok(None) => FolderChoice::Gone,
+            Err(error) => {
+                eprintln!("caldr backup: couldn't ask after the backup folder: {error}");
+                FolderChoice::Unknown
+            }
+        };
+        #[cfg(not(target_os = "android"))]
+        FolderChoice::Reached(Folder::new(chosen))
     }
 }
 

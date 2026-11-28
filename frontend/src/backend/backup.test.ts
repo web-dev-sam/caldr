@@ -24,8 +24,7 @@ const status = {
     { id: 'aa'.repeat(32), name: 'Desk', thisDevice: true, canBackUp: true },
   ],
   notice: { kind: 'keyChanged' },
-  folder: '/home/ana/Documents/caldr',
-  canChooseFolder: true,
+  folder: { kind: 'chosen', name: '/home/ana/Documents/caldr' },
   lastBackup: '2026-11-28T09:00:00Z',
 }
 

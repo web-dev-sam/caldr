@@ -1,0 +1,50 @@
+# A phone's backups go to the folder it picked once: a key made on the phone makes it the backup
+# device, the system's folder picker grants Documents/caldr dev (where it opens), and a backup is
+# there at once. It stays when caldr is uninstalled; the reinstalled caldr starts empty, starts from
+# that backup with the words (copied before, pasted back), shows the events again and asks for the
+# folder again. A folder deleted since asks for it again in plain words.
+# scenario: week
+# route: /backups
+tap Make a backup key
+expect Your backup key
+tap Copy
+expect Copied.
+reveal I saved it
+tap I saved it
+expect Choose a folder for the backups: none are made until then.
+tap Choose a folder…
+tap USE THIS FOLDER
+tap ALLOW
+expect Documents/caldr dev
+expect Backing up on this device
+expect-file Documents/caldr dev/caldr-*.age
+uninstall
+expect-file Documents/caldr dev/caldr-*.age
+install
+start /day/2026-11-23
+expect-no Design review
+start /backups
+expect No backup key yet
+tap Choose a backup file…
+tap Show roots
+tap sdk_gphone64_x86_64
+tap Documents
+tap caldr dev
+tap caldr-20
+tap Backup key: the 24 words, or load the key file
+key PASTE
+tap Open the backup
+tap Start from this backup
+expect The calendar now holds this backup
+expect Choose a folder for the backups: none are made until then.
+tap Choose a folder…
+tap USE THIS FOLDER
+tap ALLOW
+expect Documents/caldr dev
+expect Backing up on this device
+start /day/2026-11-23
+expect Design review
+delete Documents/caldr dev
+start /backups
+expect caldr can't reach the backup folder any more. Choose the folder again: no backups are made until then.
+expect Choose the folder again…

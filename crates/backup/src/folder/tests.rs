@@ -1,4 +1,9 @@
+use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
+
 use super::*;
+use crate::Entry;
 
 /// What a test writes: it starts as every age file does.
 const SEALED: &[u8] = b"age-encryption.org/v1\n-> X25519 test\n";
@@ -19,7 +24,7 @@ fn names(folder: &Folder) -> Vec<String> {
         .list()
         .unwrap()
         .into_iter()
-        .map(|file| file.path.file_name().unwrap().to_str().unwrap().to_owned())
+        .map(|file| file.name)
         .collect()
 }
 
@@ -91,7 +96,10 @@ fn the_fifteenth_backup_deletes_the_oldest() {
     assert_eq!(kept.len(), KEPT_BACKUPS);
     assert_eq!(kept[0].made_at, days_later(14));
     assert_eq!(kept[KEPT_BACKUPS - 1].made_at, days_later(1));
-    assert_eq!(fs::read(&kept[0].path).unwrap(), SEALED);
+    assert_eq!(
+        fs::read(dir.path().join("caldr").join(&kept[0].name)).unwrap(),
+        SEALED
+    );
 }
 
 #[test]
@@ -162,8 +170,14 @@ fn a_second_file_in_the_same_minute_gets_a_name_of_its_own() {
         .unwrap();
     assert_ne!(first, second);
     assert!(second.ends_with("caldr-before-import-2026-11-28-0915Z-laptop-2.age"));
-    assert_eq!(fs::read(first).unwrap(), b"age-encryption.org/v1\none");
-    assert_eq!(fs::read(second).unwrap(), b"age-encryption.org/v1\ntwo");
+    assert_eq!(
+        fs::read(dir.path().join(first)).unwrap(),
+        b"age-encryption.org/v1\none"
+    );
+    assert_eq!(
+        fs::read(dir.path().join(second)).unwrap(),
+        b"age-encryption.org/v1\ntwo"
+    );
     assert!(
         dir.path().read_dir().unwrap().count() == 2,
         "no partial file left"
@@ -200,7 +214,7 @@ fn backups_dated_in_the_future_do_not_stop_the_next() {
     }
     assert!(folder.backup_due(morning()).unwrap());
     let written = folder.write_backup(SEALED, "laptop", morning()).unwrap();
-    assert!(written.exists());
+    assert!(dir.path().join(written).exists());
     assert_eq!(folder.list().unwrap().len(), KEPT_BACKUPS);
     assert!(!folder.backup_due(morning()).unwrap());
     // A clock a minute fast is still a clock: that backup counts.
@@ -234,4 +248,75 @@ fn rotation_deletes_backups_dated_in_the_future_first() {
         .collect();
     let made_since: Vec<Timestamp> = (0..14).rev().map(days_later).collect();
     assert_eq!(kept, made_since);
+}
+
+/// A place that finds its files by ids of its own, as a phone's storage framework does by URIs.
+#[derive(Default)]
+struct Documents {
+    /// Each file with its bytes.
+    files: Mutex<Vec<(Entry, Vec<u8>)>>,
+    writes: AtomicU64,
+}
+
+impl Place for Documents {
+    fn entries(&self) -> io::Result<Vec<Entry>> {
+        let files = self.files.lock().unwrap();
+        Ok(files.iter().map(|(entry, _)| entry.clone()).collect())
+    }
+
+    fn read_start(&self, id: &str, len: usize) -> io::Result<Vec<u8>> {
+        let files = self.files.lock().unwrap();
+        let (_, bytes) = files
+            .iter()
+            .find(|(entry, _)| entry.id == id)
+            .ok_or(io::ErrorKind::NotFound)?;
+        Ok(bytes.iter().copied().take(len).collect())
+    }
+
+    fn write_whole(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let count = self.writes.fetch_add(1, Ordering::Relaxed);
+        let entry = Entry {
+            name: name.to_owned(),
+            id: format!("document:{count}"),
+            written: SystemTime::UNIX_EPOCH + Duration::from_secs(count),
+        };
+        self.files.lock().unwrap().push((entry, bytes.to_vec()));
+        Ok(())
+    }
+
+    fn remove(&self, id: &str) -> io::Result<()> {
+        let mut files = self.files.lock().unwrap();
+        let before = files.len();
+        files.retain(|(entry, _)| entry.id != id);
+        if files.len() == before {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(())
+    }
+
+    fn shown(&self) -> String {
+        "Documents/caldr".to_owned()
+    }
+}
+
+/// A folder of another place counts, names and rotates its files as a directory does: by their
+/// names, through the place's own ids.
+#[test]
+fn a_place_of_its_own_rotates_by_name() {
+    let folder = Folder::at(Documents::default());
+    for day in 0..15 {
+        folder
+            .write_backup(SEALED, "phone", days_later(day))
+            .unwrap();
+    }
+    let second = folder
+        .write_backup(SEALED, "phone", days_later(14))
+        .unwrap();
+    assert_eq!(second, "caldr-2026-12-12-0915Z-phone-2.age");
+    let kept = folder.list().unwrap();
+    assert_eq!(kept.len(), KEPT_BACKUPS);
+    assert_eq!(kept[0].name, second, "the later written of a minute first");
+    assert!(kept[0].id.starts_with("document:"));
+    assert_eq!(kept[KEPT_BACKUPS - 1].made_at, days_later(2));
+    assert_eq!(folder.shown(), "Documents/caldr");
 }

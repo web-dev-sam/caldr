@@ -15,6 +15,7 @@ import {
   type MapsChoice,
   type Settings,
 } from '../../backend'
+import { missingFolderLine } from '../../domain/backupFolder'
 import { Message } from './message'
 import { Change, MapsChange, type Model } from './model'
 
@@ -56,7 +57,6 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
 /** The backups' state in a few words, for the line under their link; none until it arrives. */
 const backupsSummary = (status: BackupStatus): string => {
   const chosen = status.backupDevice
-  const isPhone = !status.canChooseFolder
   if (status.notice?.kind === 'keyChanged') {
     return 'The backup key was changed on another device'
   }
@@ -69,20 +69,18 @@ const backupsSummary = (status: BackupStatus): string => {
   if (status.key === 'notSaved') {
     return 'Backup key not saved'
   }
-  if (isPhone) {
-    return chosen !== null && !chosen.thisDevice && chosen.canBackUp
-      ? `This phone doesn't make backups. ${chosen.name} makes them`
-      : "This phone doesn't make backups"
-  }
   if (chosen === null) {
     return 'No device makes backups'
   }
   if (chosen.thisDevice) {
-    return 'Backing up on this device'
+    return Option.getOrElse(
+      missingFolderLine(status.folder, 'short'),
+      () => 'Backing up on this device',
+    )
   }
   return chosen.canBackUp
     ? `Backing up on ${chosen.name}`
-    : `No backups: ${chosen.name} can't make them yet`
+    : `No backups: ${chosen.name} has no backup folder yet`
 }
 
 /** The way to the backups page, with their state under it. */

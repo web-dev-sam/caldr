@@ -195,8 +195,7 @@ describe('view', () => {
       backupDevice: null,
       devices: [],
       notice: null,
-      folder: null,
-      canChooseFolder: false,
+      folder: { kind: 'none' },
       lastBackup: null,
     } as const
     scene(
