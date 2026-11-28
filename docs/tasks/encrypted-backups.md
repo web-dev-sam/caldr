@@ -49,6 +49,8 @@ Written 2026-11-28 from a conversation with the owner. Ready: the owner approved
 
 ## Status
 
+Finished 2026-11-28: all four slices committed, each reviewed with its blockers fixed.
+
 - Slice 1 done: `a65fb30` (two security reviews, blockers fixed; `just check`, `just check-head`,
   `just sync-check`). Records: `2026-11-28-backups-live-in-a-crate-of-their-own-on-age`,
   `2026-11-28-the-backup-key-is-shown-as-bip39-words-of-the-age`,
@@ -69,19 +71,19 @@ Written 2026-11-28 from a conversation with the owner. Ready: the owner approved
   - Android Back during a restore leaves the page rather than stepping back.
   - The pairing snapshot on the device showing the code runs inside the other side's 10 s handshake; a
     hung backup folder could time pairing out.
-- Slice 4 in progress, **uncommitted in the tree** (stopped mid-edit 2026-11-28 when the session ran out):
-  wire kinds 3-5 in `crates/sync` (copies in ≤63 KiB parts, ≤4 unacknowledged), `crates/backup`
-  `folder/copies.rs`, `keeps_copies` in `device.json`, `src-tauri/src/backup/copies.rs`, `set_keep_copies`,
-  a Copies section on the Backups page, `scripts/copies-check` (`just copies-check`), record
-  `2026-11-28-backup-copies-travel-in-parts-over-the-sync-sessio`. Before the stop: `just check`,
-  `just sync-check` and one `just copies-check` passed (one earlier pairing flake, cause unknown).
-  Edits after that point are unchecked. To finish: run `just check` first and fix what the interrupted
-  edits broke; a timeout for a peer that never acknowledges; "Last copy" updating when a copy lands;
-  plain wording for an unknown backup device; shared `components/switch.ts`, `Change.Saving` as one
-  union, `missingFolderLine` and `domain/ago.ts` reused, a story test for the toggle; a phone proof (a
-  phase in `sync-emulator-check`: the emulator keeps copies in a picked folder); `just shot --dark` and
-  `just android-shot` of the copy state; `just copies-check` 3x; full `just android-test`; then a
-  security review of the new wire messages before committing.
+- Slice 4 done: `1d18c32` (two security reviews, three blockers fixed: case-variant names refused and a
+  desktop write that never replaces a file, refusals and failures told at most 16 times per
+  connection on both sides; folder I/O on tasks of its own). Wire kinds 3-5 in `crates/sync`: copies
+  in ≤63 KiB parts, ≤4 unacknowledged, a copy waiting 30 s unacknowledged dropped and sent again on a
+  later connection. `just copies-check` (two desktop apps) and a copies phase in
+  `sync-emulator-check` (the emulator keeping copies in a picked folder). Checks after the last edit:
+  `just check`, `just check-head`, `just sync-check`, `just copies-check` 2x (a live edit arrives in
+  ~100 ms during a 64 MiB copy), `just sync-emulator-check`; the full `just android-test` (25/25) ran
+  before the security fixes, the two backup steps files after the first round. Record
+  `2026-11-28-backup-copies-travel-in-parts-over-the-sync-sessio`. Shots: `/tmp/bc/copies-{light,dark}.png`,
+  `/tmp/caldr-overnight/copies-emulator-{light,dark}.png`.
+- Seen on the way, not part of this task: after switching the phone to night mode while caldr runs,
+  the status bar's icons stay dark on dark.
 
 ## Slices
 
