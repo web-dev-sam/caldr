@@ -1,6 +1,7 @@
 //! Every command is `async` and does its work on a blocking worker: a sync Tauri command runs on the
 //! main thread, which on Android is the UI thread.
 
+use caldr_backup::Step;
 use caldr_core::{
     Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput, EventPatch,
     FoundOccurrence, GridView, OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type,
@@ -14,6 +15,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::Shared;
+use crate::backup::Backups;
 use crate::error::AppError;
 use crate::places::{self, Maps, Photon, PlaceSuggestions};
 use crate::settings::DeviceState;
@@ -113,9 +115,21 @@ async fn type_event_count(shared: State<'_, Shared>, id: TypeId) -> Result<u32, 
 /// Deletes type `id` with its events, undoably (`restore_type`); the last type is refused.
 #[tauri::command]
 #[specta::specta]
-async fn delete_type(shared: State<'_, Shared>, id: TypeId) -> Result<(), AppError> {
+async fn delete_type(
+    shared: State<'_, Shared>,
+    backups: State<'_, Backups>,
+    id: TypeId,
+) -> Result<(), AppError> {
     let shared = shared.inner().clone();
-    on_worker(move || shared.change(|store| Ok(store.delete_type(id, Timestamp::now())?))).await
+    let backups = backups.inner().clone();
+    on_worker(move || {
+        shared.change(|store| {
+            store.may_delete_type(id)?;
+            backups.snapshot(store, Step::DeletingAType);
+            Ok(store.delete_type(id, Timestamp::now())?)
+        })
+    })
+    .await
 }
 
 #[tauri::command]

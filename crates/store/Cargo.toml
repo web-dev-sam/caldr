@@ -14,6 +14,8 @@ caldr-ics.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 automerge.workspace = true
 autosurgeon.workspace = true
+# Checks compressed Automerge data from outside (sync, backups) before Automerge inflates it.
+flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

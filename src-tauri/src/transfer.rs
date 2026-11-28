@@ -4,6 +4,7 @@
 
 use std::io::Write as _;
 
+use caldr_backup::Step;
 use caldr_core::{Type, TypeId};
 use caldr_store::{
     CalendarFile, FileError, ImportSummary, Store, TypeExport, UnreadableCalendar,
@@ -16,6 +17,7 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 use crate::Shared;
+use crate::backup::Backups;
 use crate::commands::on_worker;
 use crate::error::AppError;
 use crate::zones::{self, SystemZones};
@@ -132,9 +134,11 @@ pub(crate) async fn choose_import_file(app: AppHandle) -> Result<Option<String>,
 pub(crate) async fn import_file(
     app: AppHandle,
     shared: State<'_, Shared>,
+    backups: State<'_, Backups>,
     path: String,
 ) -> Result<ImportReport, AppError> {
     let shared = shared.inner().clone();
+    let backups = backups.inner().clone();
     on_worker(move || {
         let Ok(file) = path.parse::<FilePath>();
         let bytes = app.fs().read(file).map_err(|error| {
@@ -144,7 +148,10 @@ pub(crate) async fn import_file(
         let file_name = app.path().file_name(&path);
         let (home, _) = zones::home();
         let read = read_calendar_file(&bytes, file_name.as_deref(), &home, &SystemZones)?;
-        shared.change(|store| import(store, file_name, read))
+        shared.change(|store| {
+            backups.snapshot(store, Step::Import);
+            import(store, file_name, read)
+        })
     })
     .await
 }

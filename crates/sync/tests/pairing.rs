@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use caldr_store::Device;
@@ -212,4 +214,39 @@ fn a_device_keeps_its_identity_and_never_makes_one_over_an_unreadable_file() {
     let refused = Identity::load_or_create(&mut Device::open(&path));
     assert!(matches!(refused, Err(SyncError::Device(_))));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+}
+
+/// The backup device's snapshot runs right before a pairing changes a calendar, on both sides,
+/// and not for a pairing refused for its code.
+#[tokio::test]
+async fn the_hook_before_pairing_runs_once_a_pairing_goes_ahead() {
+    let (desk, laptop) = (Peer::new("desk"), Peer::new("laptop"));
+    desk.change(|store| store.add_first_type().unwrap());
+    let counts = [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))];
+    for (peer, count) in [&desk, &laptop].into_iter().zip(&counts) {
+        let count = Arc::clone(count);
+        peer.engine.before_pairing(move |store| {
+            store.list_types().unwrap();
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+    }
+    let window = PairingWindow::open(PAIRING_LIFETIME).unwrap();
+    let code = window.code();
+    assert!(
+        pair_with(&desk, &laptop, &window, Join::Code(wrong(code)))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        counts.each_ref().map(|count| count.load(Ordering::SeqCst)),
+        [0, 0]
+    );
+    let running = pair_with(&desk, &laptop, &window, Join::Code(code))
+        .await
+        .unwrap();
+    assert_eq!(
+        counts.each_ref().map(|count| count.load(Ordering::SeqCst)),
+        [1, 1]
+    );
+    running.stop().await;
 }

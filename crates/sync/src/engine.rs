@@ -11,7 +11,7 @@
 //! import holding it) is not counted. The app's listener still decides how many it accepts per
 //! address.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use automerge::ChangeHash;
@@ -67,7 +67,11 @@ struct Inner {
     changes: watch::Sender<()>,
     events: broadcast::Sender<SyncEvent>,
     connecting: Arc<Semaphore>,
+    /// Runs on the store right before a pairing changes it (see [`Engine::before_pairing`]).
+    before_pairing: OnceLock<PairingHook>,
 }
+
+type PairingHook = Box<dyn Fn(&mut Store) + Send + Sync>;
 
 /// The paired devices' keys, and whether `device.json` was refused (then which devices are paired
 /// is not known, and none is answered).
@@ -110,6 +114,7 @@ impl Engine {
                 changes: watch::Sender::new(()),
                 events: broadcast::Sender::new(64),
                 connecting: Arc::new(Semaphore::new(MAX_CONNECTING)),
+                before_pairing: OnceLock::new(),
             }),
         }
     }
@@ -117,6 +122,19 @@ impl Engine {
     #[must_use]
     pub fn identity(&self) -> &Identity {
         &self.inner.identity
+    }
+
+    /// Runs `hook` on the store right before a pairing changes this device's document: as this
+    /// device adopts the document of the device it joins, and as it answers a device whose code
+    /// was right. Set once: the backup device's snapshot before pairing.
+    pub fn before_pairing(&self, hook: impl Fn(&mut Store) + Send + Sync + 'static) {
+        let _ = self.inner.before_pairing.set(Box::new(hook));
+    }
+
+    fn run_before_pairing(&self, store: &mut Store) {
+        if let Some(hook) = self.inner.before_pairing.get() {
+            hook(store);
+        }
     }
 
     /// The socket addresses this device listens on, told to each device it meets so it can be reached
@@ -196,8 +214,10 @@ impl Engine {
             write,
         ))
         .await?;
+        let engine = self.clone();
         let (document, heads) = self
-            .with_store(|store| {
+            .with_store(move |store| {
+                engine.run_before_pairing(store);
                 let document = store.prepare_to_share()?;
                 Ok::<_, SyncError>((document, store.heads()))
             })
@@ -247,6 +267,7 @@ impl Engine {
             .with_store(move |store| {
                 // Paired meanwhile through another connection: adopting would switch it too.
                 engine.check_alone()?;
+                engine.run_before_pairing(store);
                 store.adopt(adopted)?;
                 store.document_id()?.ok_or(SyncError::DifferentCalendar)
             })

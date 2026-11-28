@@ -11,6 +11,8 @@
 
 mod adopt;
 
+pub(crate) use adopt::copy_entry;
+
 use std::collections::BTreeSet;
 
 use automerge::sync::{Message, State, SyncDoc};
@@ -90,7 +92,7 @@ impl Store {
 
     /// The document as it was at `heads`. When that is what the file holds, the file is read again:
     /// at 10 000 events that takes a third of the time rebuilding it from its changes does.
-    fn document_at(&mut self, heads: &[ChangeHash]) -> Result<AutoCommit, StoreError> {
+    pub(crate) fn document_at(&mut self, heads: &[ChangeHash]) -> Result<AutoCommit, StoreError> {
         if heads == self.saved_heads.as_slice()
             && let Ok(bytes) = std::fs::read(&self.path)
             && let Ok(mut doc) = AutoCommit::load(&bytes)

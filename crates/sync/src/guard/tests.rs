@@ -1,10 +1,6 @@
-use std::io::Write;
-
 use automerge::sync::{BloomFilter, ChunkList, Have, Message, MessageVersion, State, SyncDoc};
 use automerge::transaction::Transactable;
 use automerge::{AutoCommit, ChangeHash, ROOT};
-use flate2::Compression;
-use flate2::write::DeflateEncoder;
 
 use super::*;
 
@@ -95,54 +91,17 @@ fn what_automerge_itself_sends_passes() {
     check(&with_chunks(vec![document(2_000)])).unwrap();
 }
 
-/// A chunk of `kind` holding `data`, as it would arrive (the checksum is not checked here).
-fn chunk(kind: u8, data: &[u8]) -> Vec<u8> {
-    let mut chunk = MAGIC.to_vec();
-    chunk.extend([0, 0, 0, 0, kind]);
-    let mut length = data.len();
-    loop {
-        let byte = u8::try_from(length & 0x7f).unwrap();
-        length >>= 7;
-        chunk.push(if length == 0 { byte } else { byte | 0x80 });
-        if length == 0 {
-            break;
-        }
-    }
-    chunk.extend(data);
-    chunk
-}
-
-/// 2 MiB of zeros, deflated to a few kilobytes.
-fn zeros_deflated() -> Vec<u8> {
-    let mut deflated = DeflateEncoder::new(Vec::new(), Compression::best());
-    deflated.write_all(&vec![0; 2 << 20]).unwrap();
-    deflated.finish().unwrap()
-}
-
-/// Compressed data counts at the size it inflates to: a compressed change, and a document's
-/// compressed columns.
+/// The changes a message carries go through the store's chunk checks: too large, or no chunk.
 #[test]
-fn compressed_data_past_the_limit_is_refused() {
-    let bomb = chunk(COMPRESSED_CHANGE, &zeros_deflated());
-    assert!(matches!(
-        check_with(&with_chunks(vec![bomb]), 1 << 20),
-        Err(SyncError::TooLarge)
-    ));
-
+fn changes_the_store_refuses_are_refused() {
     let saved = document(2_000);
     assert!(matches!(
         check_with(&with_chunks(vec![saved.clone()]), 64),
         Err(SyncError::TooLarge)
     ));
     check_with(&with_chunks(vec![saved]), 1 << 20).unwrap();
-}
-
-/// Automerge inflates a bundle's columns without a limit, and its sync never sends one.
-#[test]
-fn a_bundle_is_refused() {
-    let bundle = chunk(3, &zeros_deflated());
     assert!(matches!(
-        check(&with_chunks(vec![bundle])),
+        check(&with_chunks(vec![vec![1, 2, 3]])),
         Err(SyncError::Protocol(_))
     ));
 }
@@ -204,58 +163,4 @@ fn a_hash_listed_twice_or_lists_too_long_are_refused() {
         };
         assert!(check(&message).is_err());
     }
-}
-
-/// Each column costs Automerge more to hold than its two bytes cost to send.
-#[test]
-fn a_chunk_with_too_many_columns_is_refused() {
-    let mut change = vec![0, 1, 7, 1, 1, 0, 0, 0];
-    change.extend([0x80, 0x80, 0x04]);
-    change.extend(std::iter::repeat_n(0, 2 * 65_536));
-    assert!(check(&with_chunks(vec![chunk(CHANGE, &change)])).is_err());
-}
-
-#[test]
-fn bytes_that_are_no_chunk_are_refused() {
-    for bytes in [vec![1, 2, 3], vec![0; 20], {
-        let mut cut = document(10);
-        cut.truncate(cut.len() - 1);
-        cut
-    }] {
-        assert!(check(&with_chunks(vec![bytes])).is_err());
-    }
-}
-
-/// Automerge asserts that only an actor's first change names an author: a later change carrying
-/// author bytes would panic the receiver, so it is refused before Automerge sees it.
-#[test]
-fn an_author_on_a_later_change_is_refused() {
-    let mut sender = AutoCommit::new();
-    sender.put(ROOT, "first", 1_u64).unwrap();
-    sender.commit();
-    sender.put(ROOT, "second", 2_u64).unwrap();
-    let changes = sender.get_changes(&[]);
-    let mut later = changes[1].decode();
-    assert_eq!(later.seq, 2);
-    // Footer kind 1 (author), one byte long, the byte itself.
-    later.extra_bytes = vec![1, 1, b'x'];
-    let later = automerge::Change::from(later);
-    let message = with_chunks(vec![
-        changes[0].raw_bytes().to_vec(),
-        later.raw_bytes().to_vec(),
-    ]);
-    if check(&message).is_ok() {
-        let mut receiver = AutoCommit::new();
-        receiver
-            .sync()
-            .receive_sync_message(&mut State::new(), message)
-            .unwrap();
-        panic!("passed the guard, and Automerge took it");
-    }
-
-    // The first change may name one, as Automerge's own `set_author` writes.
-    let mut first = changes[0].decode();
-    first.extra_bytes = vec![1, 1, b'x'];
-    let first = automerge::Change::from(first);
-    assert!(check(&with_chunks(vec![first.raw_bytes().to_vec()])).is_ok());
 }

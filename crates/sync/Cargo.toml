@@ -13,7 +13,6 @@ snow.workspace = true
 spake2.workspace = true
 # `rt` for the blocking threads store work runs on, `macros` for `select!`, `time` for deadlines.
 tokio = { workspace = true, features = ["io-util", "sync", "rt", "macros", "time"] }
-flate2.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -19,13 +19,21 @@ impl Store {
         Ok(u32::try_from(self.events_of(id, None)?.len()).unwrap_or(u32::MAX))
     }
 
-    /// Marks type `id` and every event in it deleted at `at` and saves; [`Store::restore_type`]
-    /// undoes it. Refused for the last type left, since every event needs one.
-    pub fn delete_type(&mut self, id: TypeId, at: Timestamp) -> Result<(), StoreError> {
-        let (_, kind) = self.type_map(id, &id.to_string())?;
+    /// Whether [`Store::delete_type`] would delete type `id`: refused when there is no such type,
+    /// or it is the last one, since every event needs one.
+    pub fn may_delete_type(&self, id: TypeId) -> Result<(), StoreError> {
+        self.require_type(id)?;
         if self.list_types()?.iter().all(|other| other.id == id) {
             return Err(StoreError::LastType);
         }
+        Ok(())
+    }
+
+    /// Marks type `id` and every event in it deleted at `at` and saves; [`Store::restore_type`]
+    /// undoes it. Refused as [`Store::may_delete_type`] says.
+    pub fn delete_type(&mut self, id: TypeId, at: Timestamp) -> Result<(), StoreError> {
+        self.may_delete_type(id)?;
+        let (_, kind) = self.type_map(id, &id.to_string())?;
         let stamp = at.to_string();
         let events = self.events_of(id, None)?;
         self.doc.put(&kind, DELETED_AT, stamp.as_str())?;
@@ -39,23 +47,29 @@ impl Store {
     /// Undoes [`Store::delete_type`] and saves: the type and the events deleted with it come back.
     /// A type that is not deleted is left as it is.
     pub fn restore_type(&mut self, id: TypeId) -> Result<(), StoreError> {
+        self.undelete_type(id)?;
+        self.save_if_changed()
+    }
+
+    /// [`Store::restore_type`] without saving; answers how many events came back with the type.
+    pub(crate) fn undelete_type(&mut self, id: TypeId) -> Result<u32, StoreError> {
         let kind = self
             .types_map()?
             .and_then(|types| map_at(&self.doc, &types, &id.to_string()).transpose())
             .transpose()?
             .ok_or(StoreError::NoSuchType { id })?;
         let Some(stamp) = read_string(&self.doc, self.latest(), &kind, DELETED_AT)? else {
-            return Ok(());
+            return Ok(0);
         };
         let events = self.events_of(id, Some(&stamp))?;
         self.doc.delete(&kind, DELETED_AT)?;
         if let Some(map) = events_map(&self.doc)? {
-            for (event_id, event) in events {
-                self.doc.delete(&event, DELETED_AT)?;
-                self.reindex(&map, event_id)?;
+            for (event_id, event) in &events {
+                self.doc.delete(event, DELETED_AT)?;
+                self.reindex(&map, *event_id)?;
             }
         }
-        self.save()
+        Ok(u32::try_from(events.len()).unwrap_or(u32::MAX))
     }
 
     /// Removes for good every type deleted more than [`PURGE_AFTER`] before `now`, without saving.

@@ -17,6 +17,7 @@ mod status;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use caldr_backup::Step;
 use caldr_sync::{Engine, Identity, Invitation, PAIRING_LIFETIME, PairingCode, SyncEvent};
 use jiff::Timestamp;
 use qrcode::QrCode;
@@ -26,6 +27,7 @@ use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::Shared;
+use crate::backup::Backups;
 use crate::commands::on_worker;
 use crate::error::{AppError, SyncFailure};
 use crate::settings::DeviceState;
@@ -52,7 +54,12 @@ impl SyncState {
 }
 
 /// Starts sync for the open document; the answer is what the commands use.
-pub(crate) fn start(app: &AppHandle, shared: &Shared, device: &DeviceState) -> SyncState {
+pub(crate) fn start(
+    app: &AppHandle,
+    shared: &Shared,
+    device: &DeviceState,
+    backups: &Backups,
+) -> SyncState {
     let (identity, name) = {
         let mut device = device.lock();
         match Identity::load_or_create(&mut device) {
@@ -65,6 +72,9 @@ pub(crate) fn start(app: &AppHandle, shared: &Shared, device: &DeviceState) -> S
     };
     let name = name.unwrap_or_else(default_name);
     let engine = Engine::new(shared.store(), device.shared(), identity, name.clone());
+    // The backup device's snapshot, right before a pairing changes the calendar.
+    let snapshots = backups.clone();
+    engine.before_pairing(move |store| snapshots.snapshot(store, Step::Pairing));
     shared.attach_sync(engine.clone());
     let node = Node::new(engine.clone(), device.shared(), Config::app(), name);
     tauri::async_runtime::spawn(node.clone().run());
@@ -84,27 +94,26 @@ pub(crate) fn start(app: &AppHandle, shared: &Shared, device: &DeviceState) -> S
     SyncState(Ok(node))
 }
 
-/// Follows the app's life: back in the foreground, every paired device is dialed at once; on
-/// quitting, the last syncs not written yet are.
+/// Follows the app's life: back in the foreground (a phone's activity resumed), every paired device
+/// is dialed at once; on quitting, the last syncs not written yet are.
 pub(crate) fn on_run_event(app: &AppHandle, event: &RunEvent) {
-    if !matches!(event, RunEvent::Resumed | RunEvent::Exit) {
+    let resumed = crate::back_in_foreground(event);
+    if !resumed && !matches!(event, RunEvent::Exit) {
         return;
     }
     let Some(Ok(node)) = app.try_state::<SyncState>().map(|sync| sync.0.clone()) else {
         return;
     };
-    match event {
-        RunEvent::Resumed => {
-            tauri::async_runtime::spawn(async move { node.resumed() });
-        }
-        RunEvent::Exit => node.flush_last_synced(),
-        _ => {}
+    if resumed {
+        tauri::async_runtime::spawn(async move { node.resumed() });
+    } else {
+        node.flush_last_synced();
     }
 }
 
 /// What a device calls itself until the person names it: the computer's name; a phone's comes from
 /// Android once its plugin answers.
-fn default_name() -> String {
+pub(crate) fn default_name() -> String {
     #[cfg(desktop)]
     {
         let host = gethostname::gethostname();

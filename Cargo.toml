@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ics", "crates/store", "crates/sync", "src-tauri"]
+members = ["crates/backup", "crates/core", "crates/ics", "crates/store", "crates/sync", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ caldr-core = { path = "crates/core" }
 caldr-store = { path = "crates/store" }
 caldr-ics = { path = "crates/ics" }
 caldr-sync = { path = "crates/sync" }
+caldr-backup = { path = "crates/backup" }
 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -34,8 +35,17 @@ snow = { version = "0.10.0", default-features = false, features = ["use-curve255
 spake2 = "0.4.0"
 getrandom = "0.3.4"
 tokio = "1.54.1"
-# Measures what a peer's compressed Automerge data inflates to before Automerge inflates it unbounded.
+# Measures what compressed Automerge data from outside (a peer's sync, a backup file) inflates to
+# before Automerge inflates it unbounded.
 flate2 = "1.1.11"
+
+# Encrypted backups: age, a published format (the `age` tool reads caldr's backups too), pure Rust
+# with no default features (no plugins, which start programs). The key's private half is shown as
+# BIP39 English words, bech32 writes it as age's own key text; zeroize clears the copies of it.
+age = { version = "0.12.1", default-features = false }
+bip39 = { version = "3.0.0", default-features = false, features = ["zeroize"] }
+bech32 = "0.11.0"
+zeroize = "1.9.2"
 
 tauri = "2.12.7"
 tauri-build = "2.7.6"

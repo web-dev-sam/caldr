@@ -1,6 +1,7 @@
 //! This device's own state, never synced: `device.json` beside the document. It holds settings that
-//! only make sense on one device (the tray, starting at login, the maps it opens places in), when
-//! reminders were shown up to, and its sync keys and paired devices (see [`pairing`]).
+//! only make sense on one device (the tray, starting at login, the maps it opens places in, the
+//! folder it writes backups to), when reminders were shown up to, and its sync keys and paired
+//! devices (see [`pairing`]).
 //!
 //! Fields this build does not know are kept when it rewrites the file, so a newer build's state
 //! survives an older one. A file that does not read whole is refused and left as it is: caldr then runs
@@ -81,6 +82,10 @@ struct DeviceFile {
     /// The devices this one syncs with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     paired: Vec<StoredPeer>,
+    /// The folder the backups are written to when this device makes them; the platform's default
+    /// (the desktop's `Documents/caldr`) when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backup_folder: Option<PathBuf>,
     /// Whatever a newer build wrote, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -101,6 +106,7 @@ impl Default for DeviceFile {
             keys: None,
             name: None,
             paired: Vec::new(),
+            backup_folder: None,
             rest: Map::new(),
         }
     }
@@ -183,6 +189,17 @@ impl Device {
 
     pub fn set_reminders_shown_up_to(&mut self, at: Timestamp) -> Result<(), DeviceError> {
         self.change(|file| file.shown_up_to = Some(at))
+    }
+
+    /// The folder the person chose for the backups, if they chose one.
+    #[must_use]
+    pub fn backup_folder(&self) -> Option<PathBuf> {
+        self.file.backup_folder.clone()
+    }
+
+    /// Writes the backups to `folder` from now on; `None` goes back to the platform's default.
+    pub fn set_backup_folder(&mut self, folder: Option<PathBuf>) -> Result<(), DeviceError> {
+        self.change(|file| file.backup_folder = folder)
     }
 
     /// Writes the changed state, then keeps it: a failed write leaves memory as the disk is.

@@ -7,6 +7,7 @@ network, with no server.
 
 | Path             | Holds                                                                  |
 | ---------------- | ---------------------------------------------------------------------- |
+| `crates/backup`  | Encrypted backups: the backup key, the backup folder, restoring.       |
 | `crates/core`    | Values and rules. No I/O, clock, randomness or Tauri.                  |
 | `crates/ics`     | `.ics` parse and write, Google export zips.                            |
 | `crates/store`   | The Automerge document on disk.                                        |

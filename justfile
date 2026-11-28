@@ -64,7 +64,7 @@ arch-check:
         echo "arch-check: caldr-core depends on" $extra "- only jiff, serde, specta, thiserror, uuid are allowed" >&2
         exit 1
     fi
-    for crate in caldr-store caldr-sync; do
+    for crate in caldr-store caldr-sync caldr-backup; do
         deps=$(cargo tree -p "$crate" -e normal --prefix none | cut -d' ' -f1 | sort -u)
         if tauri=$(grep -E '^tauri' <<<"$deps"); then
             echo "arch-check: $crate must not depend on" $tauri >&2

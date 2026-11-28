@@ -81,7 +81,7 @@ impl Store {
 
     /// Indexes the whole document, then checks its types list and every event a week could show
     /// reads.
-    fn check_whole(&mut self) -> Result<(), StoreError> {
+    pub(crate) fn check_whole(&mut self) -> Result<(), StoreError> {
         self.index = build_index(&self.doc, self.latest(), self.zones.as_ref())?;
         self.list_types()?;
         if let Some(events) = events_map(&self.doc)? {
@@ -261,7 +261,7 @@ fn rename_types(
 
 /// Copies the value under `key` in `from`'s map `parent` as it shows to the same key of `to`'s map
 /// `into`, objects with all they hold; returns the copied object, if it was one.
-fn copy_entry(
+pub(crate) fn copy_entry(
     from: &AutoCommit,
     latest: Latest<'_>,
     parent: &ObjId,

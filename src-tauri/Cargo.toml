@@ -34,6 +34,7 @@ bindings = [
 tauri-build.workspace = true
 
 [dependencies]
+caldr-backup.workspace = true
 caldr-core.workspace = true
 caldr-ics.workspace = true
 caldr-store.workspace = true

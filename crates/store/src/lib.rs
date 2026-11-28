@@ -12,12 +12,16 @@
 //! the others.
 #![forbid(unsafe_code)]
 
+mod backup;
+mod chunks;
 mod delete_type;
 mod device;
 mod events;
 mod latest;
 mod sync;
 mod transfer;
+pub use backup::{BackupSummary, BroughtBack, summarize_backup};
+pub use chunks::{ChunkError, MAX_INFLATED, check_chunks, leb128};
 pub use device::{Device, DeviceError, DeviceKeys, DeviceSettings, KEY_LEN, PairedDevice};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -88,6 +92,12 @@ pub enum StoreError {
     /// A peer's changes that would leave the calendar unreadable; they are undone.
     #[error("the other device's changes would damage the calendar: {reason}")]
     BadMerge { reason: String },
+    /// A backup's plaintext that fails the chunk checks or that Automerge does not load.
+    #[error("the backup holds no readable calendar: {reason}")]
+    UnreadableBackup { reason: String },
+    /// Starting from a backup would lose what the calendar holds.
+    #[error("the calendar is not empty: only an empty one starts from a backup")]
+    NotEmpty,
 }
 
 impl From<AutomergeError> for StoreError {

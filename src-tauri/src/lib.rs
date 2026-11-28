@@ -1,6 +1,7 @@
 //! Tauri shell: opens the calendar document in the app's data folder and answers the frontend's
 //! commands. Domain rules live in `caldr-core`, the file in `caldr-store`.
 
+mod backup;
 #[cfg(feature = "bindings")]
 mod bindings;
 mod commands;
@@ -101,6 +102,25 @@ impl Shared {
     }
 }
 
+/// Whether `event` is caldr coming back to the foreground: a phone's activity resumed (its window's
+/// `Resumed`; the run event of that name is the event loop waking, at start too). A desktop window
+/// never leaves that way.
+#[cfg(mobile)]
+fn back_in_foreground(event: &tauri::RunEvent) -> bool {
+    matches!(
+        event,
+        tauri::RunEvent::WindowEvent {
+            event: tauri::WindowEvent::Resumed,
+            ..
+        }
+    )
+}
+
+#[cfg(not(mobile))]
+fn back_in_foreground(_: &tauri::RunEvent) -> bool {
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Every reqwest client needs a rustls crypto provider, and caldr builds reqwest without one.
@@ -187,8 +207,12 @@ pub fn run() {
             }
             let shared = Shared::new(store);
             app.manage(shared.clone());
+            let backups = backup::Backups::new(app.handle(), shared.clone(), device.clone());
             // Before the reminders: it ties every change to sync's pushes.
-            app.manage(sync::start(app.handle(), &shared, &device));
+            app.manage(sync::start(app.handle(), &shared, &device, &backups));
+            // After sync, which makes this device's key: the calendar names the backup device by it.
+            backups.start();
+            app.manage(backups);
             // Its first pass reads the document just opened; later ones follow every change.
             reminders::start(app.handle(), shared, device);
             app.manage(places::Photon::new()?);
@@ -208,6 +232,7 @@ pub fn run() {
     match built {
         Ok(app) => app.run(|app, event| {
             sync::on_run_event(app, &event);
+            backup::on_run_event(app, &event);
             #[cfg(target_os = "macos")]
             desktop::on_run_event(app, event);
         }),
