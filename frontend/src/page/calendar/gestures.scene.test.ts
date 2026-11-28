@@ -2,9 +2,11 @@ import { Option, Result } from 'effect'
 import {
   Command,
   Subscription,
+  click,
   expect,
   expectOutMessage,
   given,
+  inside,
   label,
   pointerDown,
   role,
@@ -22,16 +24,20 @@ import {
   LoadGrid,
   LocatePress,
   SaveDrop,
-  monthGridId,
+  ScrollToMorning,
+  TickHaptic,
+  monthDayId,
 } from './command'
 import * as Editor from './editor'
-import { FocusTitle } from './editor/command'
+import { FocusTitle, PreviewRepeat } from './editor/command'
 import {
+  answer,
   dentist,
   emptyGrid,
   laidOutDraft,
   month,
   refetchedWeek,
+  seriesShown,
   weekShown,
 } from './fixture'
 import { Message, OutMessage } from './message'
@@ -214,7 +220,7 @@ describe('swiping the month', () => {
           cache: () => [month, december],
         }),
       ),
-      pointerDown(selector(`#${monthGridId}`), {
+      pointerDown(selector(`#${monthDayId('2026-11-23')}`), {
         pointerType: 'touch',
         clientX: 300,
         clientY: 300,
@@ -247,6 +253,71 @@ describe('swiping the month', () => {
         }),
       ),
       expect(role('heading', { name: 'December 2026' })).toExist(),
+    )
+  })
+})
+
+describe('holding a day open', () => {
+  test("a finger held on a day's header fills it and tints its column, then opens that day", () => {
+    scene(
+      { update, view },
+      given(weekShown),
+      pointerDown(text('Tue'), { pointerType: 'touch', clientY: 80 }),
+      Subscription.emit(Message.ReachedLongPress({ pressedAt: 0 })),
+      Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
+      expect(selector('.origin-bottom')).toExist(),
+      expect(selector('.inset-0.opacity-100')).toExist(),
+      Subscription.emit(Message.ReachedHoldOpen({ pressedAt: 0 })),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'day', date: '2026-11-24' },
+        }),
+      ),
+      Command.resolveAll(
+        answer(
+          { view: 'day', date: '2026-11-24' },
+          emptyGrid('day', '2026-11-24', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-25' },
+          emptyGrid('day', '2026-11-25', 1),
+        ),
+        answer(
+          { view: 'day', date: '2026-11-23' },
+          emptyGrid('day', '2026-11-23', 1),
+        ),
+        [ScrollToMorning, Message.CompletedScrollToMorning()],
+      ),
+      expect(selector('.origin-bottom')).toBeAbsent(),
+    )
+  })
+})
+
+describe('a block that can be checked off', () => {
+  test('a press on the middle of the block opens its event and leaves it unchecked; the box keeps to the gutter', () => {
+    scene(
+      { update, view },
+      given(seriesShown),
+      inside(
+        role('list', { name: 'Events on Fri 27' }),
+        click(role('button', { name: 'Pills, 08:00–08:20' })),
+      ),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(
+        PreviewRepeat,
+        Editor.Message.SucceededPreviewRepeat({
+          request: 1,
+          starts: ['2026-11-27T08:00:00'],
+        }),
+      ),
+      expect(role('form', { name: 'Edit event' })).toExist(),
+      inside(
+        role('list', { name: 'Events on Fri 27' }),
+        expect(
+          role('checkbox', { name: 'Check off Pills, Fri 27' }),
+        ).not.toBeChecked(),
+        expect(selector('label')).toHaveClass('pointer-coarse:w-6'),
+      ),
     )
   })
 })

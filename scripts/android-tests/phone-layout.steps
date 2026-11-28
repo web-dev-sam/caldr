@@ -1,11 +1,17 @@
-# The phone layout on a touchscreen: Day, Week and Month are buttons at the top, not a system
-# dialog. The emulator has a touchscreen, as a phone does.
+# The phone layout on a touchscreen: Day, Week and Month are buttons in the bar at the foot, in a
+# thumb's reach (x 323, 519 and 736 at y 2262), not a system dialog; previous, Today and next sit at
+# the top's right end (next at x 996, y 136). New event floats above the bar. The emulator has a
+# touchscreen, as a phone does.
 # scenario: week
 # route: /day/2026-11-23
-tap Month
+expect New event
+tap 736 2262
 expect Open Monday, 23 November 2026
-tap Week
+tap 519 2262
 expect Next week
 expect Design review, 14:00
-tap Next week
+tap 996 136
 expect-no Design review
+expect 30 Nov
+tap 323 2262
+expect Next day

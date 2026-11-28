@@ -1,0 +1,13 @@
+# In the week, a finger held still on a day opens that day: on free space in its column (Thursday at
+# x 613, 17:05 at y 1932), with a tick as the hold takes, and on its header (Tuesday's weekday).
+# scenario: week
+# route: /week/2026-11-23
+longpress 613 1932
+expect-tick
+expect Thursday, 26 November 2026
+expect-no Discard
+tap Week
+expect 23–29 Nov 2026
+longpress Tue
+expect Tuesday, 24 November 2026
+expect-no Discard

@@ -50,21 +50,24 @@ export const checkStateLooks: Readonly<
   },
 }
 
-/** The occurrence's checkbox, placed by `className` over its block, bar or chip, in its type's
- *  saturated colour. Its label is the checkbox's hit area: on a touch screen it reaches past the
- *  box to 24 pixels, so a finger finds it. */
+/** The occurrence's checkbox (sized by `boxClassName`) in its type's saturated colour, over its
+ *  block, bar or chip. Its label is the checkbox's hit area, anchored at the block's top-left corner
+ *  and never above or left of it; `className` places the box in it by padding and, on a touch screen,
+ *  sizes the area a finger finds it in: 48 pixels tall, as wide as the gutter the block keeps for it
+ *  (or 48 where there is room). It takes no layer of its own, so a block drawn later covers it. */
 export const checkBoxView = (
   occurrence: Occurrence,
   isCompleted: boolean,
   color: Color,
   className: string,
+  boxClassName: string,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.label(
     [
       h.Class(
         cn(
-          "pointer-events-auto absolute z-[1] flex cursor-pointer pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5 pointer-coarse:before:content-['']",
+          'pointer-events-auto absolute top-0 left-0 flex cursor-pointer items-start',
           className,
         ),
       ),
@@ -77,7 +80,10 @@ export const checkBoxView = (
           `Check off ${occurrence.title}, ${weekdayAndDay(dateOf(occurrence.start))}`,
         ),
         h.Class(
-          'm-0 size-full cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          cn(
+            'm-0 shrink-0 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            boxClassName,
+          ),
         ),
         h.Style({ accentColor: `var(--type-${color}-strong)` }),
         h.OnClick(Message.ToggledCheckOff({ occurrence })),

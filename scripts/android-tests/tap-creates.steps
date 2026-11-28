@@ -1,0 +1,11 @@
+# A finger's tap on free space in the week makes a 20-minute draft in the 10 minutes it fell in, its
+# title focused with the keyboard up; saved, it shows with those times. Thursday 26 November is the
+# column at x 613; 17:05 is y 1932 (07:00 at 561, 136 px an hour, under the all-day rows).
+# scenario: week
+# route: /week/2026-11-23
+tap 613 1932
+expect Discard
+type Haircut
+tap Save
+expect-no Discard
+expect Haircut, 17:00–17:20

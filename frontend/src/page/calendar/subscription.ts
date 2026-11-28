@@ -12,13 +12,13 @@ import { AsyncData, Dom, Subscription } from 'foldkit'
 import { backPresses, calendarChanges, zoneChanges } from '../../backend'
 import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
+import { holdOpenMillis } from './hold'
 import { Message, type Shortcut } from './message'
 import {
   ClientPoint,
   Drawer,
   Gesture,
   type Model,
-  PressTarget,
   ScopePrompt,
   Screen,
   Toast,
@@ -80,7 +80,7 @@ const edgePixels = 40
 /** Pixels a frame the grid scrolls with the pointer at, or past, its edge. */
 const edgeSpeed = 12
 
-/** How long a finger rests on the grid before it creates or lifts. */
+/** How long a finger rests on the grid before it creates, lifts, or starts opening a day or week. */
 const longPressMillis = 400
 
 /** Scrolls the time grid one frame's worth when `clientY` is near its top or bottom edge, faster the
@@ -222,8 +222,8 @@ const heldDefaults = (
  *  dragging, the grid scrolls near its edges.
  *
  *  The window's width: narrow, medium or wide, as the calendar shows and whenever a resize crosses a
- *  line, so `/` opens on the day view on a narrow one, an event opened there focuses its bottom sheet,
- *  and the types sidebar sits beside the grid where it fits. */
+ *  line, so an event opened on a narrow one focuses its bottom sheet, and the types sidebar sits
+ *  beside the grid where it fits. */
 export const subscriptions = Subscription.make<Model, Message>()(entry => ({
   shortcuts: entry(
     { isListening: Schema.Boolean },
@@ -301,11 +301,9 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
     { maybePressedAt: Schema.Option(Schema.Number) },
     {
       modelToDependencies: model => ({
-        maybePressedAt:
-          Gesture.guards.Holding(model.gesture) &&
-          !PressTarget.guards.Month(model.gesture.target)
-            ? Option.some(model.gesture.pressedAt)
-            : Option.none(),
+        maybePressedAt: Gesture.guards.Holding(model.gesture)
+          ? Option.some(model.gesture.pressedAt)
+          : Option.none(),
       }),
       dependenciesToStream: ({ maybePressedAt }) =>
         Option.match(maybePressedAt, {
@@ -314,6 +312,27 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
             Stream.fromEffect(
               Effect.sleep(Duration.millis(longPressMillis)).pipe(
                 Effect.as(Message.ReachedLongPress({ pressedAt })),
+              ),
+            ),
+        }),
+    },
+  ),
+
+  holdOpen: entry(
+    { maybePressedAt: Schema.Option(Schema.Number) },
+    {
+      modelToDependencies: model => ({
+        maybePressedAt: Gesture.guards.Opening(model.gesture)
+          ? Option.some(model.gesture.pressedAt)
+          : Option.none(),
+      }),
+      dependenciesToStream: ({ maybePressedAt }) =>
+        Option.match(maybePressedAt, {
+          onNone: () => Stream.empty,
+          onSome: pressedAt =>
+            Stream.fromEffect(
+              Effect.sleep(Duration.millis(holdOpenMillis)).pipe(
+                Effect.as(Message.ReachedHoldOpen({ pressedAt })),
               ),
             ),
         }),

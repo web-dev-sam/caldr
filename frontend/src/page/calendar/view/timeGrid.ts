@@ -32,7 +32,8 @@ import {
   timedBlockView,
 } from './eventBlock'
 import { floatingLayerView } from './floating'
-import { pressOf } from './press'
+import { holdFillView } from './holdFill'
+import { onFingerPress, pressOf } from './press'
 import { type TimeGridInputs } from './timeGridInputs'
 
 // VIEW
@@ -52,7 +53,8 @@ const labelsWidth = '3.5rem'
 /** The day and week views: 24 hours of 24-hour labels down the side, a column per day, and the
  *  all-day lane above. Shared by both views; only the number of days differs. Presses on an empty slot
  *  (`PressedSlot`) and on an event (`PressedEvent`) start the gestures; the slot layer sits under the
- *  events. The grid scrolls vertically by touch, and leaves sideways swipes and text selection alone. */
+ *  events. In the week view a finger on a day's header (`PressedDayHeader`) may hold it open. The grid
+ *  scrolls vertically by touch, and leaves sideways swipes and text selection alone. */
 export const timeGridView = (
   inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
@@ -84,15 +86,8 @@ export const timeGridView = (
             [h.Class('grid'), h.Style({ gridTemplateColumns: columns })],
             [
               h.div([]),
-              ...Array.map(inputs.grid.days, date =>
-                dayHeaderView(
-                  date,
-                  Option.contains(inputs.maybeToday, date),
-                  inputs.grid.days.length > 1
-                    ? weekHeaderClasses(inputs.isPanelOpen)
-                    : dayHeaderClasses,
-                  h,
-                ),
+              ...Array.map(inputs.grid.days, (date, day) =>
+                dayHeaderView(date, day, inputs, h),
               ),
             ],
           ),
@@ -145,21 +140,37 @@ const weekHeaderClasses = (isPanelOpen: boolean): HeaderClasses => ({
 })
 
 // NOTE: a column too narrow for the weekday beside the number shows the number alone; the weekday
-// stays for screen readers.
+// stays for screen readers. While a hold opens the day, its header fills up from the bottom.
 const dayHeaderView = (
   date: string,
-  isToday: boolean,
-  classes: HeaderClasses,
+  day: number,
+  inputs: TimeGridInputs,
   h: HtmlBuilder<Message>,
-): Html =>
-  h.div(
-    [h.Class('min-w-0')],
+): Html => {
+  const isToday = Option.contains(inputs.maybeToday, date)
+  const isWeek = inputs.grid.days.length > 1
+  const classes = isWeek
+    ? weekHeaderClasses(inputs.isPanelOpen)
+    : dayHeaderClasses
+  return h.div(
     [
+      h.Class('relative min-w-0'),
+      ...(isWeek
+        ? [onFingerPress(h, press => Message.PressedDayHeader({ press, day }))]
+        : []),
+    ],
+    [
+      holdFillView(
+        inputs.maybeHoldTarget,
+        date,
+        'inset-x-0.5 inset-y-1 origin-bottom rounded-lg scale-y-100 starting:scale-y-0',
+        h,
+      ),
       h.div(
         [
           h.Class(
             cn(
-              'flex items-center justify-center py-2 text-xs text-muted-foreground phone:text-sm',
+              'relative flex items-center justify-center py-2 text-xs text-muted-foreground phone:text-sm',
               classes.layout,
             ),
           ),
@@ -184,6 +195,7 @@ const dayHeaderView = (
       ),
     ],
   )
+}
 
 const allDayLaneView = (
   inputs: TimeGridInputs,
@@ -256,7 +268,8 @@ const allDayBarView = (
             occurrence,
             isCompleted,
             inputs.colorOf(occurrence.typeId),
-            'inset-y-0 left-2 my-auto size-3',
+            'pt-1 pl-2 phone:pt-[3px] phone:pl-1.5 pointer-coarse:size-12',
+            'size-3.5 phone:size-4',
             h,
           )
         : h.empty,
@@ -350,6 +363,12 @@ const dayColumnView = (
           ),
       }),
       isToday ? nowLineView(inputs.nowMinute, h) : h.empty,
+      holdFillView(
+        inputs.maybeHoldTarget,
+        date,
+        'inset-0 bg-primary/10 opacity-100 starting:opacity-0',
+        h,
+      ),
     ],
   )
 }

@@ -171,26 +171,22 @@ describe('update', () => {
             }),
         }),
       ),
-      message(
-        calendarMessage(
-          Calendar.Message.ChangedScreen({ screen: Calendar.Screen.Narrow() }),
-        ),
-      ),
+      message(Message.ChangedUrl({ url: url('/') })),
       Command.expectExact(
-        RedirectInternal({ url: placeRouter(day('2026-11-26')) }),
+        RedirectInternal({ url: placeRouter(week('2026-11-26')) }),
       ),
       Command.resolve(RedirectInternal, Message.CompletedNavigateInternal()),
-      message(Message.ChangedUrl({ url: url('/day/2026-11-26') })),
+      message(Message.ChangedUrl({ url: url('/week/2026-11-26') })),
       model(model => {
         expect(model.calendar.maybePlace).toEqual(
-          Option.some(day('2026-11-26')),
+          Option.some(week('2026-11-26')),
         )
       }),
       Command.resolveAll(
         ...unreachable([
-          day('2026-11-26'),
-          day('2026-11-27'),
-          day('2026-11-25'),
+          week('2026-11-26'),
+          week('2026-12-03'),
+          week('2026-11-19'),
         ]),
       ),
     )
@@ -352,14 +348,8 @@ describe('update', () => {
         backupNotice: Backups.Notice.init().model,
       }),
       message(Message.ChangedUrl({ url: url('/week/2026-02-30') })),
-      Command.expectNone(),
-      message(
-        calendarMessage(
-          Calendar.Message.ChangedScreen({ screen: Calendar.Screen.Narrow() }),
-        ),
-      ),
       Command.expectExact(
-        RedirectInternal({ url: placeRouter(day('2026-11-26')) }),
+        RedirectInternal({ url: placeRouter(week('2026-11-26')) }),
       ),
       Command.resolve(RedirectInternal, Message.CompletedNavigateInternal()),
       model(model => {

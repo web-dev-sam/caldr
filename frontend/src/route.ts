@@ -22,7 +22,7 @@ const MonthSegment = Schema.String.pipe(
 const DayView = Schema.Literals(['day', 'week'])
 
 export const AppRoute = defineRouteUnion({
-  /** `/`: the calendar chooses today's week, or today's day on a narrow window. */
+  /** `/`: the calendar chooses today's week. */
   Home: {},
   Calendar: { view: DayView, date: DateSegment },
   Month: { month: MonthSegment },

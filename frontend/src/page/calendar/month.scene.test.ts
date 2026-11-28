@@ -1,6 +1,7 @@
 import { Option } from 'effect'
 import {
   Command,
+  Mount,
   click,
   expect,
   expectOutMessage,
@@ -20,11 +21,11 @@ import * as Editor from './editor'
 import { FocusTitle } from './editor/command'
 import { answer, dentist, emptyGrid, month, weekShown } from './fixture'
 import { Message, OutMessage } from './message'
-import { GridData } from './model'
+import { Gesture, GridData, Screen } from './model'
 import { longDate } from './time'
 import { update } from './update'
 import { view as pageView } from './view'
-import { monthDraftId } from './view/monthGrid'
+import { MeasureMonthLines, monthDraftId } from './view/monthGrid'
 
 const view = withViewInputs(pageView, {
   settingsHref: '/settings',
@@ -167,6 +168,47 @@ describe('the month view', () => {
         ),
         [ScrollToMorning, Message.CompletedScrollToMorning()],
       ),
+    )
+  })
+
+  test('on a phone-narrow window a day holds as many lines as measured, then "+N"', () => {
+    scene(
+      { update, view },
+      given(modifyFields(monthShown, { screen: () => Screen.Narrow() })),
+      // Before the first measure, three lines, as on a wide window.
+      expect(role('button', { name: 'Meeting 2, 10:00–10:30' })).toExist(),
+      expect(role('button', { name: 'Meeting 3, 11:00–11:30' })).toBeAbsent(),
+      Mount.resolve(
+        MeasureMonthLines,
+        Message.MeasuredMonthLines({ lines: 4 }),
+      ),
+      expect(role('button', { name: 'Meeting 3, 11:00–11:30' })).toExist(),
+      expect(role('button', { name: 'Meeting 4, 12:00–12:30' })).toBeAbsent(),
+      expect(
+        role('button', { name: `2 more on ${longDate('2026-11-10')}` }),
+      ).toHaveText('+2 more'),
+      expect(role('button', { name: 'Dentist, 09:00–09:30' })).toHaveStyle(
+        '--fill',
+        'var(--type-blue)',
+      ),
+    )
+  })
+
+  test("a finger's hold on a week fills that week from its left edge while it opens", () => {
+    scene(
+      { update, view },
+      given(
+        modifyFields(monthShown, {
+          gesture: () =>
+            Gesture.Opening({
+              pointerId: 7,
+              pressedAt: 5,
+              origin: { x: 300, y: 300 },
+              place: { view: 'week', date: '2026-11-16' },
+            }),
+        }),
+      ),
+      expect(selector('.origin-left')).toExist(),
     )
   })
 })

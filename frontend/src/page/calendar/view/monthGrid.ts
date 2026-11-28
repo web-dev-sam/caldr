@@ -1,4 +1,5 @@
-import { Array, Option } from 'effect'
+import { Array, Effect, Option, Queue, Stream } from 'effect'
+import { Mount } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
 import { cn } from '@/lib/utils'
@@ -36,7 +37,8 @@ import {
   checkStateLooks,
   checkStateOf,
 } from './checkOff'
-import { pressOf } from './press'
+import { type HoldTarget, holdFillView } from './holdFill'
+import { onFingerPress } from './press'
 
 // VIEW
 
@@ -52,24 +54,80 @@ export type MonthGridInputs = Readonly<{
   maybeDraft: Option.Option<MonthDraft>
   /** The occurrence open in the panel, marked on the grid. */
   maybeOpenOccurrence: Option.Option<Occurrence>
+  /** Lines a day has for its events, bars included; past them a "+N" takes the last line. Three on
+   *  a wide window, which keep six weeks on screen 600 pixels tall; on a phone-narrow one as many as
+   *  fit (`isMeasured`). */
+  linesPerDay: number
+  /** Whether the lines that fit a day are measured, on a phone-narrow window. */
+  isMeasured: boolean
+  /** The week a finger's hold is opening, drawn filling up. */
+  maybeHoldTarget: Option.Option<HoldTarget>
 }>
 
 const daysPerWeek = 7
 
 /** The unsaved draft's chip, beside its day's list. */
 export const monthDraftId = 'month-draft'
-/** Lines a day has for its events, bars included; past them a "+N more" takes the last line. Three
- *  keep six weeks on screen in a window 600 pixels tall. */
-const linesPerDay = 3
 
-/** At most this many lanes of bars, so a day always keeps a line for its own events. */
-const mostBarLanes = linesPerDay - 1
+/** How many lines of events fit a week `rowHeight` pixels tall, whose day numbers take `numberRow`
+ *  and its padding `paddingBottom`, in a page whose rem is `rem` pixels: lines 1 rem tall, an
+ *  eighth of one apart, under the row's 1 px top border. */
+const linesThatFit = (
+  rowHeight: number,
+  numberRow: number,
+  paddingBottom: number,
+  rem: number,
+): number =>
+  Math.max(
+    1,
+    Math.floor((rowHeight - 1 - numberRow - paddingBottom) / (rem * 1.125)),
+  )
 
-/** The month view: a row per week, Monday first, each day listing its events as one-line chips (dots
- *  on a phone-narrow window) under the bars of the all-day and multi-day events. Days outside the
- *  month are dimmed. Clicking or tapping an empty part of a day creates an all-day draft there
- *  (`ClickedEmptyDay`); a day's number or its "+N more" opens it in the day view. A finger pressing it may
- *  be starting a swipe (`PressedMonth`); vertical scrolling stays the browser's. */
+/** The lines a day in the month has room for, measured on its first week whenever that week changes
+ *  size: the window, the phone turned, or a month of five weeks after one of six. */
+export const MeasureMonthLines = Mount.defineStream('MeasureMonthLines', {
+  messages: [Message.MeasuredMonthLines],
+  execute: ({ element }) =>
+    Stream.callback<typeof Message.MeasuredMonthLines.Type>(queue =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const observer = new ResizeObserver(() => {
+            const week = element.firstElementChild
+            if (week === null) {
+              return
+            }
+            const style = getComputedStyle(week)
+            Queue.offerUnsafe(
+              queue,
+              Message.MeasuredMonthLines({
+                lines: linesThatFit(
+                  week.getBoundingClientRect().height,
+                  Number.parseFloat(style.gridTemplateRows),
+                  Number.parseFloat(style.paddingBottom),
+                  Number.parseFloat(
+                    getComputedStyle(document.documentElement).fontSize,
+                  ),
+                ),
+              }),
+            )
+          })
+          observer.observe(element)
+          if (element.firstElementChild !== null) {
+            observer.observe(element.firstElementChild)
+          }
+          return observer
+        }),
+        observer => Effect.sync(() => observer.disconnect()),
+      ).pipe(Effect.flatMap(() => Effect.never)),
+    ),
+})
+
+/** The month view: a row per week, Monday first, each day listing its events as one-line chips
+ *  (titles alone on a phone-narrow window) under the bars of the all-day and multi-day events, as
+ *  many as its lines hold. Days outside the month are dimmed. Clicking or tapping an empty part of a
+ *  day creates an all-day draft there (`ClickedEmptyDay`); a day's number or its "+N" opens it in the
+ *  day view. A finger pressing a week (`PressedMonth`) may be starting a swipe or a hold that opens
+ *  that week; vertical scrolling stays the browser's. */
 export const monthGridView = (
   inputs: MonthGridInputs,
   h: HtmlBuilder<Message>,
@@ -82,31 +140,6 @@ export const monthGridView = (
       h.Tabindex(-1),
       h.Class(
         'flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-contain outline-none',
-      ),
-      h.OnPointerDown(
-        (
-          pointerType,
-          button,
-          _screenX,
-          _screenY,
-          timeStamp,
-          clientX,
-          clientY,
-          pointerId,
-        ) =>
-          pointerType === 'touch'
-            ? Option.map(
-                pressOf(
-                  pointerType,
-                  button,
-                  timeStamp,
-                  clientX,
-                  clientY,
-                  pointerId,
-                ),
-                press => Message.PressedMonth({ press }),
-              )
-            : Option.none(),
       ),
     ],
     [
@@ -121,16 +154,22 @@ export const monthGridView = (
           h.span([], [weekdayName(date)]),
         ),
       ),
-      h.div(
+      // NOTE: keyed by whether its lines are measured, so a window crossing the phone-narrow line
+      // draws the weeks afresh and the measuring starts, or stops, with them.
+      h.keyed('div')(
+        inputs.isMeasured ? 'measured-weeks' : 'weeks',
         [
           // NOTE: on a touch screen the day's number gets a row a fingertip tall, its reach (see
-          // `dayNumberView`); a week grows by as much, so its lines for events keep their room.
+          // `dayNumberView`); a week grows by as much, so its lines for events keep their room. A
+          // phone, whose weeks fill its height, keeps the row to the number and leaves the rest of
+          // the reach to fall over the lines, where an event's chip takes the press first.
           h.Class(
-            'grid flex-1 [--number-row:1.5rem] pointer-coarse:[--number-row:3rem]',
+            'grid flex-1 [--number-row:1.5rem] pointer-coarse:[--number-row:3rem] phone:[--number-row:2rem]',
           ),
           h.Style({
             gridTemplateRows: `repeat(${weeks.length}, minmax(calc(3.75rem + var(--number-row)), 1fr))`,
           }),
+          ...(inputs.isMeasured ? [h.OnMount(MeasureMonthLines())] : []),
         ],
         Array.map(weeks, (days, week) =>
           weekView(days, week * daysPerWeek, month, inputs, h),
@@ -150,19 +189,21 @@ const weekView = (
   const isInWeek = (day: number) =>
     day >= firstDay && day < firstDay + daysPerWeek
   const bars = Array.filter(inputs.grid.allDay, bar => isInWeek(bar.firstDay))
+  // NOTE: at most this many lanes of bars, so a day always keeps a line for its own events.
   const lanes = Math.min(
     Math.max(0, ...Array.map(bars, bar => bar.row + 1)),
-    mostBarLanes,
+    inputs.linesPerDay - 1,
   )
+  const monday = days[0] ?? ''
   return h.div(
     [
-      // NOTE: a lane is a thin line under a narrow window's dots, a bar's height on a wide one.
       h.Class(
-        'relative grid grid-cols-7 gap-y-0.5 border-t border-border pb-1 [--lane:0.375rem] sm:[--lane:1rem]',
+        'relative grid grid-cols-7 gap-y-0.5 border-t border-border pb-1 [--lane:1rem]',
       ),
       h.Style({
         gridTemplateRows: `var(--number-row) ${'var(--lane) '.repeat(lanes)}minmax(0, 1fr)`,
       }),
+      onFingerPress(h, press => Message.PressedMonth({ press, week: monday })),
     ],
     [
       ...Array.map(days, (date, column) =>
@@ -174,7 +215,7 @@ const weekView = (
       h.div(
         [
           h.Role('list'),
-          h.AriaLabel(`All-day events, week of ${longDate(days[0] ?? '')}`),
+          h.AriaLabel(`All-day events, week of ${longDate(monday)}`),
           h.Class('contents'),
         ],
         Array.map(
@@ -184,6 +225,13 @@ const weekView = (
       ),
       ...Array.map(days, (date, column) =>
         dayEventsView(date, firstDay + column, column, lanes, bars, inputs, h),
+      ),
+      // NOTE: the week a hold is opening fills from its left edge to its right.
+      holdFillView(
+        inputs.maybeHoldTarget,
+        monday,
+        'inset-0 origin-left scale-x-100 starting:scale-x-0',
+        h,
       ),
     ],
   )
@@ -244,11 +292,8 @@ const dayNumberView = (
   )
 }
 
-/** The type's colour as a low-saturation fill on a wide window and a saturated dot on a narrow one. */
-const colorStyle = (color: Color) => ({
-  '--fill': `var(--type-${color})`,
-  '--dot': `var(--type-${color}-strong)`,
-})
+/** The type's colour, as a low-saturation fill. */
+const colorStyle = (color: Color) => ({ '--fill': `var(--type-${color})` })
 
 const barView = (
   bar: AllDayBar,
@@ -278,10 +323,10 @@ const barView = (
         occurrence,
         monthBarElementId(occurrence, bar.firstDay),
         `${occurrence.title}, all day`,
-        'h-full w-full rounded-full sm:rounded-sm',
+        'h-full w-full rounded-sm',
         [
           h.span(
-            [h.Class(cn('hidden truncate font-medium sm:block', looks.title))],
+            [h.Class(cn('block truncate font-medium', looks.title))],
             [occurrence.title],
           ),
         ],
@@ -314,14 +359,14 @@ const dayEventsView = (
     bar =>
       bar.row >= lanes && bar.firstDay <= day && day < bar.firstDay + bar.days,
   ).length
-  const room = linesPerDay - lanes - (Option.isSome(maybeDraft) ? 1 : 0)
+  const room = inputs.linesPerDay - lanes - (Option.isSome(maybeDraft) ? 1 : 0)
   const isFull = hiddenBars === 0 && blocks.length <= room
   const shown = isFull ? blocks : Array.take(blocks, Math.max(room - 1, 0))
   const more = hiddenBars + blocks.length - shown.length
   return h.div(
     [
       h.Class(
-        'pointer-events-none relative flex min-w-0 flex-col gap-0.5 overflow-hidden px-1 sm:px-0.5',
+        'pointer-events-none relative flex min-w-0 flex-col gap-0.5 overflow-hidden px-0.5',
       ),
       h.Style({ gridColumn: String(column + 1), gridRow: String(lanes + 2) }),
     ],
@@ -334,9 +379,7 @@ const dayEventsView = (
         [
           h.Role('list'),
           h.AriaLabel(`Events on ${longDate(date)}`),
-          h.Class(
-            'flex min-w-0 flex-row flex-wrap content-start gap-0.5 sm:flex-col sm:flex-nowrap',
-          ),
+          h.Class('flex min-w-0 flex-col gap-0.5'),
         ],
         [
           ...Array.map(shown, block => chipView(block, inputs, h)),
@@ -378,22 +421,23 @@ const chipView = (
         occurrence,
         eventElementId(occurrence, Option.some(block.day)),
         `${occurrence.title}, ${start}–${end}`,
-        'size-1.5 rounded-full sm:h-4 sm:w-full sm:rounded-sm',
+        'h-4 w-full rounded-sm',
         [
           h.span(
-            [h.Class('hidden truncate sm:block')],
+            [h.Class('block truncate')],
             [
               // NOTE: the font's colon sits tight between tabular digits at this size and the time
-              // read as `0630`; it gets a little room of its own.
+              // read as `0630`; it gets a little room of its own. A phone-narrow window has room for
+              // the title alone.
               h.span(
-                [h.Class('tabular-nums text-foreground/70')],
+                [h.Class('hidden tabular-nums text-foreground/70 sm:inline')],
                 [
                   start.slice(0, 2),
                   h.span([h.Class('px-[0.12em]')], [':']),
                   start.slice(3),
+                  ' ',
                 ],
               ),
-              ' ',
               h.span([h.Class(looks.title)], [occurrence.title]),
             ],
           ),
@@ -408,8 +452,8 @@ const chipView = (
   )
 }
 
-/** A chip's or bar's checkbox, on a wide window only: a narrow one shows dots, too small for it; the
- *  day view has it there. */
+/** A chip's or bar's checkbox, on a wide window only: a narrow one has no room for it beside the
+ *  title; the day view has it there. */
 const chipCheckBoxView = (
   occurrence: Occurrence,
   isCompleted: boolean,
@@ -420,12 +464,13 @@ const chipCheckBoxView = (
     occurrence,
     isCompleted,
     inputs.colorOf(occurrence.typeId),
-    'inset-y-0 left-1 my-auto hidden size-2.5 sm:flex',
+    'hidden pt-0.5 pl-1 sm:flex pointer-coarse:h-12 pointer-coarse:w-[1.125rem]',
+    'size-3',
     h,
   )
 
-/** An event as a borderless fill in its type's colour, a dot on a narrow window; pressing it opens
- *  the panel, and Backspace or Delete on it deletes it. */
+/** An event as a borderless fill in its type's colour; pressing it opens the panel, and Backspace or
+ *  Delete on it deletes it. */
 const chipButtonView = (
   occurrence: Occurrence,
   elementId: string,
@@ -443,13 +488,13 @@ const chipButtonView = (
       h.AriaLabel(`${label}${checkStateLabels[state]}`),
       h.Class(
         cn(
-          'pointer-events-auto min-w-0 bg-(--dot) text-left text-[0.6875rem] leading-4 text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-ring sm:bg-(--fill) sm:px-1 dark:hover:brightness-110',
+          'pointer-events-auto min-w-0 bg-(--fill) px-0.5 text-left text-[0.6875rem] leading-4 text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-ring phone:text-xs sm:px-1 dark:hover:brightness-110',
           checkStateLooks[state].fill,
           Option.exists(inputs.maybeOpenOccurrence, open =>
             isSameOccurrence(open, occurrence),
           ) && 'ring-2 ring-primary',
           className,
-          occurrence.completable && 'sm:pl-4',
+          occurrence.completable && 'sm:pl-[1.125rem]',
         ),
       ),
       h.Style(colorStyle(inputs.colorOf(occurrence.typeId))),
@@ -470,15 +515,10 @@ const draftView = (draft: MonthDraft, h: HtmlBuilder<Message>): Html =>
       h.Id(monthDraftId),
       h.AriaHidden(true),
       h.Class(
-        'size-1.5 truncate rounded-full bg-primary/40 text-[0.6875rem] leading-4 font-medium sm:h-4 sm:w-full sm:rounded-sm sm:bg-primary/20 sm:px-1',
+        'h-4 w-full truncate rounded-sm bg-primary/20 px-0.5 text-[0.6875rem] leading-4 font-medium phone:text-xs sm:px-1',
       ),
     ],
-    [
-      h.span(
-        [h.Class('hidden sm:inline')],
-        [draft.title === '' ? 'New event' : draft.title],
-      ),
-    ],
+    [draft.title === '' ? 'New event' : draft.title],
   )
 
 const moreView = (date: string, count: number, h: HtmlBuilder<Message>): Html =>
@@ -487,7 +527,7 @@ const moreView = (date: string, count: number, h: HtmlBuilder<Message>): Html =>
       h.Type('button'),
       h.AriaLabel(`${count} more on ${longDate(date)}`),
       h.Class(
-        'pointer-events-auto rounded-sm px-0.5 text-left text-[0.625rem] leading-3 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring phone:text-xs sm:px-1 sm:leading-4',
+        'pointer-events-auto rounded-sm px-0.5 text-left text-[0.625rem] leading-4 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring phone:text-xs sm:px-1',
       ),
       h.OnClick(Message.ClickedDayNumber({ date })),
     ],

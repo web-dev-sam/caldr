@@ -23,6 +23,7 @@ import { FocusOpener, FocusTitle } from './editor/command'
 import { Panel } from './editor/model'
 import {
   answer,
+  day,
   dentist,
   emptyGrid,
   laidOutDraft,
@@ -84,8 +85,38 @@ const dentistLifted = modifyFields(weekShown, {
     }),
 })
 
+/** Thursday alone in the day view, the dentist at 09:00. */
+const dayShown: Model = modifyFields(weekShown, {
+  maybePlace: () => Option.some({ view: 'day' as const, date: '2026-11-26' }),
+  grid: () => GridData.Success({ data: day }),
+  cache: () => [day],
+})
+
+/** Rust laying out a 20-minute draft at 14:10 on `date`, asked from the grid of `view` at `first`. */
+const layOutDraftAt = (
+  view: 'day' | 'week',
+  first: string,
+  date: string,
+  duration: number,
+) =>
+  LayOutDraft({
+    ask: {
+      view,
+      date: first,
+      generation: 0,
+      when: {
+        kind: 'timed',
+        date,
+        time: '14:10',
+        zone: 'Europe/Amsterdam',
+        duration,
+      },
+    },
+    request: 1,
+  })
+
 describe('touch', () => {
-  test('a long press on an empty slot holds a 20-minute event there, with a tick; letting go opens it as a draft', () => {
+  test("a finger's tap on an empty slot with nothing open makes a 20-minute draft there", () => {
     story(
       update,
       given(weekShown),
@@ -94,41 +125,10 @@ describe('touch', () => {
         LocatePress({ pressedAt: 5, clientX: 600, clientY: 400 }),
       ),
       located(5, 4, 14 * 60 + 14),
-      moveTo(fingerId, 603, 404, 4, 14 * 60 + 19),
-      reachLongPress(5),
-      Command.expectExact(TickHaptic()),
-      Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
-      model(model => {
-        expect(model.gesture).toMatchObject({
-          _tag: 'Creating',
-          kind: 'touch',
-          start: 14 * 60 + 10,
-          end: 14 * 60 + 30,
-        })
-        expect(Panel.guards.Closed(model.editor.panel)).toBe(true)
-      }),
-      // A finger trembling within the slop keeps the default length.
-      moveTo(fingerId, 606, 408, 4, 14 * 60 + 21),
-      Command.expectNone(),
-      // The draft opens as the finger lifts: only then may focus bring up the keyboard for the title.
-      releaseAt(fingerId, 606, 408),
+      releaseAt(fingerId, 602, 403),
       Command.expectExact(
         FocusTitle(),
-        LayOutDraft({
-          ask: {
-            view: 'week',
-            date: '2026-11-23',
-            generation: 0,
-            when: {
-              kind: 'timed',
-              date: '2026-11-27',
-              time: '14:10',
-              zone: 'Europe/Amsterdam',
-              duration: 20,
-            },
-          },
-          request: 1,
-        }),
+        layOutDraftAt('week', '2026-11-23', '2026-11-27', 20),
       ),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
       Command.resolve(LayOutDraft, laidOutDraft(1)),
@@ -143,18 +143,59 @@ describe('touch', () => {
     )
   })
 
-  test('a finger dragged on after the long press sets the start and the end, ticking on every step, back to its own slot too', () => {
+  test('in the day view a long press on an empty slot holds a 20-minute event there, with a tick; letting go opens it as a draft', () => {
     story(
       update,
-      given(weekShown),
-      message(Message.PressedSlot({ press: finger(5, 600, 400), day: 4 })),
-      located(5, 4, 14 * 60 + 14),
+      given(dayShown),
+      message(Message.PressedSlot({ press: finger(5, 600, 400), day: 0 })),
+      located(5, 0, 14 * 60 + 14),
+      moveTo(fingerId, 603, 404, 0, 14 * 60 + 19),
       reachLongPress(5),
-      Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
-      moveTo(fingerId, 600, 450, 4, 15 * 60 + 2),
       Command.expectExact(TickHaptic()),
       Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
-      moveTo(fingerId, 600, 452, 4, 15 * 60 + 4),
+      model(model => {
+        expect(model.gesture).toMatchObject({
+          _tag: 'Creating',
+          kind: 'touch',
+          start: 14 * 60 + 10,
+          end: 14 * 60 + 30,
+        })
+        expect(Panel.guards.Closed(model.editor.panel)).toBe(true)
+      }),
+      // A finger trembling within the slop keeps the default length.
+      moveTo(fingerId, 606, 408, 0, 14 * 60 + 21),
+      Command.expectNone(),
+      // The draft opens as the finger lifts: only then may focus bring up the keyboard for the title.
+      releaseAt(fingerId, 606, 408),
+      Command.expectExact(
+        FocusTitle(),
+        layOutDraftAt('day', '2026-11-26', '2026-11-26', 20),
+      ),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(LayOutDraft, laidOutDraft(1, day)),
+      model(model => {
+        expect(openFields(model)).toMatchObject({
+          date: '2026-11-26',
+          time: '14:10',
+          duration: '20',
+        })
+        expect(model.gesture).toEqual(Gesture.Idle())
+      }),
+    )
+  })
+
+  test('in the day view a finger dragged on after the long press sets the start and the end, ticking on every step, back to its own slot too', () => {
+    story(
+      update,
+      given(dayShown),
+      message(Message.PressedSlot({ press: finger(5, 600, 400), day: 0 })),
+      located(5, 0, 14 * 60 + 14),
+      reachLongPress(5),
+      Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
+      moveTo(fingerId, 600, 450, 0, 15 * 60 + 2),
+      Command.expectExact(TickHaptic()),
+      Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
+      moveTo(fingerId, 600, 452, 0, 15 * 60 + 4),
       Command.expectNone(),
       model(model => {
         expect(model.gesture).toMatchObject({
@@ -164,7 +205,7 @@ describe('touch', () => {
         })
       }),
       // Back within the slop, the finger still drags: the hold ended when it first left.
-      moveTo(fingerId, 602, 403, 4, 14 * 60 + 12),
+      moveTo(fingerId, 602, 403, 0, 14 * 60 + 12),
       Command.expectExact(TickHaptic()),
       Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
       model(model => {
@@ -175,10 +216,10 @@ describe('touch', () => {
       }),
       releaseAt(fingerId, 602, 403),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
-      Command.resolve(LayOutDraft, laidOutDraft(1)),
+      Command.resolve(LayOutDraft, laidOutDraft(1, day)),
       model(model => {
         expect(openFields(model)).toMatchObject({
-          date: '2026-11-27',
+          date: '2026-11-26',
           time: '14:10',
           duration: '10',
         })
@@ -186,12 +227,10 @@ describe('touch', () => {
     )
   })
 
-  /** A long press at Friday 14:14 let go: its 20-minute draft open, unchanged. */
-  const longPressDraft = [
+  /** A tap at Friday 14:14 let go: its 20-minute draft open, unchanged. */
+  const tapDraft = [
     message(Message.PressedSlot({ press: finger(5, 600, 400), day: 4 })),
     located(5, 4, 14 * 60 + 14),
-    reachLongPress(5),
-    Command.resolve(TickHaptic(), Message.CompletedTickHaptic()),
     releaseAt(fingerId, 600, 400),
     Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
     Command.resolve(LayOutDraft, laidOutDraft(1)),
@@ -203,11 +242,11 @@ describe('touch', () => {
     releaseAt(fingerId, 600, 100),
   ]
 
-  test("a finger's tap on an empty slot puts an unchanged panel away and creates nothing", () => {
+  test("with a panel open, a finger's tap on an empty slot puts it away unchanged and creates nothing", () => {
     story(
       update,
       given(weekShown),
-      ...longPressDraft,
+      ...tapDraft,
       ...tapAt0705,
       Command.expectExact(FocusOpener({ elementId: gridScrollerId })),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
@@ -222,13 +261,14 @@ describe('touch', () => {
     story(
       update,
       given(weekShown),
-      ...longPressDraft,
+      ...tapDraft,
       message(
         Message.GotEditorMessage({
           message: Editor.Message.UpdatedTitle({ value: 'Haircut' }),
         }),
       ),
       ...tapAt0705,
+      Command.expectNone(),
       model(model => {
         expect(openFields(model).title).toBe('Haircut')
         expect(model.gesture).toEqual(Gesture.Idle())
@@ -240,7 +280,7 @@ describe('touch', () => {
     story(
       update,
       given(weekShown),
-      ...longPressDraft,
+      ...tapDraft,
       message(Message.PressedSlot({ press: finger(9, 600, 300), day: 4 })),
       located(9, 4, 12 * 60 + 5),
       moveTo(fingerId, 600, 340, 4, 12 * 60 + 50),
@@ -257,7 +297,8 @@ describe('touch', () => {
     story(
       update,
       given(dentistLifted),
-      ...tapAt0705,
+      message(Message.PressedSlot({ press: finger(9, 600, 100), day: 4 })),
+      releaseAt(fingerId, 600, 100),
       Command.expectNone(),
       model(model => {
         expect(model.gesture).toEqual(Gesture.Idle())
@@ -266,7 +307,7 @@ describe('touch', () => {
     )
   })
 
-  test('a finger that moves before the long press scrolls instead, and a tap creates nothing', () => {
+  test('a finger that moves before the long press scrolls instead, and makes nothing', () => {
     story(
       update,
       given(weekShown),
@@ -278,11 +319,7 @@ describe('touch', () => {
       }),
       message(Message.CancelledPointer({ pointerId: fingerId })),
       reachLongPress(5),
-      Command.expectNone(),
-      message(Message.PressedSlot({ press: finger(9, 600, 400), day: 4 })),
-      located(9, 4, 14 * 60 + 14),
-      releaseAt(fingerId, 600, 400),
-      reachLongPress(9),
+      releaseAt(fingerId, 600, 420),
       Command.expectNone(),
       model(model => {
         expect(model.gesture).toEqual(Gesture.Idle())
@@ -342,8 +379,9 @@ describe('touch', () => {
         expect(Panel.guards.Closed(model.editor.panel)).toBe(true)
       }),
       message(Message.PressedSlot({ press: finger(20, 100, 600), day: 0 })),
-      located(20, 0, 18 * 60),
+      Command.expectNone(),
       releaseAt(fingerId, 100, 600),
+      Command.expectNone(),
       model(model => {
         expect(model.gesture).toEqual(Gesture.Idle())
       }),
@@ -452,13 +490,13 @@ describe('touch', () => {
   test('a second finger is left alone while one is down', () => {
     story(
       update,
-      given(weekShown),
-      message(Message.PressedSlot({ press: finger(5, 600, 400), day: 4 })),
-      located(5, 4, 14 * 60 + 14),
+      given(dayShown),
+      message(Message.PressedSlot({ press: finger(5, 600, 400), day: 0 })),
+      located(5, 0, 14 * 60 + 14),
       message(
         Message.PressedSlot({
           press: { ...finger(6, 300, 400), pointerId: 8 },
-          day: 1,
+          day: 0,
         }),
       ),
       Command.expectNone(),
@@ -468,7 +506,7 @@ describe('touch', () => {
       message(
         Message.PressedSlot({
           press: { ...finger(7, 300, 400), pointerId: 8 },
-          day: 1,
+          day: 0,
         }),
       ),
       Command.expectNone(),
@@ -476,9 +514,9 @@ describe('touch', () => {
       Command.expectNone(),
       releaseAt(fingerId, 600, 400),
       Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
-      Command.resolve(LayOutDraft, laidOutDraft(1)),
+      Command.resolve(LayOutDraft, laidOutDraft(1, day)),
       model(model => {
-        expect(openFields(model).date).toBe('2026-11-27')
+        expect(openFields(model).date).toBe('2026-11-26')
       }),
     )
   })
@@ -544,7 +582,12 @@ describe('swiping', () => {
     story(
       update,
       given(monthShown),
-      message(Message.PressedMonth({ press: finger(5, 300, 300) })),
+      message(
+        Message.PressedMonth({
+          press: finger(5, 300, 300),
+          week: '2026-11-23',
+        }),
+      ),
       Command.expectNone(),
       moveTo(fingerId, 320, 301, 0, 0),
       releaseAt(fingerId, 380, 305),

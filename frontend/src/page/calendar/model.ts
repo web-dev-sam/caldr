@@ -102,9 +102,10 @@ export const NavTiming = Schema.Struct({
 })
 export type NavTiming = typeof NavTiming.Type
 
-/** The window's width, as the layout reads it: phone-narrow (below 640 px: `/` opens the day view, the
- *  panel is a bottom sheet), medium (up to 1099 px: the sidebar fits beside the grid, but not beside
- *  the grid and the open panel), or wide. Unmeasured until the first reading. */
+/** The window's width, as the layout reads it: phone-narrow (below 640 px: the panel is a bottom
+ *  sheet, the month lists as many titles as its days have room for), medium (up to 1099 px: the
+ *  sidebar fits beside the grid, but not beside the grid and the open panel), or wide. Unmeasured
+ *  until the first reading. */
 export const Screen = defineTaggedUnion({
   Unmeasured: {},
   Narrow: {},
@@ -132,7 +133,7 @@ export type GridPoint = typeof GridPoint.Type
 export const ClientPoint = Schema.Struct({ x: Schema.Number, y: Schema.Number })
 export type ClientPoint = typeof ClientPoint.Type
 
-/** A mouse or pen drags after a few pixels; a finger scrolls, and drags only after a long press. */
+/** A mouse or pen drags after a few pixels; a finger taps, scrolls, and holds to drag or open. */
 export const PointerKind = Schema.Literals(['mouse', 'touch'])
 export type PointerKind = typeof PointerKind.Type
 
@@ -149,11 +150,13 @@ export type Grabbed = typeof Grabbed.Type
 export const EventPart = Schema.Literals(['body', 'edge'])
 export type EventPart = typeof EventPart.Type
 
-/** What a press landed on: an empty slot in day column `day`, an event, or the month grid. */
+/** What a press landed on: an empty slot in day column `day`, an event, the header of day column
+ *  `day` (the week view's, by a finger), or the month's week starting on Monday `week`. */
 export const PressTarget = defineTaggedUnion({
   Slot: { day: Schema.Number },
   Event: { grabbed: Grabbed, part: EventPart },
-  Month: {},
+  Header: { day: Schema.Number },
+  Month: { week: Schema.String },
 })
 export type PressTarget = typeof PressTarget.Type
 
@@ -171,7 +174,8 @@ export const Gesture = defineTaggedUnion({
     target: PressTarget,
     maybePoint: Schema.Option(GridPoint),
   },
-  /** A finger down, waiting for the long press; moving it lets the grid scroll, or swipes. */
+  /** A finger down, waiting for the long press; moving it lets the grid scroll, or swipes; lifting
+   *  it is a tap. */
   Holding: {
     pointerId: Schema.Number,
     pressedAt: Schema.Number,
@@ -182,8 +186,8 @@ export const Gesture = defineTaggedUnion({
   /** A finger moving sideways: on release, far enough, the next or previous day, week or month. */
   Swiping: { pointerId: Schema.Number, origin: ClientPoint },
   /** Dragging over empty slots in day column `day`: a new event from `start` to `end` minutes,
-   *  always holding the slot pressed (`anchor`). A finger starts it by a long press, held at the
-   *  default length (`isHeld`) until it first moves past the slop from `origin`. */
+   *  always holding the slot pressed (`anchor`). A finger starts it by a long press in the day view,
+   *  held at the default length (`isHeld`) until it first moves past the slop from `origin`. */
   Creating: {
     pointerId: Schema.Number,
     kind: PointerKind,
@@ -211,6 +215,14 @@ export const Gesture = defineTaggedUnion({
   /** Touch: an event lifted by a long press, the finger up. It shows its resize handle and drags at
    *  once; a tap elsewhere puts it down. */
   Lifted: { grabbed: Grabbed },
+  /** Touch: a long press on a day in the week view or a week in the month view, held still while
+   *  its animation runs; at its end `place` opens. Moving or lifting the finger stops it. */
+  Opening: {
+    pointerId: Schema.Number,
+    pressedAt: Schema.Number,
+    origin: ClientPoint,
+    place: Place,
+  },
 })
 export type Gesture = typeof Gesture.Type
 
@@ -390,6 +402,9 @@ export const Model = Schema.Struct({
   /** How much of the window's bottom the on-screen keyboard hides while the panel is open: the
    *  WebView keeps the page its full height under the keyboard, so the bottom sheet rises by this. */
   keyboardInset: Schema.Number,
+  /** Lines of events a day in the month has room for on a phone-narrow window, as measured; a wide
+   *  one keeps three. */
+  maybeMonthLines: Schema.Option(Schema.Number),
 })
 export type Model = typeof Model.Type
 

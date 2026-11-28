@@ -82,7 +82,7 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
 - Scenario and data folder as above, seeded on the emulator's zone (Europe/Amsterdam); the debug APK
   (x86_64, rebuilt only when a source changed) is installed fresh each time. A data folder gets back what
   the app saved.
-- Route as above, through the start intent's `route` extra (debug APKs only). `/` opens today's day.
+- Route as above, through the start intent's `route` extra (debug APKs only). `/` opens today's week.
 - Steps (`scripts/android-drive`, 1080x2400 pixels, the PNG's own): `tap <x> <y>` or `tap <text>` (the
   middle of what shows the text: a label or an aria-label), `longpress <x> <y> | <text>`, `swipe <x1> <y1>
   <x2> <y2> [ms]`, `reveal <text>` (slow drags until what shows the text is on screen with nothing of the
@@ -111,14 +111,16 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
   a shot, though it is up: the page's layout above it shows where it is.
 - `--dark`: the system's night mode.
 
-Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (at `/` on a day
+Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (on a day route
 without all-day events, 07:00 sits at y 373 and an hour is 136 px; all-day rows push the grid down).
 Keys reach the page only once it has focus, so use the touch path:
 
-- panel on an event: `just android-shot /tmp/x.png week / 'tap Week; tap Design review'`;
+- panel on an event: `just android-shot /tmp/x.png week / 'tap Design review'`;
 - draft: `just android-shot /tmp/x.png week / 'tap New event; type Haircut'`;
-- a draft by long press: `just android-shot /tmp/x.png week / 'longpress 600 1745'` (17:00 on a day without all-day rows); Back closes it:
-  `... 'tap New event; key BACK; key BACK'` (the first closes the keyboard);
+- a draft by a tap on free space: `just android-shot /tmp/x.png week / 'tap Day; tap 600 1799'` (17:00:
+  a day reached from the week keeps the week's scroll, 07:00 at y 428); a hold opens a day instead
+  (`longpress <x> <y>` in the week); Back closes a draft: `... 'tap New event; key BACK; key BACK'` (the
+  first closes the keyboard);
 - month, dark: `just android-shot --dark /tmp/x.png series / 'tap Month'`.
 
 A steps file with `expect` is a test: `just android-test` runs every `scripts/android-tests/*.steps` from a

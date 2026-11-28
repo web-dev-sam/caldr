@@ -1,0 +1,8 @@
+# In the month, a finger held still on a week opens that week, with a tick as the hold takes: here on
+# free space in Saturday 21 November (x 849, y 1450).
+# scenario: week
+# route: /month/2026-11
+longpress 849 1450
+expect-tick
+expect 16–22 Nov 2026
+expect Next week

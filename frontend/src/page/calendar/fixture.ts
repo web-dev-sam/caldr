@@ -82,6 +82,7 @@ export const gridAtRest = {
   lastCheckOffRequest: 0,
   maybeElsewhereCheck: Option.none(),
   keyboardInset: 0,
+  maybeMonthLines: Option.none(),
 }
 
 /** A grid of `view` with no events, its `count` days from `first`, as Rust lays it out. */

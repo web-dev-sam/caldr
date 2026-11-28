@@ -5,6 +5,7 @@ import { modifyFields } from 'foldkit/struct'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { ListTypes, LoadClock } from '../command'
 import * as Editor from '../editor'
+import { cancel } from '../gesture'
 import { type ExpectNone, type HandledTwice } from '../handledOnce'
 import { Message } from '../message'
 import {
@@ -83,6 +84,7 @@ export const init = (
     lastCheckOffRequest: LatestRequest.none,
     maybeElsewhereCheck: Option.none(),
     keyboardInset: 0,
+    maybeMonthLines: Option.none(),
   }
   return Update.combine(model, [
     stepModel => ({
@@ -173,6 +175,7 @@ export const changedDocument = (model: Model): UpdateReturn =>
 
 /** The calendar's page was left for another (settings, import and export, devices): an open drawer is
  *  put away, so the calendar comes back with its page in reach, not under the drawer it was left
- *  through. Nothing to focus: the calendar is not on screen. */
+ *  through, and a gesture under way stops (a hold left mid-way opens nothing later). Nothing to
+ *  focus: the calendar is not on screen. */
 export const left = (model: Model): Model =>
-  modifyFields(model, { drawer: () => Drawer.Closed() })
+  modifyFields(model, { drawer: () => Drawer.Closed(), gesture: cancel })

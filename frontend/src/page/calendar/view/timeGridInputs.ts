@@ -2,6 +2,7 @@ import { type Option } from 'effect'
 
 import { type Color, type Occurrence, type TimeGrid } from '../../../backend'
 import { type Draft } from '../draft'
+import { type HoldTarget } from './holdFill'
 
 /** An event drawn away from its blocks, `start` to `end` minutes from the first shown day's midnight:
  *  dragged by a mouse or pen, carried by a finger, resting lifted (it takes presses and shows its
@@ -33,4 +34,6 @@ export type TimeGridInputs = Readonly<{
   maybeDragCursor: Option.Option<'grabbing' | 'resize'>
   /** Whether the editor panel sits beside the grid, narrowing its columns on a wide window. */
   isPanelOpen: boolean
+  /** The day a finger's hold is opening, drawn filling up. */
+  maybeHoldTarget: Option.Option<HoldTarget>
 }>

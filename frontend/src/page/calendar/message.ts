@@ -142,14 +142,22 @@ export const Message = defineMessageUnion({
   PressedSlot: { press: Press, day: Schema.Number },
   /** An event's block in the day or week view, or its bottom edge. */
   PressedEvent: { press: Press, occurrence: Occurrence, part: EventPart },
-  /** A finger on the month grid: the start of a swipe. */
-  PressedMonth: { press: Press },
+  /** A finger on a week of the month grid, starting on Monday `week`: a hold opens that week, a
+   *  swipe the month beside. */
+  PressedMonth: { press: Press, week: Schema.String },
+  /** A finger on the header of day column `day` in the week view: a hold opens that day. */
+  PressedDayHeader: { press: Press, day: Schema.Number },
   CompletedLocatePress: {
     pressedAt: Schema.Number,
     maybePoint: Schema.Option(GridPoint),
   },
   /** A finger has rested on the press made at `pressedAt` for the long-press time. */
   ReachedLongPress: { pressedAt: Schema.Number },
+  /** The hold started by the press made at `pressedAt` has run its time, the finger still. */
+  ReachedHoldOpen: { pressedAt: Schema.Number },
+  /** A day in the month has room for `lines` lines of events, as measured on a phone-narrow
+   *  window. */
+  MeasuredMonthLines: { lines: Schema.Number },
   MovedPointer: {
     pointerId: Schema.Number,
     clientX: Schema.Number,
@@ -206,7 +214,7 @@ export type Message = typeof Message.Type
 // OUT MESSAGE
 
 export const OutMessage = defineMessageUnion({
-  /** At `/`: the place to open, today in the week or (narrow screens) day view. */
+  /** At `/`: the place to open, today in the week view. */
   ChoseHome: { place: Place },
   /** A place to go to: the arrows, Today, and the Day | Week | Month switch. */
   RequestedPlace: { place: Place },

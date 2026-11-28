@@ -1,6 +1,6 @@
 # A long press on a slot opens the draft when the finger lifts
 
-- Status: accepted
+- Status: superseded by 2026-11-29-on-a-phone-a-tap-makes-an-event-and-a-hold-opens-a
 - Date: 2026-11-28
 - Trace: omp session 01a21f8d-a6ea-7776-af12-567a22a9d83e
 

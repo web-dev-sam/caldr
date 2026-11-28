@@ -5,7 +5,7 @@ import { type ClientPoint, Gesture } from './model'
 /** What a gesture asks of the pointer it follows: which one, whether a finger is down or dragging,
  *  and where it drags; read by the gesture steps and by the page's listeners. */
 
-/** Pixels a finger may drift during a long press; further, it scrolls or swipes. */
+/** Pixels a finger may drift during a long press or a hold; further, it scrolls or swipes. */
 export const touchSlop = 8
 
 export const travelled = (origin: ClientPoint, pointer: ClientPoint): number =>
@@ -21,11 +21,12 @@ export const trackedPointer = (gesture: Gesture): Option.Option<number> =>
     Creating: ({ pointerId }) => Option.some(pointerId),
     Dragging: ({ pointerId }) => Option.some(pointerId),
     Lifted: () => Option.none(),
+    Opening: ({ pointerId }) => Option.some(pointerId),
   })
 
 /** Whether a finger is down in a gesture already, so another finger is left alone. */
 export const isFingerDown = (gesture: Gesture): boolean =>
-  Gesture.isAnyOf(['Holding', 'Swiping'])(gesture) ||
+  Gesture.isAnyOf(['Holding', 'Swiping', 'Opening'])(gesture) ||
   (Gesture.isAnyOf(['Pressing', 'Creating', 'Dragging'])(gesture) &&
     gesture.kind === 'touch')
 

@@ -12,6 +12,7 @@ import {
   Gesture,
   Grabbed,
   type GridPoint,
+  Place,
   PressTarget,
 } from './model'
 import {
@@ -31,14 +32,15 @@ import {
 } from './snap'
 import { minutesPerDay } from './time'
 
-/** Pressing, dragging, long-pressing and swiping on the grid, as pure steps from one `Gesture` to the
- *  next. The page carries out what a step asks for beyond the gesture itself (`Follow`). */
+/** Pressing, dragging, tapping and swiping on the grid, as pure steps from one `Gesture` to the
+ *  next; a finger resting on it is `./hold`. The page carries out what a step asks for beyond the
+ *  gesture itself (`Follow`). */
 
 // GESTURE
 
 /** What a finished gesture asks of the page: a draft in the panel (`start` minutes into day column
- *  `day`, `minutes` long), the next (`1`) or previous (`-1`) place, a dragged event saved, or the
- *  panel put away by a finger's tap on an empty slot. */
+ *  `day`, `minutes` long), the next (`1`) or previous (`-1`) place, a dragged event saved, a finger's
+ *  tap on an empty slot (a draft there, or the open panel put away), or a place opened by a hold. */
 export const Follow = defineTaggedUnion({
   OpenDraft: {
     day: Schema.Number,
@@ -47,7 +49,12 @@ export const Follow = defineTaggedUnion({
   },
   Swipe: { direction: Schema.Literals([-1, 1]) },
   Drop: { grabbed: Grabbed, start: Schema.Number, end: Schema.Number },
-  ClosePanel: {},
+  Tap: {
+    day: Schema.Number,
+    start: Schema.Number,
+    minutes: Schema.Number,
+  },
+  Open: { place: Place },
 })
 export type Follow = typeof Follow.Type
 
@@ -58,13 +65,13 @@ export type GestureStep = Readonly<{
 }>
 
 /** A step to `gesture` that asks the page for nothing more. */
-const stepTo = (
+export const stepTo = (
   gesture: Gesture,
   commands: Update.Commands<Message> = [],
 ): GestureStep => ({ gesture, commands, maybeFollow: Option.none() })
 
 /** A step to `gesture` that asks the page to `follow` up. */
-const following = (
+export const following = (
   gesture: Gesture,
   follow: Follow,
   commands: Update.Commands<Message> = [],
@@ -77,16 +84,15 @@ const dragThreshold = 4
 const swipeDistance = 60
 
 /** The start of the 10 minutes `minute` falls in, by 23:50. */
-const slotStart = (minute: number): number =>
+export const slotStart = (minute: number): number =>
   Math.min(snapDown(clampMinute(minute)), minutesPerDay - snapMinutes)
 
 /** A draft of the default length in the 10 minutes `minute` falls in, starting by 23:50. */
-const draftAt = (day: number, minute: number): Follow =>
-  Follow.OpenDraft({
-    day,
-    start: slotStart(minute),
-    minutes: Editor.newEventMinutes,
-  })
+const draftAt = (day: number, minute: number) => ({
+  day,
+  start: slotStart(minute),
+  minutes: Editor.newEventMinutes,
+})
 
 const locatePress = ({ pressedAt, clientX, clientY }: Press) =>
   LocatePress({ pressedAt, clientX, clientY })
@@ -118,9 +124,14 @@ const pressLifted = (
       )
     : Option.none()
 
-/** A new press: a mouse or pen waits for the drag threshold, a finger for the long press. On the month
- *  grid only a finger counts, as a swipe's start. */
-const startPress = (pressed: Press, target: PressTarget): GestureStep => {
+/** A new press: a mouse or pen waits for the drag threshold, a finger for the long press. On a day's
+ *  header and on the month grid only a finger counts, for a hold or a swipe. Where it landed on the
+ *  grid is asked for unless `isLocated` is false. */
+const startPress = (
+  pressed: Press,
+  target: PressTarget,
+  isLocated: boolean,
+): GestureStep => {
   const { pointerId, pressedAt } = pressed
   const origin = { x: pressed.clientX, y: pressed.clientY }
   const holding = Gesture.Holding({
@@ -130,7 +141,7 @@ const startPress = (pressed: Press, target: PressTarget): GestureStep => {
     target,
     maybePoint: Option.none(),
   })
-  if (PressTarget.guards.Month(target)) {
+  if (PressTarget.isAnyOf(['Header', 'Month'])(target)) {
     return stepTo(pressed.kind === 'touch' ? holding : Gesture.Idle())
   }
   return stepTo(
@@ -144,22 +155,30 @@ const startPress = (pressed: Press, target: PressTarget): GestureStep => {
           maybePoint: Option.none(),
         })
       : holding,
-    [locatePress(pressed)],
+    isLocated ? [locatePress(pressed)] : [],
   )
 }
 
-/** A press on the grid. The lifted event is taken at once; a press anywhere else puts it down and
- *  starts afresh, unless it is a second finger, which is left alone. */
+/** A press on the grid. The lifted event is taken at once. A finger anywhere else puts it down and
+ *  starts a press that is never located, so it may swipe, scroll or hold a day open but its tap makes
+ *  no draft and its long press holds or lifts nothing; a mouse or pen puts it down and starts afresh.
+ *  A second finger stops a hold opening a day or week, and is otherwise left alone. */
 export const press = (
   gesture: Gesture,
   pressed: Press,
   target: PressTarget,
 ): GestureStep =>
-  Option.getOrElse(pressLifted(gesture, pressed, target), () =>
-    pressed.kind === 'touch' && isFingerDown(gesture)
+  Option.getOrElse(pressLifted(gesture, pressed, target), () => {
+    if (pressed.kind !== 'touch') {
+      return startPress(pressed, target, true)
+    }
+    if (Gesture.guards.Opening(gesture)) {
+      return stepTo(Gesture.Idle())
+    }
+    return isFingerDown(gesture)
       ? stepTo(gesture)
-      : startPress(pressed, target),
-  )
+      : startPress(pressed, target, !Gesture.guards.Lifted(gesture))
+  })
 
 /** Where on the grid the press made at `pressedAt` landed. A mouse or pen press on the bottom edge of
  *  an event's block takes its end, to resize it. */
@@ -295,30 +314,6 @@ const startCreating = (
   })
 }
 
-/** A finger's long press on a slot in column `day`: a new event of the default length from the 10
- *  minutes `point` falls in, held until the finger drags it out or lets go. */
-const holdNewEvent = (
-  holding: typeof Gesture.Holding.Type,
-  day: number,
-  point: GridPoint,
-): GestureStep => {
-  const anchor = slotStart(point.minute)
-  return stepTo(
-    Gesture.Creating({
-      pointerId: holding.pointerId,
-      kind: 'touch',
-      day,
-      anchor,
-      start: anchor,
-      end: anchor + Editor.newEventMinutes,
-      isHeld: true,
-      origin: holding.origin,
-      pointer: holding.origin,
-    }),
-    [TickHaptic()],
-  )
-}
-
 /** A press on an event that became a drag: the event, grabbed at `pressPoint`. */
 const startDragging = (
   pressing: typeof Gesture.Pressing.Type,
@@ -366,6 +361,7 @@ const startDrag = (
             maybePoint,
             days,
           ),
+        Header: () => stepTo(Gesture.Idle()),
         Month: () => stepTo(Gesture.Idle()),
       }),
   })
@@ -390,7 +386,9 @@ const drift = (
   )
 }
 
-/** The followed pointer moved to `pointer`, over `maybePoint` on a grid of `days` day columns. */
+/** The followed pointer moved to `pointer`, over `maybePoint` on a grid of `days` day columns. A
+ *  finger holding a day or a week open stops the hold once it drifts past the slop; the grid then
+ *  scrolls or the page swipes as the browser sees fit. */
 export const move = (
   gesture: Gesture,
   pointerId: number,
@@ -406,6 +404,12 @@ export const move = (
     {
       Pressing: pressing => startDrag(pressing, pointer, maybePoint, days),
       Holding: holding => drift(holding, pointer),
+      Opening: opening =>
+        stepTo(
+          travelled(opening.origin, pointer) <= touchSlop
+            ? opening
+            : Gesture.Idle(),
+        ),
     },
     other => trackPointer(other, pointer, maybePoint, days),
   )
@@ -432,12 +436,33 @@ const releasePressing = ({
     Slot: ({ day }) =>
       Option.match(maybePoint, {
         onNone: () => stepTo(Gesture.Idle()),
-        onSome: point => following(Gesture.Idle(), draftAt(day, point.minute)),
+        onSome: point =>
+          following(
+            Gesture.Idle(),
+            Follow.OpenDraft(draftAt(day, point.minute)),
+          ),
       }),
     Event: ({ grabbed }) =>
       stepTo(kind === 'touch' ? Gesture.Lifted({ grabbed }) : Gesture.Idle()),
+    Header: () => stepTo(Gesture.Idle()),
     Month: () => stepTo(Gesture.Idle()),
   })
+
+/** A finger let go before the long press: on an empty slot it is a tap there. */
+const releaseHolding = ({
+  target,
+  maybePoint,
+}: typeof Gesture.Holding.Type): GestureStep =>
+  PressTarget.guards.Slot(target)
+    ? Option.match(maybePoint, {
+        onNone: () => stepTo(Gesture.Idle()),
+        onSome: point =>
+          following(
+            Gesture.Idle(),
+            Follow.Tap(draftAt(target.day, point.minute)),
+          ),
+      })
+    : stepTo(Gesture.Idle())
 
 /** A swipe let go at `pointer`: far enough sideways, it changes the place. */
 const releaseSwiping = (
@@ -477,10 +502,10 @@ const releaseDragging = ({
     : following(next, Follow.Drop({ grabbed, start, end }))
 }
 
-/** A pointer let go at `pointer`. A click on a slot makes a draft there, a finger's tap there puts the
- *  panel away; a drag lets its new event or its event go; a far enough swipe changes the place. A
- *  finger lets a dragged event go and keeps it lifted. Any pointer let go while an event rests lifted
- *  puts it down. */
+/** A pointer let go at `pointer`. A click on a slot makes a draft there, a finger's tap there is a
+ *  `Tap`; a drag lets its new event or its event go; a far enough swipe changes the place; a hold
+ *  let go before its end opens nothing. A finger lets a dragged event go and keeps it lifted. Any
+ *  pointer let go while an event rests lifted puts it down. */
 export const release = (
   gesture: Gesture,
   pointerId: number,
@@ -496,10 +521,7 @@ export const release = (
     Idle: idle => stepTo(idle),
     Lifted: lifted => stepTo(lifted),
     Pressing: releasePressing,
-    Holding: ({ target }) =>
-      PressTarget.guards.Slot(target)
-        ? following(Gesture.Idle(), Follow.ClosePanel())
-        : stepTo(Gesture.Idle()),
+    Holding: releaseHolding,
     Swiping: swiping => releaseSwiping(swiping, pointer),
     Creating: ({ day, start, end }) =>
       following(
@@ -507,6 +529,7 @@ export const release = (
         Follow.OpenDraft({ day, start, minutes: end - start }),
       ),
     Dragging: releaseDragging,
+    Opening: () => stepTo(Gesture.Idle()),
   })
 }
 
@@ -533,35 +556,3 @@ export const cancelPointer = (gesture: Gesture, pointerId: number): Gesture =>
   Option.contains(trackedPointer(gesture), pointerId)
     ? cancel(gesture)
     : gesture
-
-/** A finger rested long enough on the press made at `pressedAt`: on a slot it holds a new event of the
- *  default length there, which the finger can drag out and opens as a draft when it lifts; on an event
- *  it lifts it, ready to drag. */
-export const longPress = (gesture: Gesture, pressedAt: number): GestureStep => {
-  if (!Gesture.guards.Holding(gesture) || gesture.pressedAt !== pressedAt) {
-    return stepTo(gesture)
-  }
-  return Option.match(gesture.maybePoint, {
-    onNone: () => stepTo(Gesture.Idle()),
-    onSome: point =>
-      PressTarget.match<GestureStep>(gesture.target, {
-        Slot: ({ day }) => holdNewEvent(gesture, day, point),
-        Event: ({ grabbed }) =>
-          stepTo(
-            Gesture.Dragging({
-              pointerId: gesture.pointerId,
-              kind: 'touch',
-              grabbed,
-              part: 'body',
-              grabPoint: point,
-              start: grabbed.start,
-              end: grabbed.end,
-              origin: gesture.origin,
-              pointer: gesture.origin,
-            }),
-            [TickHaptic()],
-          ),
-        Month: () => stepTo(Gesture.Idle()),
-      }),
-  })
-}

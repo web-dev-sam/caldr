@@ -1,6 +1,6 @@
 # On a phone controls follow Android touch sizes
 
-- Status: accepted
+- Status: superseded by 2026-11-29-phone-month-lists-titles-and-the-check-off-box-rea
 - Date: 2026-11-28
 - Trace: omp session 01a221c8-9d61-72e4-b03f-30ae9b3c0473
 

@@ -1,20 +1,21 @@
 import { Array, Option } from 'effect'
-import { Update } from 'foldkit'
+import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
 import { type Occurrence } from '../../../backend'
+import * as Editor from '../editor'
 import {
   Follow,
   type GestureStep,
   cancel,
   cancelPointer,
   locate,
-  longPress,
   move,
   press,
   release,
   scroll,
 } from '../gesture'
+import { holdOpen, longPress } from '../hold'
 import { type Press } from '../message'
 import { type EventPart, type Model, PressTarget, ScopePrompt } from '../model'
 import { minutesFrom } from '../time'
@@ -22,7 +23,7 @@ import { type Cases, type UpdateReturn } from './cases'
 import { dismissDropNote } from './drop'
 import { closeUnchangedEditor, openDraftAt } from './editor'
 import { shownDays, shownFirstDay } from './grid'
-import { step } from './navigation'
+import { request, step } from './navigation'
 import { dropOrAsk } from './scope'
 
 /** A press on the grid. It puts away a "which occurrences?" question, so a move asking it goes
@@ -66,8 +67,10 @@ const pressEvent = (
   })
 
 /** Takes a gesture's step and does what it asks for: a draft in the panel, a swipe to the next or
- *  previous place, a dragged event saved, or the panel put away. A step that changes nothing keeps
- *  the model as it is, so a click anywhere in the window does not draw the page again. */
+ *  previous place, a dragged event saved, a finger's tap on an empty slot (a draft there with
+ *  nothing open, else the panel put away when it holds no changes), or a held day or week opened. A
+ *  step that changes nothing keeps the model as it is, so a click anywhere in the window does not
+ *  draw the page again. */
 const followGesture = (
   model: Model,
   gestureStep: GestureStep,
@@ -90,7 +93,11 @@ const followGesture = (
         Swipe: ({ direction }) => step(stepped, direction),
         Drop: ({ grabbed, start, end }) =>
           dropOrAsk(stepped, grabbed, start, end),
-        ClosePanel: () => closeUnchangedEditor(stepped),
+        Tap: ({ day, start, minutes }) =>
+          Editor.Panel.guards.Open(stepped.editor.panel)
+            ? closeUnchangedEditor(stepped)
+            : openDraftAt(stepped, day, start, minutes),
+        Open: ({ place }) => request(stepped, place),
       }),
   })
   return Update.withOutMessage(
@@ -111,8 +118,11 @@ export const gestureCases = (model: Model) =>
     PressedEvent: ({ press: pressed, occurrence, part }) =>
       pressEvent(model, pressed, occurrence, part),
 
-    PressedMonth: ({ press: pressed }) =>
-      pressGrid(model, pressed, PressTarget.Month()),
+    PressedMonth: ({ press: pressed, week }) =>
+      pressGrid(model, pressed, PressTarget.Month({ week })),
+
+    PressedDayHeader: ({ press: pressed, day }) =>
+      pressGrid(model, pressed, PressTarget.Header({ day })),
 
     CompletedLocatePress: ({ pressedAt, maybePoint }) => ({
       model: modifyFields(model, {
@@ -121,7 +131,20 @@ export const gestureCases = (model: Model) =>
     }),
 
     ReachedLongPress: ({ pressedAt }) =>
-      followGesture(model, longPress(model.gesture, pressedAt)),
+      followGesture(
+        model,
+        longPress(
+          model.gesture,
+          pressedAt,
+          Option.match(AsyncData.getData(model.grid), {
+            onNone: () => [],
+            onSome: grid => grid.days,
+          }),
+        ),
+      ),
+
+    ReachedHoldOpen: ({ pressedAt }) =>
+      followGesture(model, holdOpen(model.gesture, pressedAt)),
 
     MovedPointer: ({ pointerId, clientX, clientY, maybePoint }) =>
       followGesture(

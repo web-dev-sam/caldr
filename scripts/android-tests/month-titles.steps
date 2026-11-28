@@ -1,0 +1,12 @@
+# The month on a phone lists each day's events as one-line titles, as many as its week has room for
+# (four lines on the emulator, two of them taken by the week's all-day bars), then "+N", which opens
+# the day. Three fixed lines would have left Monday 23 November no room for its Standup ("+3").
+# scenario: week
+# route: /month/2026-11
+expect Product conference, all day
+expect Standup, 09:00
+expect 2 more on Monday, 23 November 2026
+expect 3 more on Tuesday, 24 November 2026
+expect Gym, 07:30
+tap 2 more on Monday, 23 November 2026
+expect Monday, 23 November 2026

@@ -23,6 +23,7 @@ import {
   type Model,
   PressTarget,
   ScopePrompt,
+  Screen,
   Toast,
   isShownCompleted,
 } from '../model'
@@ -37,6 +38,7 @@ import {
   today,
   weekdayAndDay,
 } from '../time'
+import { type HoldTarget } from './holdFill'
 import { type MonthDraft, monthGridView } from './monthGrid'
 import { scopeChoiceView } from './scopeChoice'
 import { drawerBackdropView, sidebarView } from './sidebar'
@@ -73,7 +75,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
         sidebarView(model, { settingsHref, transferHref, devicesHref }, h),
         drawerBackdropView(model, h),
         h.main(
-          // NOTE: on a phone the top bar's day controls sit in a bar fixed to the bottom of the
+          // NOTE: on a phone the top bar's view switch sits in a bar fixed to the bottom of the
           // screen, 3.5 rem tall above the safe area: the grid ends above it.
           [
             h.Class('relative flex min-w-0 flex-1 flex-col phone:pb-14'),
@@ -147,6 +149,11 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
                 model.editor,
               ),
               maybeDraft: monthDraftOf(model.editor, grid),
+              linesPerDay: Screen.guards.Narrow(model.screen)
+                ? Option.getOrElse(model.maybeMonthLines, () => wideMonthLines)
+                : wideMonthLines,
+              isMeasured: Screen.guards.Narrow(model.screen),
+              maybeHoldTarget: holdTargetOf(model.gesture),
             },
             h,
           )
@@ -169,6 +176,9 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
   })
 
 const noTypes: ReadonlyArray<Type> = []
+
+/** Lines a day in the month has for its events on a wide window: six weeks fit 600 pixels. */
+const wideMonthLines = 3
 
 /** Today's date on the home clock, or `''` before the clock arrives. */
 const todayOf = (model: Model): string =>
@@ -239,6 +249,7 @@ const pageTimeGridView = (
       floating: floatingOf(gesture, scopePrompt, drops, grid),
       maybeDragCursor: dragCursorOf(gesture),
       isPanelOpen: Editor.Panel.guards.Open(editor.panel),
+      maybeHoldTarget: holdTargetOf(gesture),
     },
     h,
   )
@@ -265,6 +276,15 @@ const creatingDraftOf = (gesture: Gesture): Option.Option<Draft> =>
         startMinute: gesture.start,
         endMinute: Math.min(gesture.end, minutesPerDay),
         title: '',
+      })
+    : Option.none()
+
+/** The day or week a finger's hold is opening. */
+const holdTargetOf = (gesture: Gesture): Option.Option<HoldTarget> =>
+  Gesture.guards.Opening(gesture)
+    ? Option.some({
+        date: gesture.place.date,
+        pressedAt: gesture.pressedAt,
       })
     : Option.none()
 

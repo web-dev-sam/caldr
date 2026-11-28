@@ -580,34 +580,28 @@ const expectClockRunning = (seconds: number, clockStory: () => void) =>
   )
 
 describe('the clock and the window', () => {
-  test('at / the page chooses today, in the day view on a narrow window', () => {
-    story(
-      update,
-      given(
-        modifyFields(weekShown, {
-          maybePlace: () => Option.none(),
-          screen: () => Screen.Unmeasured(),
-        }),
-      ),
-      message(Message.ChangedScreen({ screen: Screen.Narrow() })),
-      expectOutMessage(
-        OutMessage.ChoseHome({ place: { view: 'day', date: '2026-11-26' } }),
-      ),
-    )
-  })
-
-  test('at / a medium window opens the week view, as a wide one does', () => {
-    story(
-      update,
-      given(
-        modifyFields(weekShown, {
-          maybePlace: () => Option.none(),
-          screen: () => Screen.Unmeasured(),
-        }),
-      ),
-      message(Message.ChangedScreen({ screen: Screen.Medium() })),
-      expectOutMessage(
-        OutMessage.ChoseHome({ place: { view: 'week', date: '2026-11-26' } }),
+  test("at / the page chooses today's week once the clock is read, on a narrow window too", () => {
+    expectClockRunning(30, () =>
+      story(
+        update,
+        given(
+          modifyFields(weekShown, {
+            maybePlace: () => Option.none(),
+            clock: () => ClockData.Loading(),
+            screen: () => Screen.Narrow(),
+          }),
+        ),
+        message(
+          Message.SettledLoadClock({
+            request: 0,
+            result: Result.succeed(clock),
+          }),
+        ),
+        expectOutMessage(
+          OutMessage.ChoseHome({
+            place: { view: 'week', date: '2026-11-26' },
+          }),
+        ),
       ),
     )
   })

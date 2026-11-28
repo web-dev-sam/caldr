@@ -1,6 +1,6 @@
 # On a phone the day controls sit at the bottom
 
-- Status: accepted
+- Status: superseded by 2026-11-29-on-a-phone-the-view-switch-sits-at-the-bottom-and
 - Date: 2026-11-27
 - Trace: omp session 01a21e4d-accc-7352-8bbc-72e31d477cc4
 

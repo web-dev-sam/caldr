@@ -1,6 +1,7 @@
 import { Option } from 'effect'
+import { type HtmlBuilder } from 'foldkit/html'
 
-import { type Press } from '../message'
+import { type Message, type Press } from '../message'
 
 /** A pointer-down as the grid's gestures read it: a finger, or the main button of a mouse or pen. The
  *  arguments are `OnPointerDown`'s. */
@@ -21,3 +22,34 @@ export const pressOf = (
         clientY,
       })
     : Option.none()
+
+/** A finger's press, as `toMessage` makes of it; a mouse or pen pressing there starts nothing. */
+export const onFingerPress = (
+  h: HtmlBuilder<Message>,
+  toMessage: (press: Press) => Message,
+) =>
+  h.OnPointerDown(
+    (
+      pointerType,
+      button,
+      _screenX,
+      _screenY,
+      timeStamp,
+      clientX,
+      clientY,
+      pointerId,
+    ) =>
+      pointerType === 'touch'
+        ? Option.map(
+            pressOf(
+              pointerType,
+              button,
+              timeStamp,
+              clientX,
+              clientY,
+              pointerId,
+            ),
+            toMessage,
+          )
+        : Option.none(),
+  )

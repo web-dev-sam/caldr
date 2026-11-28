@@ -208,7 +208,13 @@ export const timedBlockView = (
             occurrence,
             isCompleted,
             inputs.colorOf(occurrence.typeId),
-            'top-1 left-1.5 size-3',
+            cn(
+              'pt-0.5 pl-1.5 phone:pt-px phone:pl-1',
+              inputs.grid.days.length > 1
+                ? 'pointer-coarse:h-12 pointer-coarse:w-6'
+                : 'pointer-coarse:size-12',
+            ),
+            'size-3.5 phone:size-4',
             h,
           )
         : h.empty,
@@ -243,7 +249,7 @@ export const eventButtonView = (
             isSameOccurrence(open, occurrence),
           ) && 'ring-2 ring-primary',
           className,
-          occurrence.completable && 'pl-5',
+          occurrence.completable && 'pl-6',
         ),
       ),
       h.Style({

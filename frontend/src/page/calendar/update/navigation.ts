@@ -13,7 +13,6 @@ import {
   type Model,
   type Place,
   ScopePrompt,
-  Screen,
 } from '../model'
 import { secondOf, today } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
@@ -54,7 +53,7 @@ const goTo = (model: Model, place: Place): Update.Return<Model, Message> =>
 
 /** Goes to `place` and the address follows (`RequestedPlace`), so a press that comes before the new
  *  address steps from the place already asked for. The place already there asks for nothing. */
-const request = (model: Model, place: Place): UpdateReturn =>
+export const request = (model: Model, place: Place): UpdateReturn =>
   Option.exists(model.maybePlace, current => isSamePlace(current, place))
     ? { model }
     : Update.withOutMessage(
@@ -170,28 +169,19 @@ const logTimingIfShown = (model: Model): Update.Return<Model, Message> =>
       )
     : { model }
 
-/** At `/` with the clock read and the window measured: today, in the day view on a phone-narrow
- *  window and the week view elsewhere. */
-const chooseHome = (model: Model): UpdateReturn => {
-  if (
-    Option.isSome(model.maybePlace) ||
-    Screen.guards.Unmeasured(model.screen)
-  ) {
-    return { model }
-  }
-  return Option.match(AsyncData.getData(model.clock), {
-    onNone: () => ({ model }),
-    onSome: clock => ({
-      model,
-      outMessage: OutMessage.ChoseHome({
-        place: {
-          view: Screen.guards.Narrow(model.screen) ? 'day' : 'week',
-          date: today(clock),
-        },
-      }),
-    }),
-  })
-}
+/** At `/` with the clock read: today, in the week view. */
+const chooseHome = (model: Model): UpdateReturn =>
+  Option.isSome(model.maybePlace)
+    ? { model }
+    : Option.match(AsyncData.getData(model.clock), {
+        onNone: () => ({ model }),
+        onSome: clock => ({
+          model,
+          outMessage: OutMessage.ChoseHome({
+            place: { view: 'week', date: today(clock) },
+          }),
+        }),
+      })
 
 /** The address changed to `place`, or to `/`. */
 export const showPlace = (
@@ -279,8 +269,18 @@ export const navigationCases = (model: Model) =>
         clock,
       ),
 
-    ChangedScreen: ({ screen }) =>
-      chooseHome(modifyFields(model, { screen: () => screen })),
+    ChangedScreen: ({ screen }) => ({
+      model: modifyFields(model, { screen: () => screen }),
+    }),
+
+    MeasuredMonthLines: ({ lines }) =>
+      Option.contains(model.maybeMonthLines, lines)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              maybeMonthLines: () => Option.some(lines),
+            }),
+          },
 
     // NOTE: an answer asked for before the latest save may be stale, so it is dropped; the save asked
     // again. One for a place left since still fills the cache.

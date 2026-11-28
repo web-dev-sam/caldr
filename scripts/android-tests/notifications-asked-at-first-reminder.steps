@@ -1,11 +1,13 @@
 # A fresh install (nothing granted) with an empty calendar asks nothing at the start. Saving the first
 # reminder (tomorrow 17:00, 10 minutes before) brings the question; "Don't allow" is kept, and the
-# next reminder brings no question again.
+# next reminder brings no question again. caldr opens on the week; the day view takes the long press.
+# Switched to from the week, the day keeps the week's scroll: 07:00 at y 428, 136 px an hour.
 # ask-notifications
 expect New event
 expect-no to send you notifications
+tap Day
 tap Next day
-longpress 600 1742
+longpress 600 1799
 expect Discard
 type Haircut
 key BACK
@@ -15,7 +17,7 @@ expect to send you notifications
 tap Don’t allow
 expect-permission POST_NOTIFICATIONS refused
 expect Haircut, 17:00–17:20
-longpress 600 2014
+longpress 600 2071
 expect Discard
 type Dentist
 key BACK

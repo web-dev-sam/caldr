@@ -1,6 +1,6 @@
 # A tap on the grid with a finger puts an unchanged panel away
 
-- Status: accepted
+- Status: superseded by 2026-11-29-on-a-phone-a-tap-makes-an-event-and-a-hold-opens-a
 - Date: 2026-11-28
 - Trace: omp session 01a21f8d-a6ea-7776-af12-567a22a9d83e
 
