@@ -61,6 +61,7 @@ export const init = (
     typeDeleting: TypeDeleting.Idle(),
     maybePlace,
     clock: ClockData.Loading(),
+    clockRequest: LatestRequest.none,
     screen: Screen.Unmeasured(),
     grid: Option.isSome(maybePlace) ? GridData.Loading() : GridData.Idle(),
     cache: [],
@@ -86,7 +87,7 @@ export const init = (
   return Update.combine(model, [
     stepModel => ({
       model: stepModel,
-      commands: [ListTypes(), LoadClock()],
+      commands: [ListTypes(), LoadClock({ request: LatestRequest.none })],
     }),
     ...Array.fromOption(
       Option.map(maybePlace, place => fetchGrids(around(place))),

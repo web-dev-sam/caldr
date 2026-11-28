@@ -9,7 +9,7 @@ import {
 } from 'effect'
 import { AsyncData, Dom, Subscription } from 'foldkit'
 
-import { backPresses, calendarChanges } from '../../backend'
+import { backPresses, calendarChanges, zoneChanges } from '../../backend'
 import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
 import { Message, type Shortcut } from './message'
@@ -496,13 +496,17 @@ const keyboardInsetOf = (viewport: VisualViewport): number =>
     ),
   )
 
-/** What another device changed, heard on every page, so the calendar is current when it shows. */
+/** What another device changed and a new zone, heard on every page, so the calendar is current when
+ *  it shows. */
 export const documentSubscriptions = Subscription.make<Model, Message>()(
   () => ({
     calendarChanges: Subscription.persistentEntry(
       calendarChanges.pipe(
         Stream.map(() => Message.ChangedCalendarElsewhere()),
       ),
+    ),
+    zoneChanges: Subscription.persistentEntry(
+      zoneChanges.pipe(Stream.map(clock => Message.ChangedZone({ clock }))),
     ),
   }),
 )

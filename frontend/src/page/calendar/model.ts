@@ -353,6 +353,8 @@ export const Model = Schema.Struct({
    *  view switch set it as they ask for the new address, so a second press steps from there. */
   maybePlace: Schema.Option(Place),
   clock: ClockData.schema,
+  /** Numbers the clock's reads; a zone change heard since a read makes its answer stale. */
+  clockRequest: Schema.Number,
   screen: Screen,
   grid: GridData.schema,
   /** Grids already read: the place on screen and the ones on either side of it, so the arrows show

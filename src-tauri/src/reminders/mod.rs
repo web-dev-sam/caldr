@@ -16,7 +16,6 @@ use jiff::{SignedDuration, Timestamp};
 use tauri::AppHandle;
 
 use crate::Shared;
-use crate::commands::on_worker;
 use crate::error::AppError;
 use crate::settings::DeviceState;
 
@@ -80,41 +79,6 @@ fn body(reminder: &DueReminder, read_at: Timestamp, home: &TimeZone) -> String {
         text.push_str(&place.label);
     }
     text
-}
-
-/// Asks for permission to show notifications if nobody has decided yet (Android 13 and later; the UI
-/// calls this the first time a reminder is set) and answers whether caldr may show them. The desktop
-/// needs no permission.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn ensure_notification_permission(app: AppHandle) -> Result<bool, AppError> {
-    on_worker(move || Ok(permission(&app))).await
-}
-
-#[cfg(desktop)]
-fn permission(_: &AppHandle) -> bool {
-    true
-}
-
-#[cfg(mobile)]
-fn permission(app: &AppHandle) -> bool {
-    use tauri::plugin::PermissionState;
-    use tauri_plugin_notification::NotificationExt;
-
-    let notification = app.notification();
-    let state = match notification.permission_state() {
-        Ok(PermissionState::Prompt | PermissionState::PromptWithRationale) => {
-            notification.request_permission()
-        }
-        decided => decided,
-    };
-    match state {
-        Ok(state) => state == PermissionState::Granted,
-        Err(error) => {
-            eprintln!("caldr reminders: couldn't ask to show notifications: {error}");
-            false
-        }
-    }
 }
 
 #[cfg(test)]

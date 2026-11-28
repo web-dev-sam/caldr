@@ -27,18 +27,19 @@ network, with no server.
 - `just dev`, `just android-dev`, `just apk`, `just logcat`; `just reminder-check` proves a reminder fires on
   Linux with the window closed (stand-in tray and notification server, about two minutes); `just
   startup-time` prints the release APK's cold start on the connected phone or emulator; `just
-  phone-reminder-check` proves a reminder fires on the phone with caldr swiped away and the screen off.
+  phone-reminder-check` proves a reminder fires on the phone (or the emulator) with caldr swiped away and the
+  screen off, from an exact alarm; `just emulator-reboot-check` proves it comes back after `adb reboot`.
 - `just sync-check` proves sync with two debug apps here (pairing, live in under 2 s, offline edits merged);
   `just phone-sync-check` proves an event made on the phone reaches this computer's caldr within 2 s.
 - The real app in any state, on a 1200x800 virtual display: `just shot [--dark] <png> [scenario | data
   folder] [route] [steps]` (seeded data, start route, `scripts/drive` input steps; no rebuild when nothing
   changed); `just seed <scenario> <folder>` writes a scenario alone (`empty`, `week`, `series`, `busy`,
-  `import`, `reminder`). How to reach each state: `.omp/slice-brief.md`, *Looking at the real app*.
+  `import`, `reminder`, `reminder-later`). How to reach each state: `.omp/slice-brief.md`, *Looking at the real app*.
 - The phone: `just emulator` starts the `caldr` AVD headless (emulator-5584 only, never another device) in a
   known state, `just emulator-stop` stops it. `just android-shot [--dark] <png> [scenario | data folder]
   [route] [steps]` is `just shot` on it (1080x2400; `scripts/android-drive` steps: `tap`, `longpress`,
   `swipe`, `drag`, `type`, `key`, `wait`, `shot`, `expect`, `expect-announced`, `expect-no`, `expect-clear`,
-  `expect-tick`). `just android-test` runs every steps file in `scripts/android-tests/` from a fresh
+  `expect-tick`, `zone`, `expect-permission`). `just android-test` runs every steps file in `scripts/android-tests/` from a fresh
   install: the gate for phone behaviour, minutes, so not in `just check`.
 - `just overnight <task file>...` starts an unattended orchestrator on the task files in order
   (`.omp/orchestrator.md`).

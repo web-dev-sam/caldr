@@ -638,16 +638,24 @@ describe('the clock and the window', () => {
       story(
         update,
         given(weekShown),
-        message(Message.SettledLoadClock({ result: Result.succeed(clock) })),
+        message(
+          Message.SettledLoadClock({
+            request: 0,
+            result: Result.succeed(clock),
+          }),
+        ),
         Command.expectExact(WaitForNextMinute({ seconds: 30 })),
         Command.resolve(
           WaitForNextMinute,
           Message.CompletedWaitForNextMinute(),
         ),
-        Command.expectExact(LoadClock()),
+        Command.expectExact(LoadClock({ request: 1 })),
         Command.resolve(
           LoadClock,
-          Message.SettledLoadClock({ result: Result.succeed(clock) }),
+          Message.SettledLoadClock({
+            request: 1,
+            result: Result.succeed(clock),
+          }),
         ),
         Command.expectExact(WaitForNextMinute({ seconds: 30 })),
       ),
@@ -659,16 +667,24 @@ describe('the clock and the window', () => {
       story(
         update,
         given(weekShown),
-        message(Message.SettledLoadClock({ result: Result.fail('stopped') })),
+        message(
+          Message.SettledLoadClock({
+            request: 0,
+            result: Result.fail('stopped'),
+          }),
+        ),
         Command.expectExact(WaitForNextMinute({ seconds: 0 })),
         Command.resolve(
           WaitForNextMinute,
           Message.CompletedWaitForNextMinute(),
         ),
-        Command.expectExact(LoadClock()),
+        Command.expectExact(LoadClock({ request: 1 })),
         Command.resolve(
           LoadClock,
-          Message.SettledLoadClock({ result: Result.succeed(clock) }),
+          Message.SettledLoadClock({
+            request: 1,
+            result: Result.succeed(clock),
+          }),
         ),
         model(model => {
           expect(model.clock).toEqual(ClockData.Success({ data: clock }))
@@ -685,6 +701,7 @@ describe('the clock and the window', () => {
         given(weekShown),
         message(
           Message.SettledLoadClock({
+            request: 0,
             result: Result.succeed({ ...clock, zone: 'America/New_York' }),
           }),
         ),
@@ -693,6 +710,51 @@ describe('the clock and the window', () => {
           ...refetchedWeek.map(([command]) => command),
         ),
         Command.resolveAll(...refetchedWeek),
+      ),
+    )
+  })
+
+  test('a zone change heard from the phone asks for the grids again, with no second minute wait', () => {
+    story(
+      update,
+      given(weekShown),
+      message(
+        Message.ChangedZone({ clock: { ...clock, zone: 'America/New_York' } }),
+      ),
+      model(model => {
+        expect(model.clock).toEqual(
+          ClockData.Success({ data: { ...clock, zone: 'America/New_York' } }),
+        )
+      }),
+      Command.expectExact(...refetchedWeek.map(([command]) => command)),
+      Command.resolveAll(...refetchedWeek),
+    )
+    story(
+      update,
+      given(weekShown),
+      message(Message.ChangedZone({ clock })),
+      Command.expectNone(),
+    )
+  })
+
+  test('a clock read made before a zone change is stale: the new zone stays, the minute goes on', () => {
+    const newYork = { ...clock, zone: 'America/New_York' }
+    expectClockRunning(30, () =>
+      story(
+        update,
+        given(weekShown),
+        message(Message.ChangedZone({ clock: newYork })),
+        Command.resolveAll(...refetchedWeek),
+        message(
+          Message.SettledLoadClock({
+            request: 0,
+            result: Result.succeed(clock),
+          }),
+        ),
+        model(model => {
+          expect(model.clock).toEqual(ClockData.Success({ data: newYork }))
+        }),
+        Command.expectExact(WaitForNextMinute({ seconds: 30 })),
       ),
     )
   })

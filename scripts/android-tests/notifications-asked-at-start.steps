@@ -1,0 +1,9 @@
+# A fresh install (nothing granted) whose calendar already holds a reminder in the next week, as one
+# arriving by sync does: once the page has loaded, caldr asks to show notifications, and "Allow"
+# grants it.
+# scenario: reminder
+# ask-notifications
+expect to send you notifications
+tap Allow
+expect-permission POST_NOTIFICATIONS granted
+expect-no to send you notifications

@@ -3,10 +3,14 @@
 # `scripts/phone-reminder-check`. Builds and installs the debug APK for the phone's ABI (debuggable, so
 # `run-as` can reach caldr's data folder), seeds the `reminder` scenario on this computer (one event two
 # to three minutes ahead, its reminder a minute before), copies it into the app, starts caldr once so it
-# schedules the alarm, sends it away as a swipe from recent apps does, turns the screen off with the
-# phone in deep Doze, and watches `dumpsys notification` until a minute after the reminder time.
+# schedules the alarm, checks in `dumpsys alarm` that the alarm is exact (no window, as USE_EXACT_ALARM
+# allows), sends caldr away as a swipe from recent apps does, turns the screen off with the phone in
+# deep Doze, and watches `dumpsys notification` until a minute after the reminder time.
 # The phone's own calendar is copied to ~/.local/state/caldr/phone-backups first (checked by md5) and
 # put back afterwards. Needs Android 11 or later.
+# An emulator works as well (x86_64, picked from its ABI) when no phone is connected; with a phone
+# plugged in, `ANDROID_SERIAL=emulator-5584` runs it on the `caldr` emulator (`just emulator`), whose
+# forced Doze is the system's own but not a real phone's battery-driven one.
 # ADB overrides the adb binary (default $ANDROID_HOME/platform-tools/adb).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -37,6 +41,11 @@ restore() {
         "$adb" shell am force-stop "$package" || true
         if ((had_calendar)); then
             "$adb" exec-in run-as "$package" sh -c "cat > $document" <"$backup" || true
+            # `exec-in` can return before the device has written the last bytes (the emulator does).
+            for _ in $(seq 20); do
+                [[ $(phone_md5) == "$(md5sum <"$backup" | cut -d' ' -f1)" ]] && break
+                sleep 0.1
+            done
             if [[ $(phone_md5) == "$(md5sum <"$backup" | cut -d' ' -f1)" ]]; then
                 "$adb" shell input keyevent KEYCODE_WAKEUP || true
                 "$adb" shell am start -n "$package/$activity" >/dev/null || true
@@ -62,8 +71,9 @@ trap restore EXIT
 "$adb" shell am force-stop "$package"
 copy_phone_calendar
 
-# The UI asks for this permission when a reminder is first set; a seeded calendar skips the UI.
-# Before Android 13 there is nothing to grant.
+# caldr asks for this permission once it first schedules a reminder (`just android-test` proves the
+# question); granted here, so no question waits for an answer with the screen off. Before Android 13
+# there is nothing to grant.
 "$adb" shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 
 seeded=1
@@ -73,19 +83,31 @@ echo "$seed_out"
 fire_at=$(sed -n 's/^reminder: .*, reminder at \(.*\)$/\1/p' <<<"$seed_out")
 [[ -n $fire_at ]] || { echo "The seed printed no reminder time." >&2; exit 1; }
 fire_s=$(date -u -d "$fire_at" +%s)
+# Stopped again right before its calendar is replaced: Android 17 starts an app it has just updated
+# again when it was in front, and that caldr would schedule the old calendar's reminders.
+"$adb" shell am force-stop "$package"
 # Unlike `adb shell`, `adb exec-in` quotes each argument itself: one level of quotes here.
 # The seed writes the desktop app's folder (`com.webry.caldr`); the phone's debug app has its own id.
-"$adb" exec-in run-as "$package" sh -c "cat > $document" <"$(echo "$work"/data/*/"$document")"
+seeded_file=$(echo "$work"/data/*/"$document")
+"$adb" exec-in run-as "$package" sh -c "cat > $document" <"$seeded_file"
+for _ in $(seq 20); do
+    [[ $(phone_md5) == "$(md5sum <"$seeded_file" | cut -d' ' -f1)" ]] && break
+    sleep 0.1
+done
 
 echo "Starting caldr so it schedules the reminder..."
 "$adb" shell input keyevent KEYCODE_WAKEUP
 "$adb" shell am start -W -n "$package/$activity" >/dev/null
 for _ in $(seq 20); do
-    alarm=$("$adb" shell dumpsys alarm | tr -d '\r' | grep -m1 "Alarm{.*$package" || true)
+    alarm=$(caldr_alarm "$fire_s" || true)
     [[ -n $alarm ]] && break
     sleep 1
 done
-echo "alarm: ${alarm:-none listed by dumpsys alarm after 20 s}"
+echo "alarm: ${alarm:-none at the reminder time in dumpsys alarm after 20 s}"
+if [[ -n $alarm ]] && ! exact_alarm "$alarm"; then
+    echo "FAIL: caldr's alarm is not exact (it would come late, in a window, or not before Doze ends)."
+    exit 1
+fi
 
 # Away as a swipe from recent apps does: home, then the task removed (`am stack remove` takes the task
 # id from Android 11 on: 12 and later call the launcher's removeTask, 11 removes the task's root, the
@@ -111,13 +133,6 @@ echo "swiped away: task $task removed, process $process"
 idle=1
 "$adb" shell dumpsys battery unplug
 echo "doze: $("$adb" shell dumpsys deviceidle force-idle | tr -d '\r')"
-
-# Every caldr notification in a `dumpsys notification --noredact` dump, with its title and text.
-caldr_notifications() {
-    tr -d '\r' | awk -v pkg="pkg=$package " '
-        /NotificationRecord\(/ { mine = index($0, pkg) > 0; if (mine) print }
-        mine && /android\.(title|text)=/ { print }'
-}
 
 # The phone's clock from this computer's, read once: the loop keeps time while adb is unreachable.
 phone_s=$("$adb" shell date +%s | tr -d '\r')
@@ -153,7 +168,7 @@ elif ((!reachable)); then
 else
     echo "FAIL: no notification from caldr a minute after the reminder was due ($(clock "$fire_s"))."
     echo "  alarm when scheduled: ${alarm:-none listed}"
-    now_alarm=$("$adb" shell dumpsys alarm | tr -d '\r' | grep -m1 "Alarm{.*$package" || true)
+    now_alarm=$(caldr_alarm || true)
     echo "  now in dumpsys alarm: ${now_alarm:-none}"
     exit 1
 fi

@@ -145,7 +145,7 @@ decision +title:
 shot *args:
     scripts/shot "$@"
 
-# A calendar to look at in a data folder: empty, week, series, busy, import, reminder (see
+# A calendar to look at in a data folder: empty, week, series, busy, import, reminder, reminder-later (see
 # crates/store/examples/seed/main.rs). The folder must hold no calendar yet.
 seed scenario data:
     cargo run --quiet -p caldr-store --example seed -- "{{ scenario }}" "{{ data }}"
@@ -194,9 +194,15 @@ startup-time runs="5":
     scripts/startup-time "{{ runs }}"
 
 # Installs the debug APK and seeds the `reminder` scenario into it (the phone's calendar is copied off and put back).
-# A reminder fires on the phone (USB) with caldr swiped away and the screen off; about three minutes.
+# A reminder fires on the phone (USB) with caldr swiped away and the screen off, from an exact alarm; about three
+# minutes. On the emulator too: `ANDROID_SERIAL=emulator-5584 just phone-reminder-check` when a phone is plugged in.
 phone-reminder-check:
     scripts/phone-reminder-check
+
+# On the `caldr` emulator: a reminder scheduled before `adb reboot` comes back as the same exact alarm and fires,
+# with caldr not opened after the reboot; the emulator is set back to its known state. About six minutes.
+emulator-reboot-check:
+    scripts/emulator-reboot-check
 
 # M5's done-when with two debug apps on this computer, each on its own virtual display and data folder: B
 # pairs by typing A's code, an event made on A shows on B within 2 s, then edits on both sides with B

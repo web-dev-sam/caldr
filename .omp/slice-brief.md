@@ -53,6 +53,7 @@ changed). Never write your own seeder or input script; extend `just seed` or `sc
   - `busy`: 50 events over this week and the next (`just nav-timing` uses it).
   - `import`: the synthetic Google export imported.
   - `reminder`: one event a few minutes ahead with a reminder (`just reminder-check`).
+  - `reminder-later`: the same five to six minutes ahead (`just emulator-reboot-check`).
   An existing folder is used as is; the app saves into it, so a second shot continues where one ended.
 - Route: `/week/2026-11-23`, `/day/…`, `/month/2026-11`, `/import`, `/settings` (default `/`, today's
   week). Debug builds only read it (`CALDR_DEV_ROUTE`).
@@ -87,7 +88,9 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
   `expect-announced <text>` (a screen reader's line drawn nowhere, e.g. the `sr-only` status),
   `expect-no <text>` and `expect-clear <text>` (nothing of the page drawn over it, e.g. a field under a
   sticky bar) (in the accessibility tree `uiautomator dump` gives, up to 10 s), `expect-tick` (one
-  haptic tick no earlier `expect-tick` counted, in `dumpsys vibrator_manager`). Every `shot` waits until
+  haptic tick no earlier `expect-tick` counted, in `dumpsys vibrator_manager`), `zone <IANA name>` (the
+  phone's zone changed while caldr runs; the first zone comes back after the steps), `expect-permission
+  POST_NOTIFICATIONS granted | refused` (from `dumpsys package`). Every `shot` waits until
   the screen is still (a blinking caret counts as still). The on-screen keyboard often does not show in
   a shot, though it is up: the page's layout above it shows where it is.
 - `--dark`: the system's night mode.
@@ -103,7 +106,9 @@ Keys reach the page only once it has focus, so use the touch path:
 - month, dark: `just android-shot --dark /tmp/x.png series / 'tap Month'`.
 
 A steps file with `expect` is a test: `just android-test` runs every `scripts/android-tests/*.steps` from a
-fresh install, `# scenario: week`, `# route: /…` and `# dark` comment lines on top choosing its start.
+fresh install, `# scenario: week`, `# route: /…` and `# dark` comment lines on top choosing its start;
+`# ask-notifications` leaves the notifications permission ungranted, so caldr asks as on a person's phone
+(the steps answer: `tap Allow`). `expect` and `tap <text>` reach system dialogs too.
 
 Look at every PNG you take, and fix what looks wrong.
 

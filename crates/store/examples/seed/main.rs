@@ -13,6 +13,8 @@
 //! - `import`: the synthetic Google export (`crates/ics/tests/data`) imported.
 //! - `reminder`: one event two to three minutes ahead with a reminder a minute before, for
 //!   `just reminder-check`.
+//! - `reminder-later`: the same five to six minutes ahead, for `just emulator-reboot-check` (room for
+//!   a reboot before the reminder).
 
 mod scenarios;
 
@@ -28,7 +30,7 @@ use jiff::{Span, Timestamp};
 
 /// The app's bundle identifier: its data folder's name under `XDG_DATA_HOME`.
 const APP_FOLDER: &str = "com.webry.caldr";
-const SCENARIOS: &str = "empty, week, series, busy, import, reminder";
+const SCENARIOS: &str = "empty, week, series, busy, import, reminder, reminder-later";
 
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 
@@ -63,6 +65,7 @@ fn run(scenario: &str, data: &Path) -> Result<()> {
         "busy" => scenarios::busy,
         "import" => scenarios::import,
         "reminder" => scenarios::reminder,
+        "reminder-later" => scenarios::reminder_later,
         other => return Err(format!("no scenario {other:?}; scenarios: {SCENARIOS}").into()),
     };
     let folder = data.join(APP_FOLDER);

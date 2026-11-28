@@ -1,0 +1,10 @@
+# The phone's zone changes while caldr shows the week, as on arriving from a flight: the events move
+# to the new zone's clock within seconds, and back when the zone changes back. Design review is at
+# 14:00 in Amsterdam, 08:00 in New York.
+# scenario: week
+tap Week
+expect Design review, 14:00
+zone America/New_York
+expect Design review, 08:00
+zone Europe/Amsterdam
+expect Design review, 14:00

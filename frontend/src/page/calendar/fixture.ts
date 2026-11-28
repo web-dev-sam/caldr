@@ -60,6 +60,7 @@ export const home: Type = {
 export const gridAtRest = {
   maybePlace: Option.none(),
   clock: ClockData.Loading(),
+  clockRequest: 0,
   screen: Screen.Wide(),
   grid: GridData.Idle(),
   cache: [],

@@ -96,8 +96,14 @@ export const Message = defineMessageUnion({
    *  open: puts away what is on top. */
   PressedBack: {},
 
-  SettledLoadClock: { result: Schema.Result(Clock, Schema.String) },
+  /** `request`: the read's number (see `Model.clockRequest`). */
+  SettledLoadClock: {
+    request: Schema.Number,
+    result: Schema.Result(Clock, Schema.String),
+  },
   CompletedWaitForNextMinute: {},
+  /** Android: the phone's zone changed while caldr runs; `clock` is on the new zone. */
+  ChangedZone: { clock: Clock },
   /** The window's width (narrow, medium or wide), as the calendar starts listening and whenever a
    *  resize crosses a line. */
   ChangedScreen: { screen: Screen },

@@ -83,6 +83,13 @@ impl Shared {
         self.changed.notify_one();
     }
 
+    /// The home zone changed: the reminders follow it (an all-day event starts at the zone's
+    /// midnight).
+    #[cfg(target_os = "android")]
+    fn rezoned(&self) {
+        self.changed.notify_one();
+    }
+
     /// From now on, every change is pushed through `engine`.
     fn attach_sync(&self, engine: Engine) {
         let _ = self.sync.set(engine);
@@ -125,6 +132,9 @@ pub fn run() {
     // permission.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(sync::plugin());
+    // The zone changing while caldr runs, from the system's broadcast; the APEX's zone database.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(zones::plugin());
     // The haptic tick of the grid's gestures, from the activity's own haptic feedback.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(haptic::plugin());

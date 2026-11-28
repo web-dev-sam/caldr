@@ -8,11 +8,13 @@
 //! notification plugin's: each notification therefore names its icon itself, so both paths look alike.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use caldr_core::next_reminders;
 use jiff::{SignedDuration, Timestamp};
 use tauri::plugin::{PluginHandle, TauriPlugin};
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, Wry};
 
 use super::alarms::{self, Pending, Scheduled};
@@ -31,7 +33,7 @@ const RETRY: Duration = Duration::from_secs(60);
 struct Alarms(PluginHandle<Wry>);
 
 /// The second handle on the notification plugin's Kotlin class; registered after the notification
-/// plugin.
+/// plugin. Also hears the page load, which the question to show notifications waits for.
 pub(crate) fn plugin() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("caldr-reminders")
         .setup(|app, api| {
@@ -39,6 +41,14 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
                 api.register_android_plugin("app.tauri.notification", "NotificationPlugin")?;
             app.manage(Alarms(handle));
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Finished
+                && !ASK.page_loaded.swap(true, Ordering::SeqCst)
+            {
+                let app = webview.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || ask_to_notify(&app));
+            }
         })
         .build()
 }
@@ -106,6 +116,52 @@ fn reschedule(app: &AppHandle, shared: &Shared) -> Result<(), String> {
                 serde_json::json!({ "notifications": notifications }),
             )
             .map_err(|error| format!("batch: {error}"))?;
+        ASK.scheduled.store(true, Ordering::SeqCst);
+        // Its own worker: the question waits for the person, the reminders must not.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || ask_to_notify(&app));
     }
     Ok(())
+}
+
+/// When the question to show notifications may come, and whether it came.
+struct Ask {
+    /// caldr's page has loaded: the question never covers a blank screen.
+    page_loaded: AtomicBool,
+    /// A reminder is scheduled: there is something to show.
+    scheduled: AtomicBool,
+    /// Asked, being asked, or decided already: never again while caldr runs.
+    settled: AtomicBool,
+}
+
+static ASK: Ask = Ask {
+    page_loaded: AtomicBool::new(false),
+    scheduled: AtomicBool::new(false),
+    settled: AtomicBool::new(false),
+};
+
+/// Asks to show notifications (Android 13 and later) the first time caldr has scheduled a reminder
+/// and shows its page, so the question comes with something to show: a reminder just set, or a
+/// calendar arriving with reminders. Only a question never asked: after "Don't allow", Android's
+/// settings decide, and caldr does not nag. Waits for the answer.
+fn ask_to_notify(app: &AppHandle) {
+    use tauri::plugin::PermissionState;
+    use tauri_plugin_notification::NotificationExt;
+
+    // SeqCst: the page load and the pass each set their flag, then read the other's; one sees both.
+    if !(ASK.page_loaded.load(Ordering::SeqCst) && ASK.scheduled.load(Ordering::SeqCst))
+        || ASK.settled.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let notification = app.notification();
+    let answered = match notification.permission_state() {
+        Ok(PermissionState::Prompt) => notification.request_permission().map(|_| ()),
+        decided => decided.map(|_| ()),
+    };
+    if let Err(error) = answered {
+        // The next pass tries again.
+        ASK.settled.store(false, Ordering::SeqCst);
+        eprintln!("caldr reminders: couldn't ask to show notifications: {error}");
+    }
 }

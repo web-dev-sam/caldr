@@ -50,7 +50,6 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::settings::set_close_to_tray,
         crate::settings::set_start_at_login,
         crate::settings::set_maps,
-        crate::reminders::ensure_notification_permission,
         crate::transfer::choose_import_file,
         crate::transfer::import_file,
         crate::transfer::export_to,
@@ -127,24 +126,32 @@ async fn restore_type(shared: State<'_, Shared>, id: TypeId) -> Result<(), AppEr
 }
 
 /// The time on the home zone's clock, and that zone: where new events are set.
-#[derive(Debug, Serialize, specta::Type)]
+#[derive(Clone, Debug, Serialize, specta::Type)]
 pub(crate) struct Clock {
     now: DateTime,
     zone: TimeZoneName,
 }
 
-/// The clock and the home zone, which is the system's zone for now.
+/// The clock and the home zone, which is the system's zone for now. The system's zone is read afresh
+/// (jiff keeps it five minutes): the page asks every minute, so a new zone shows within one even where
+/// nothing announces it (the desktop; Android announces it, see `zones`).
 #[tauri::command]
 #[specta::specta]
 async fn now_and_zone() -> Result<Clock, AppError> {
     on_worker(|| {
-        let (zone, home) = zones::home();
-        Ok(Clock {
-            now: Timestamp::now().to_zoned(home).datetime(),
-            zone,
-        })
+        jiff::tz::reset_system_time_zone_cache();
+        Ok(clock())
     })
     .await
+}
+
+/// The time now on the home zone's clock, and that zone.
+pub(crate) fn clock() -> Clock {
+    let (zone, home) = zones::home();
+    Clock {
+        now: Timestamp::now().to_zoned(home).datetime(),
+        zone,
+    }
 }
 
 /// The day, week or month view around `date`, on the home zone's clock. With `draft`, the new event

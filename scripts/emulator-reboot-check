@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# A reminder scheduled before a reboot still fires after it, with caldr never opened again:
+# `scripts/emulator-reboot-check`, on the `caldr` emulator only. Installs the debug APK fresh (the
+# notifications permission granted), seeds `reminder-later` (one event five to six minutes ahead, its
+# reminder a minute before), starts caldr once so it schedules the exact alarm, goes home (no
+# force-stop: a stopped app gets no BOOT_COMPLETED), reboots with `adb reboot`, and puts the emulator
+# back in its known state (`scripts/emulator`). Then the alarm must be in `dumpsys alarm` again, exact
+# and at the same time (re-armed by the notification plugin's boot receiver from its store), and the
+# notification must show by a minute after the reminder time. caldr is force-stopped at the end, which
+# cancels the alarm. About six minutes.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+source scripts/android-env
+source scripts/android-app
+# caldr_alarm, exact_alarm and caldr_notifications read the device adb is pinned to.
+export ANDROID_SERIAL=$emulator_serial
+
+scripts/emulator
+work=$(mktemp -d /tmp/caldr-reboot-check.XXXXXX)
+trap 'emu shell am force-stop "$package" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+apk=$(ANDROID_APK_LOG="$work/build.log" scripts/android-apk)
+
+seeded=$(TZ=Europe/Amsterdam cargo run --quiet -p caldr-store --example seed -- reminder-later "$work/data")
+fire_at=$(sed -n 's/^reminder: .*, reminder at \(.*\)$/\1/p' <<<"$seeded")
+[[ -n $fire_at ]] || { echo "The seed printed no reminder time." >&2; exit 1; }
+fire_s=$(date -u -d "$fire_at" +%s)
+clock() { date -d "@$1" +%H:%M:%S; }
+
+fresh_install "$apk"
+put_calendar "$(calendar_folder "$work/data")"
+launch "" false
+for _ in $(seq 20); do
+    before=$(caldr_alarm "$fire_s" || true)
+    [[ -n $before ]] && break
+    sleep 1
+done
+[[ -n $before ]] || { echo "FAIL: caldr scheduled no alarm at the reminder time within 20 s of its start."; exit 1; }
+exact_alarm "$before" || { echo "FAIL: caldr's alarm is not exact: $before"; exit 1; }
+echo "before the reboot: $before"
+emu shell input keyevent KEYCODE_HOME
+# The package manager writes that caldr has been launched about 10 s later; rebooting before that
+# brings caldr back as never launched, hence stopped, and a stopped app gets no BOOT_COMPLETED (seen:
+# `notLaunched=true` after the reboot). A person's phone is long past this.
+sleep 15
+
+echo "Rebooting..."
+emu reboot
+# Until the old system is gone, so the wait below is for the new boot.
+for _ in $(seq 60); do
+    [[ $(emu shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]] || break
+    sleep 1
+done
+emu wait-for-device
+scripts/emulator
+
+# The boot receiver runs once the user is unlocked, a few seconds after the boot.
+after=
+for _ in $(seq 60); do
+    after=$(caldr_alarm "$fire_s" || true)
+    [[ -n $after ]] && break
+    sleep 1
+done
+[[ -n $after ]] || { echo "FAIL: caldr's alarm at the reminder time is not back a minute after the reboot."; exit 1; }
+echo "after the reboot:  $after"
+exact_alarm "$after" || { echo "FAIL: caldr's alarm came back inexact."; exit 1; }
+
+deadline=$((fire_s + 60))
+echo "Waiting for the reminder due at $(clock "$fire_s"), until $(clock "$deadline")..."
+while :; do
+    seen=$(emu shell dumpsys notification --noredact | caldr_notifications || true)
+    [[ -n $seen ]] && break
+    (($(date +%s) <= deadline)) || break
+    sleep 5
+done
+if [[ -z $seen ]]; then
+    echo "FAIL: no notification from caldr a minute after the reminder was due ($(clock "$fire_s"))."
+    exit 1
+fi
+echo "PASS: the reminder came after the reboot at $(date +%H:%M:%S) (due $(clock "$fire_s")), caldr not opened since:"
+sed 's/^ */  /' <<<"$seen"

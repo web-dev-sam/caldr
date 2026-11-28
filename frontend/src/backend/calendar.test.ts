@@ -11,7 +11,6 @@ import {
   deleteEvent,
   deleteOccurrence,
   editOccurrence,
-  ensureNotificationPermission,
   exportTo,
   findOccurrence,
   importFile,
@@ -169,15 +168,6 @@ describe('calendar backend', () => {
       ),
     ).resolves.toBe(
       'Type how long before the reminder comes as a whole number.',
-    )
-  })
-
-  test('asking to show notifications answers whether caldr may', async () => {
-    mockIPC(command =>
-      command === 'ensure_notification_permission' ? true : undefined,
-    )
-    await expect(Effect.runPromise(ensureNotificationPermission)).resolves.toBe(
-      true,
     )
   })
 

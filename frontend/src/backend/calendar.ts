@@ -211,6 +211,13 @@ export const restoreType = (id: string) =>
 
 export const nowAndZone = call(Clock, () => commands.nowAndZone())
 
+/** Android: the clock on the new zone each time the phone's zone changes while caldr runs (a trip).
+ *  Elsewhere a new zone shows in `nowAndZone`'s next answer. */
+export const zoneChanges: Stream.Stream<Clock> = heard(
+  'zone-changed',
+  Schema.decodeUnknownOption(Clock),
+)
+
 /** The day, week or month around `date` (`YYYY-MM-DD`), laid out by Rust. */
 export const occurrences = (view: GridView, date: string) =>
   call(TimeGrid, () => commands.occurrences(view, date, null))
@@ -324,12 +331,6 @@ export const setStartAtLogin = (isOn: boolean) =>
 /** Chooses where "Open in maps" shows a place. */
 export const setMaps = (maps: MapsChoice) =>
   call(Settings, () => commands.setMaps(maps))
-
-/** Asks to show notifications if nobody decided yet (Android 13+; call it the first time a reminder
- *  is set) and answers whether caldr may show them; the desktop always may. */
-export const ensureNotificationPermission = call(Schema.Boolean, () =>
-  commands.ensureNotificationPermission(),
-)
 
 /** Opens the system's file picker for a `.ics` file or Google's export `.zip`: its path (on Android a
  *  `content://` address to import right away), or `null` when nothing was picked. */

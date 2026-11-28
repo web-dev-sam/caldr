@@ -1,0 +1,26 @@
+# A fresh install (nothing granted) with an empty calendar asks nothing at the start. Saving the first
+# reminder (tomorrow 17:00, 10 minutes before) brings the question; "Don't allow" is kept, and the
+# next reminder brings no question again.
+# ask-notifications
+expect New event
+expect-no to send you notifications
+tap Next day
+longpress 600 1590
+expect Discard
+type Haircut
+key BACK
+tap Before
+tap Save
+expect to send you notifications
+tap Don’t allow
+expect-permission POST_NOTIFICATIONS refused
+expect Haircut, 17:00–17:20
+longpress 600 1844
+expect Discard
+type Dentist
+key BACK
+tap Before
+tap Save
+expect Dentist, 19:00–19:20
+wait 3000
+expect-no to send you notifications

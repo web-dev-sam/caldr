@@ -2,11 +2,12 @@ import { Array, Option, Result } from 'effect'
 import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
-import { type GridView } from '../../../backend'
+import { type Clock, type GridView } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { LoadClock, LogNavTiming, WaitForNextMinute } from '../command'
 import { type Message, OutMessage, type Shortcut } from '../message'
 import {
+  ClockData,
   Gesture,
   GridData,
   type Model,
@@ -206,48 +207,77 @@ export const showPlace = (
         : goTo(model, place),
   })
 
+/** Shows `clock`. The grids are laid out on the home zone's clock, so a new zone (a trip) asks for
+ *  them again. */
+const showClock = (model: Model, clock: Clock): UpdateReturn => {
+  const home = chooseHome(
+    modifyFields(model, { clock: () => ClockData.Success({ data: clock }) }),
+  )
+  const isNewZone = Option.exists(
+    AsyncData.getData(model.clock),
+    shown => shown.zone !== clock.zone,
+  )
+  return Update.withOutMessage(
+    isNewZone ? refetch(home.model) : { model: home.model },
+    home.outMessage,
+  )
+}
+
 /** The clock, the window, the grid's loads, and what moves the calendar: the arrows, Today, the view
  *  switch and the keyboard. */
 export const navigationCases = (model: Model) =>
   ({
-    // NOTE: the grids are laid out on the home zone's clock, so a new zone (a trip) asks for them again.
-    // A failed read is tried again a minute later, so one failure does not stop the clock.
-    SettledLoadClock: ({ result }) => {
-      const home = chooseHome(
-        modifyFields(model, { clock: AsyncData.settle(result) }),
-      )
+    // NOTE: every answer arms the next minute's wait, a failed or stale one too, so the clock never
+    // stops; a failed read is tried again a minute later. An answer to a read made before a zone
+    // change was heard is stale: it would bring the old zone back.
+    SettledLoadClock: ({ request, result }) => {
+      const nextMinute = WaitForNextMinute({
+        seconds: Result.match(result, {
+          onFailure: () => 0,
+          onSuccess: clock => secondOf(clock.now),
+        }),
+      })
+      if (!LatestRequest.isLatest(model.clockRequest, request)) {
+        return { model, commands: [nextMinute] }
+      }
       return Result.match(result, {
-        onFailure: () =>
-          Update.withOutMessage(
-            {
-              model: home.model,
-              commands: [WaitForNextMinute({ seconds: 0 })],
-            },
-            home.outMessage,
-          ),
-        onSuccess: clock => {
-          const isNewZone = Option.exists(
-            AsyncData.getData(model.clock),
-            shown => shown.zone !== clock.zone,
+        onFailure: () => {
+          const home = chooseHome(
+            modifyFields(model, { clock: AsyncData.settle(result) }),
           )
-          const settled = isNewZone
-            ? refetch(home.model)
-            : { model: home.model }
+          return Update.withOutMessage(
+            { model: home.model, commands: [nextMinute] },
+            home.outMessage,
+          )
+        },
+        onSuccess: clock => {
+          const shown = showClock(model, clock)
           return Update.withOutMessage(
             {
-              model: settled.model,
-              commands: [
-                WaitForNextMinute({ seconds: secondOf(clock.now) }),
-                ...(settled.commands ?? []),
-              ],
+              model: shown.model,
+              commands: [nextMinute, ...(shown.commands ?? [])],
             },
-            home.outMessage,
+            shown.outMessage,
           )
         },
       })
     },
 
-    CompletedWaitForNextMinute: () => ({ model, commands: [LoadClock()] }),
+    CompletedWaitForNextMinute: () => {
+      const request = LatestRequest.next(model.clockRequest)
+      return {
+        model: modifyFields(model, { clockRequest: () => request }),
+        commands: [LoadClock({ request })],
+      }
+    },
+
+    // NOTE: the minute's wait already runs; this answer arms no second one. A read still on its way
+    // becomes stale.
+    ChangedZone: ({ clock }) =>
+      showClock(
+        modifyFields(model, { clockRequest: LatestRequest.next }),
+        clock,
+      ),
 
     ChangedScreen: ({ screen }) =>
       chooseHome(modifyFields(model, { screen: () => screen })),

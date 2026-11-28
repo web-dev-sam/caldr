@@ -66,3 +66,30 @@ pick_device() {
     esac
     return 1
 }
+
+# The reminder checks' views of the device ANDROID_SERIAL names (adb reads it):
+
+# caldr's next alarm, or with `$1` (seconds since the epoch) its alarm at that time: the line of
+# `dumpsys alarm` with its time, window, exactAllowReason and flags, e.g. `type=RTC_WAKEUP
+# origWhen=2026-11-28 02:47:00.000 window=0 exactAllowReason=policy_permission ...`; empty when there
+# is none.
+caldr_alarm() {
+    # Reads the dump to its end: an early exit would fail the pipeline under `pipefail`.
+    "$adb" shell dumpsys alarm | tr -d '\r' | awk -v owner=" $package}" -v at="${1:+ origWhen ${1}000 }" '
+        /Alarm\{/ { mine = !found && index($0, owner) > 0 && (at == "" || index($0, at) > 0); next }
+        mine && /origWhen=/ { sub(/^ */, ""); print; found = 1; mine = 0 }'
+}
+
+# Whether alarm line `$1` (caldr_alarm) is exact: no window, and (Android 12 and later say why it may
+# be) allowed: `policy_permission` for USE_EXACT_ALARM or SCHEDULE_EXACT_ALARM.
+exact_alarm() {
+    [[ $1 == *" window=0 "* && $1 != *exactAllowReason=none* ]]
+}
+
+# Every caldr notification in a `dumpsys notification --noredact` dump on stdin, with its title and
+# text.
+caldr_notifications() {
+    tr -d '\r' | awk -v pkg="pkg=$package " '
+        /NotificationRecord\(/ { mine = index($0, pkg) > 0; if (mine) print }
+        mine && /android\.(title|text)=/ { print }'
+}

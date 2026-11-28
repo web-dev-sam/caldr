@@ -18,7 +18,11 @@ export const commands = {
 	/**  Deletes type `id` with its events, undoably (`restore_type`); the last type is refused. */
 	deleteType: (id: TypeId, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_type", { id }, options),
 	restoreType: (id: TypeId, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_type", { id }, options),
-	/**  The clock and the home zone, which is the system's zone for now. */
+	/**
+	 *  The clock and the home zone, which is the system's zone for now. The system's zone is read afresh
+	 *  (jiff keeps it five minutes): the page asks every minute, so a new zone shows within one even where
+	 *  nothing announces it (the desktop; Android announces it, see `zones`).
+	 */
 	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
 	/**
 	 *  The day, week or month view around `date`, on the home zone's clock. With `draft`, the new event
@@ -82,12 +86,6 @@ export const commands = {
 	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_start_at_login", { on }, options),
 	/**  Where "Open in maps" shows a place. Answers every setting. */
 	setMaps: (maps: MapsChoice, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_maps", { maps }, options),
-	/**
-	 *  Asks for permission to show notifications if nobody has decided yet (Android 13 and later; the UI
-	 *  calls this the first time a reminder is set) and answers whether caldr may show them. The desktop
-	 *  needs no permission.
-	 */
-	ensureNotificationPermission: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ensure_notification_permission", undefined, options),
 	/**
 	 *  Opens the system's file picker for a `.ics` file or Google's export `.zip`; answers its path
 	 *  (on Android a `content://` URI, readable for a while only), or `None` when nothing was picked.

@@ -283,11 +283,21 @@ pub fn import(seed: &mut Seed) -> Result<()> {
 /// "Dentist" at "Dentist street 1", starting two to three minutes from now (the next whole minute
 /// after two) on the UTC clock, with its own reminder a minute before.
 pub fn reminder(seed: &mut Seed) -> Result<()> {
+    reminder_in(seed, 3)
+}
+
+/// As [`reminder`], starting five to six minutes from now: room for a reboot before the reminder.
+pub fn reminder_later(seed: &mut Seed) -> Result<()> {
+    reminder_in(seed, 6)
+}
+
+/// "Dentist" `minutes` from now cut to the whole minute (`minutes - 1` to `minutes` away), with its
+/// reminder a minute before.
+fn reminder_in(seed: &mut Seed, minutes: i64) -> Result<()> {
     let kind = seed.kind("Health")?;
-    // Minutes are whole on the clock: three minutes on, cut to the minute, is two to three away.
     let start = seed
         .now
-        .checked_add(SignedDuration::from_mins(3))?
+        .checked_add(SignedDuration::from_mins(minutes))?
         .to_zoned(jiff::tz::TimeZone::UTC);
     seed.add(EventInput {
         when: WhenInput::Timed {

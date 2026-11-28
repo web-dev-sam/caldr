@@ -34,12 +34,15 @@ import { minutesPerDay } from './time'
 
 // COMMAND
 
+/** Reads the clock; `request` comes back with the answer (`Model.clockRequest`). */
 export const LoadClock = Command.define('LoadClock', {
+  args: { request: Schema.Number },
   messages: [Message.SettledLoadClock],
-  execute: nowAndZone.pipe(
-    Effect.result,
-    Effect.map(result => Message.SettledLoadClock({ result })),
-  ),
+  execute: ({ request }) =>
+    nowAndZone.pipe(
+      Effect.result,
+      Effect.map(result => Message.SettledLoadClock({ request, result })),
+    ),
 })
 
 /** Sleeps until the minute on the clock turns, `seconds` being how far into this minute it is. */
