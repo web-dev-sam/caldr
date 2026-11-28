@@ -225,3 +225,37 @@ fn bytes_that_are_no_chunk_are_refused() {
         assert!(check(&with_chunks(vec![bytes])).is_err());
     }
 }
+
+/// Automerge asserts that only an actor's first change names an author: a later change carrying
+/// author bytes would panic the receiver, so it is refused before Automerge sees it.
+#[test]
+fn an_author_on_a_later_change_is_refused() {
+    let mut sender = AutoCommit::new();
+    sender.put(ROOT, "first", 1_u64).unwrap();
+    sender.commit();
+    sender.put(ROOT, "second", 2_u64).unwrap();
+    let changes = sender.get_changes(&[]);
+    let mut later = changes[1].decode();
+    assert_eq!(later.seq, 2);
+    // Footer kind 1 (author), one byte long, the byte itself.
+    later.extra_bytes = vec![1, 1, b'x'];
+    let later = automerge::Change::from(later);
+    let message = with_chunks(vec![
+        changes[0].raw_bytes().to_vec(),
+        later.raw_bytes().to_vec(),
+    ]);
+    if check(&message).is_ok() {
+        let mut receiver = AutoCommit::new();
+        receiver
+            .sync()
+            .receive_sync_message(&mut State::new(), message)
+            .unwrap();
+        panic!("passed the guard, and Automerge took it");
+    }
+
+    // The first change may name one, as Automerge's own `set_author` writes.
+    let mut first = changes[0].decode();
+    first.extra_bytes = vec![1, 1, b'x'];
+    let first = automerge::Change::from(first);
+    assert!(check(&with_chunks(vec![first.raw_bytes().to_vec()])).is_ok());
+}

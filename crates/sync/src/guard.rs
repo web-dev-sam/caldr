@@ -35,6 +35,8 @@ const COMPRESSED_CHANGE: u8 = 2;
 /// A column holding compressed data, in a document chunk's column spec.
 const DEFLATED: u64 = 0b1000;
 const HASH_LEN: usize = 32;
+/// The footer kind Automerge reads a change's extra bytes as an author by.
+const AUTHOR_FOOTER: u64 = 1;
 
 /// Refuses a message Automerge could crash or stall on.
 pub(crate) fn check(message: &Message) -> Result<(), SyncError> {
@@ -141,7 +143,9 @@ fn check_document(data: &[u8], budget: &mut u64) -> Result<(), SyncError> {
 }
 
 /// A change chunk's data (a compressed change's, once inflated): its dependencies, actor, numbers,
-/// message and other actors, then its op column specs. Its columns are never compressed.
+/// message and other actors, its op column specs and columns (never compressed), then extra bytes.
+/// Extra bytes Automerge reads as an author (footer kind 1) are only allowed on an actor's first
+/// change: on a later one Automerge asserts and panics.
 fn check_change(data: &[u8]) -> Result<(), SyncError> {
     let mut rest = data;
     let dependencies = leb128(&mut rest)?;
@@ -153,8 +157,9 @@ fn check_change(data: &[u8]) -> Result<(), SyncError> {
     )?;
     let actor = leb128(&mut rest)?;
     take(&mut rest, actor)?;
-    // Its sequence number, first op and time.
-    for _ in 0..3 {
+    let seq = leb128(&mut rest)?;
+    // Its first op and time.
+    for _ in 0..2 {
         leb128(&mut rest)?;
     }
     let message = leb128(&mut rest)?;
@@ -163,7 +168,12 @@ fn check_change(data: &[u8]) -> Result<(), SyncError> {
         let length = leb128(&mut rest)?;
         take(&mut rest, length)?;
     }
-    column_specs(&mut rest)?;
+    for (_, length) in column_specs(&mut rest)? {
+        take(&mut rest, length)?;
+    }
+    if seq != 1 && leb128(&mut rest).is_ok_and(|footer| footer == AUTHOR_FOOTER) {
+        return Err(bad("an author on a change after an actor's first"));
+    }
     Ok(())
 }
 

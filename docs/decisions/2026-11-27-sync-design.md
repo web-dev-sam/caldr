@@ -59,7 +59,8 @@ message, so nothing crosses after a switch.
 **Untrusted input.** Before Automerge sees a peer's message: Bloom filters are checked (one with no
 bits divides by zero, release builds abort on panic), hash lists are short with no hash twice (one
 asked for twice panics), columns per chunk are few, compressed data must inflate within a bound,
-and bundles are refused (Automerge's sync never sends one, and inflates its columns unchecked).
+and bundles are refused (Automerge's sync never sends one, and inflates its columns unchecked), as
+is an author on any change but an actor's first (Automerge asserts it is the first and panics).
 After a merge, the root maps must be the same, types must list and touched events read; otherwise
 the merge is undone (the saved file read again: at 10 000 events 230 ms against 720 ms rebuilding
 from changes) before it is saved or passed on. Messages are at most 16 MiB, with 30 s at most
