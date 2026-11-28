@@ -1,0 +1,54 @@
+# Sourced by scripts/sync-check and scripts/sync-emulator-check from the repository root: debug caldr
+# instances on this computer, each on a 1200x800 virtual display of its own (X11, software rendering)
+# with its own private session bus (scripts/session-bus.conf), config and data folder under
+# `$work/<name>`. The sourcing script sets `work`, declares `declare -A display app_pid` and defines
+# `fail <why>`. Every instance listens on every network: the first gets port 47100 unless another
+# caldr here holds it, the next any free one; each logs its port to `$work/<name>/app.log`.
+
+# Until `$2...` succeeds, at most `$1` seconds; answers whether it did.
+wait_until() {
+    local deadline=$((SECONDS + $1))
+    shift
+    until "$@"; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.1
+    done
+}
+
+# A virtual display for instance `$1`, a config folder of its own (light theme, the desktop's GTK
+# settings left out, as in scripts/shot).
+start_display() {
+    local name=$1 dir=$work/$1
+    mkdir -p "$dir/config/gtk-3.0"
+    printf '[Settings]\ngtk-application-prefer-dark-theme=false\n' >"$dir/config/gtk-3.0/settings.ini"
+    Xvfb -displayfd 3 -screen 0 1200x800x24 -nolisten tcp 3>"$dir/display" >"$dir/xvfb.log" 2>&1 &
+    wait_until 10 test -s "$dir/display" || fail "Xvfb for $name did not start"
+    display[$name]=:$(<"$dir/display")
+}
+
+# Starts instance `$1` (target/debug/caldr, from scripts/app-build) at route `$2` on its display, its
+# data in `$work/$1/data`, on Europe/Amsterdam's clock (the emulator's zone, and the one the scripts'
+# coordinates assume) whatever this computer's zone; `offline` as `$3` runs it in a network
+# namespace of its own.
+start_app() {
+    local name=$1 route=$2 dir=$work/$1
+    local isolate=()
+    [[ ${3:-} == offline ]] && isolate=(unshare --map-root-user --net)
+    rm -f "$dir/pid"
+    echo "--- start ${3:-online} at $route" >>"$dir/app.log"
+    env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GTK_THEME GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 TZ=Europe/Amsterdam \
+        DISPLAY="${display[$name]}" XDG_DATA_HOME="$dir/data" XDG_CONFIG_HOME="$dir/config" \
+        XDG_CACHE_HOME="$dir/cache" CALDR_DEV_ROUTE="$route" PIDFILE="$dir/pid" \
+        "${isolate[@]}" dbus-run-session --config-file=scripts/session-bus.conf -- \
+        bash -c 'echo $$ >"$PIDFILE"; exec target/debug/caldr' >>"$dir/app.log" 2>&1 &
+    wait_until 10 test -s "$dir/pid" || fail "caldr $name did not start"
+    app_pid[$name]=$(<"$dir/pid")
+}
+
+stop_app() {
+    local pid=${app_pid[$1]:-}
+    [[ -n $pid ]] || return 0
+    kill "$pid" 2>/dev/null || true
+    wait_until 10 bash -c "! kill -0 $pid 2>/dev/null" || kill -9 "$pid" 2>/dev/null || true
+    app_pid[$1]=
+}

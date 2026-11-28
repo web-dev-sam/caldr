@@ -1,6 +1,6 @@
-# Sourced by scripts/android-shot and scripts/android-test after scripts/android-env: caldr's debug APK
-# put fresh on the `caldr` emulator, a calendar put into it and taken back, caldr started at a route,
-# and steps run. Every adb call names the emulator's serial.
+# Sourced by scripts/android-shot, scripts/android-test and scripts/sync-emulator-check after
+# scripts/android-env: caldr's debug APK put fresh on the `caldr` emulator, a calendar put into it and
+# taken back, caldr started at a route, and steps run. Every adb call names the emulator's serial.
 
 emu() { "$adb" -s "$emulator_serial" "$@"; }
 

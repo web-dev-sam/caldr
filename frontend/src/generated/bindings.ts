@@ -127,9 +127,10 @@ export const commands = {
 	renameDevice: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("rename_device", { name }, options),
 	/**
 	 *  Asks for permission to reach devices on the local network if nobody decided yet (Android 17 and
-	 *  later; call it before pairing) and answers whether caldr may. The desktop needs no permission.
+	 *  later; call it before pairing), refusing with [`SyncFailure::NoLocalNetwork`] when caldr may not.
+	 *  The desktop needs no permission.
 	 */
-	ensureLocalNetworkPermission: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ensure_local_network_permission", undefined, options),
+	ensureLocalNetworkPermission: (options?: InvokeOptions) => __TAURI_INVOKE<null>("ensure_local_network_permission", undefined, options),
 	/**  One haptic tick; nothing where there is no haptic feedback. */
 	tickHaptic: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tick_haptic", undefined, options),
 };
@@ -903,7 +904,9 @@ export type SyncFailure =
 /**  No paired device has that id. */
 { kind: "noSuchDevice" } | { kind: "nameEmpty" } | { kind: "nameTooLong"; max: number } | 
 /**  The connection failed or broke off; the log says how. */
-{ kind: "connectionFailed" };
+{ kind: "connectionFailed" } | 
+/**  The phone's owner did not let caldr reach devices on the local network (Android 17 and later). */
+{ kind: "noLocalNetwork" };
 
 /**  Sync as the pages show it. */
 export type SyncStatus = SyncStatus_Serialize | SyncStatus_Deserialize;

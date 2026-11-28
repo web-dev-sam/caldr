@@ -58,8 +58,8 @@ export const renameDevice = (name: string) =>
   call(SyncStatus, () => commands.renameDevice(name))
 
 /** Asks to reach devices on the local network if nobody decided yet (Android 17+; call it before
- *  pairing) and answers whether caldr may; the desktop always may. */
-export const ensureLocalNetworkPermission = call(Schema.Boolean, () =>
+ *  pairing), failing with Rust's refusal when caldr may not; the desktop always may. */
+export const ensureLocalNetworkPermission = call(Schema.Null, () =>
   commands.ensureLocalNetworkPermission(),
 )
 

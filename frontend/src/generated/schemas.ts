@@ -440,6 +440,8 @@ export const SyncFailureSchema = Schema.Union([Schema.Struct({
 	max: Schema.Int
 }), Schema.Struct({
 	kind: Schema.Literal("connectionFailed")
+}), Schema.Struct({
+	kind: Schema.Literal("noLocalNetwork")
 })]);
 
 export const SyncStatusSchema = Schema.Struct({

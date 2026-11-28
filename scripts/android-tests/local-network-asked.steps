@@ -1,0 +1,11 @@
+# A fresh install (the local network not granted) pairing by QR code: before the camera opens, caldr
+# asks to reach devices on the local network (Android 17's ACCESS_LOCAL_NETWORK, shown as "nearby
+# devices"); "Allow" grants it, and the camera's own question follows.
+# route: /devices
+tap Scan a QR code
+expect Allow caldr to find, connect to
+tap Allow
+expect-permission ACCESS_LOCAL_NETWORK granted
+expect to take pictures and record video
+tap Don’t allow
+expect caldr may not use the camera

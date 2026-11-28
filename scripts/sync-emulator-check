@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Sync between this computer and the phone, proven with the `caldr` emulator standing in for the
+# phone: `scripts/sync-emulator-check`. The desktop is the debug app on a 1200x800 virtual display
+# (scripts/xvfb-app, as scripts/sync-check runs it) with a data folder of its own; the phone is the
+# debug APK, installed fresh. Both start with an empty calendar.
+#
+# 1. Pairing: the desktop shows a code and its QR code. The emulator's camera cannot read a QR code
+#    on another screen, so what the QR code holds (a debug build logs it) is handed to the emulator
+#    as if scanned: the start intent's `scan` extra, which the debug APK takes the way a scan goes
+#    on (src-tauri/src/sync.rs, `join_scanned`). Android 17 asks for the local network first, which
+#    this allows. The emulator sits behind the emulator's NAT: it dials the desktop at an address in
+#    the QR code (every address of this computer reaches it), the desktop cannot dial back, and
+#    mDNS does not cross; the one session the emulator opened carries both directions.
+# 2. Emulator to desktop: a draft made by long press on the emulator's day, its title typed, then
+#    Enter sent over adb; the desktop's screen is watched where the event lands (scripts/drive's
+#    `watch`). The measure is from Enter sent (itself some tens of ms over adb) to the desktop's grid
+#    first looking different, the look repeated about every 65 ms: late, never early.
+# 3. Desktop to emulator: an event made on the desktop by input; the emulator's calendar file is read
+#    over adb until the event is in it (crates/store/examples/sync_compare.rs, about 20 ms a look).
+#    The measure is from Enter on the desktop to the look that found it; the emulator's screen then
+#    has to show it too (`expect`, not timed: reading the screen takes a second).
+#
+# Under 2 s each way passes. Prints PASS or FAIL and the numbers; exits 1 on FAIL. Screenshots:
+# /tmp/caldr-overnight/sync-emulator-check-{qr,desktop,emulator}.png. Everything else goes in a work
+# folder, removed on PASS and kept, its path printed, on FAIL. Never touches a phone on USB or
+# another AVD (scripts/android-env pins the emulator's serial), nor this computer's caldr data.
+set -euo pipefail
+# The emulator's zone (scripts/emulator sets it) for everything here, the desktop instance and the
+# clock reads included, so both devices and the slots computed below agree on today and its hours.
+export TZ=Europe/Amsterdam
+cd "$(git rev-parse --show-toplevel)"
+source scripts/android-env
+# emu, fresh_install, drive (emulator steps).
+source scripts/android-app
+
+shots=/tmp/caldr-overnight
+work=$(mktemp -d /tmp/caldr-sync-emulator-check.XXXXXX)
+mkdir -p "$shots"
+declare -A display app_pid
+
+fail() {
+    echo "sync-emulator-check: FAIL: $*"
+    exit 1
+}
+
+# wait_until, start_display, start_app, stop_app.
+source scripts/xvfb-app
+
+cleanup() {
+    local status=$?
+    stop_app desktop
+    jobs -p | xargs -r kill 2>/dev/null || true
+    emu shell am force-stop "$package" >/dev/null 2>&1 || true
+    if ((status == 0)); then
+        rm -rf "$work"
+    else
+        echo "  (work folder: $work)"
+    fi
+}
+trap cleanup EXIT
+
+scripts/emulator
+apk=$(ANDROID_APK_LOG="$work/apk.log" scripts/android-apk)
+APP_BUILD_LOG="$work/build.log" scripts/app-build
+cargo build --quiet -p caldr-store --example sync_compare
+lister=target/debug/examples/sync_compare
+
+# `scripts/drive` steps on the desktop's display, `;` between them; its output on stdout.
+desktop() {
+    DISPLAY="${display[desktop]}" python3 scripts/drive -e "$1"
+}
+
+# Emulator steps (scripts/android-drive), one per argument; a failure's picture is
+# $work/emulator-failed.png.
+emulator() {
+    printf '%s\n' "$@" >"$work/steps"
+    drive "$work/steps" "$work" "$work/emulator-failed.png" >>"$work/emulator.log" 2>&1 ||
+        fail "the emulator's steps failed: $(grep -m1 '^android-drive' "$work/emulator.log" || tail -1 "$work/emulator.log")"
+}
+
+# The emulator's calendar copied into $work/phone, laid out as sync_compare reads a data folder.
+mkdir -p "$work/phone/com.webry.caldr"
+phone_document=$work/phone/com.webry.caldr/caldr.automerge
+pull_phone() {
+    emu exec-out run-as "$package" cat caldr.automerge >"$phone_document.new" 2>/dev/null &&
+        mv "$phone_document.new" "$phone_document"
+}
+
+paired() {
+    pull_phone && "$lister" "$work/desktop/data" "$work/phone" >"$work/compare.txt" 2>&1
+}
+
+# Whether the calendar in data folder `$1` holds an event titled `$2` over this week and the next.
+holds() {
+    "$lister" "$1" 2>/dev/null | grep -F "  $2" >/dev/null
+}
+
+now_ms() {
+    date +%s%3N
+}
+
+# Where the events go: the phone's at 17:00 on today's day, the desktop's at 14:00 in today's column,
+# both clear of the now line, which would make the watched grid look different by itself (10:00 for
+# the phone's while the now line is near 17:00). The desktop's week with no all-day events: 07:00 at
+# y 98, 48 px an hour, Monday's column from x 297, 129 px a column; the phone's day: 07:00 at y 320,
+# 126 px an hour.
+hour=$((10#$(date +%H)))
+phone_hour=17
+((hour >= 16 && hour <= 18)) && phone_hour=10
+column_left=$((297 + ($(date +%u) - 1) * 129))
+desktop_box_top=$((98 + (phone_hour - 7) * 48 - 10))
+
+# 1. Pairing.
+start_display desktop
+start_app desktop /devices
+wait_until 20 grep -q 'listening on port' "$work/desktop/app.log" || fail "the desktop did not listen: $(tail -5 "$work/desktop/app.log")"
+desktop 'click 386 411' >/dev/null
+wait_until 10 grep -q 'the QR code holds' "$work/desktop/app.log" || fail "the desktop shows no QR code"
+uri=$(sed -n 's/.*the QR code holds \(caldr:.*\)$/\1/p' "$work/desktop/app.log" | tail -1)
+desktop "shot $shots/sync-emulator-check-qr.png" >/dev/null
+name=$(uname -n)
+name=${name%.local}
+
+fresh_install "$apk"
+emu shell cmd uimode night no >/dev/null
+started_at=$(now_ms)
+# `adb shell` hands one command line to the emulator's shell: the quotes keep the link's `&` in it.
+emu shell am start -W -n "$package/$activity" --es route /devices --es scan "'$uri'" >/dev/null
+emulator 'expect Allow caldr to find, connect to' 'tap Allow' 'expect-permission ACCESS_LOCAL_NETWORK granted' \
+    "expect $name"
+wait_until 30 paired || fail "the emulator did not take the desktop's calendar within 30 s of its start: $(cat "$work/compare.txt" 2>/dev/null); the emulator's log: $(emu logcat -d -s RustStdoutStderr | grep 'caldr sync' | tail -5)"
+pairing_ms=$(($(now_ms) - started_at))
+emulator "shot $work/paired-emulator.png"
+
+# 2. Emulator to desktop. The desktop on its calendar; the emulator's draft typed, Enter held back.
+desktop 'click 370 25; wait 800' >/dev/null
+emulator 'tap Calendar' 'expect New event' "longpress 600 $((320 + (phone_hour - 7) * 126 + 10))" 'expect Discard' \
+    'type Emulator check'
+DISPLAY="${display[desktop]}" python3 scripts/drive -e "watch $((column_left + 6)) $desktop_box_top 116 40 5000" >"$work/watch.txt" 2>&1 &
+watcher=$!
+wait_until 30 grep -q '^watching' "$work/watch.txt" || fail "the desktop's watch did not start: $(cat "$work/watch.txt")"
+made=$(now_ms)
+emu shell input keyevent KEYCODE_ENTER
+watched=0
+wait "$watcher" || watched=$?
+changed=$(sed -n 's/^changed //p' "$work/watch.txt")
+((watched == 0)) && [[ -n $changed ]] || fail "\"Emulator check\" made on the emulator did not show on the desktop within 5 s: $(cat "$work/watch.txt")"
+((changed >= made)) || fail "the desktop's grid changed before Enter on the emulator ($((made - changed)) ms early)"
+up_ms=$((changed - made))
+wait_until 5 holds "$work/desktop/data" 'Emulator check' || fail "the desktop's grid changed, but its calendar holds no \"Emulator check\""
+((up_ms < 2000)) || fail "\"Emulator check\" took $up_ms ms to show on the desktop (2000 at most)"
+
+# 3. Desktop to emulator.
+holds "$work/phone" 'Desktop check' && fail "the emulator holds \"Desktop check\" before it was made"
+desktop "click $((column_left + 60)) $((98 + 7 * 48 + 6)); type Desktop check; time; key Return" >"$work/made.txt"
+made=$(sed -n 's/^time //p' "$work/made.txt")
+[[ -n $made ]] || fail "the desktop's input did not run: $(cat "$work/made.txt")"
+arrived=
+while (($(now_ms) - made < 10000)); do
+    if pull_phone && holds "$work/phone" 'Desktop check'; then
+        arrived=$(now_ms)
+        break
+    fi
+done
+[[ -n $arrived ]] || fail "\"Desktop check\" made on the desktop was not in the emulator's calendar within 10 s"
+down_ms=$((arrived - made))
+emulator 'expect Desktop check' 'expect Emulator check' "shot $shots/sync-emulator-check-emulator.png"
+desktop "wait 300; shot $shots/sync-emulator-check-desktop.png" >/dev/null
+((down_ms < 2000)) || fail "\"Desktop check\" took $down_ms ms to reach the emulator (2000 at most)"
+paired || fail "the two calendars differ at the end: $(cat "$work/compare.txt")"
+
+port=$(sed -n 's/.*listening on port \([0-9]*\).*/\1/p' "$work/desktop/app.log" | tail -1)
+echo "sync-emulator-check: PASS"
+echo "  pairing: the emulator, handed the desktop's QR code as scanned, asked for the local network (allowed) and held the desktop's calendar ${pairing_ms} ms after its start"
+echo "  the QR code's addresses (desktop on port $port): ${uri##*addr=}"
+echo "  emulator to desktop: \"Emulator check\" showed on the desktop's grid ${up_ms} ms after Enter on the emulator (sent over adb; looks ~65 ms apart)"
+echo "  desktop to emulator: \"Desktop check\" was in the emulator's calendar ${down_ms} ms after Enter on the desktop (looks ~20 ms apart), then on its screen"
+echo "  screenshots: $shots/sync-emulator-check-qr.png $shots/sync-emulator-check-desktop.png $shots/sync-emulator-check-emulator.png"

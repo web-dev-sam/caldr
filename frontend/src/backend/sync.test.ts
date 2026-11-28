@@ -56,7 +56,7 @@ describe('sync backend', () => {
     mockIPC((command, args) => {
       sent.push([command, args])
       if (command === 'start_pairing') return offer
-      if (command === 'ensure_local_network_permission') return true
+      if (command === 'ensure_local_network_permission') return null
       return syncStatus
     })
     await expect(Effect.runPromise(loadSyncStatus)).resolves.toEqual(syncStatus)
@@ -66,9 +66,9 @@ describe('sync backend', () => {
     await Effect.runPromise(joinByInvitation(offer.uri))
     await Effect.runPromise(unpairDevice('cd'.repeat(32)))
     await Effect.runPromise(renameDevice('Study'))
-    await expect(Effect.runPromise(ensureLocalNetworkPermission)).resolves.toBe(
-      true,
-    )
+    await expect(
+      Effect.runPromise(ensureLocalNetworkPermission),
+    ).resolves.toBeNull()
     expect(sent).toEqual([
       ['sync_status', {}],
       ['start_pairing', {}],
@@ -144,6 +144,10 @@ describe('sync backend', () => {
       [
         { kind: 'connectionFailed' },
         'The connection to the other device broke off: try again.',
+      ],
+      [
+        { kind: 'noLocalNetwork' },
+        "caldr may not reach devices on this network: allow it in the phone's settings.",
       ],
     ] as const
     for (const [reason, sentence] of refusals) {

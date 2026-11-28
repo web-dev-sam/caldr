@@ -102,6 +102,8 @@ pub(crate) enum SyncFailure {
     },
     /// The connection failed or broke off; the log says how.
     ConnectionFailed,
+    /// The phone's owner did not let caldr reach devices on the local network (Android 17 and later).
+    NoLocalNetwork,
 }
 
 impl From<SyncFailure> for AppError {

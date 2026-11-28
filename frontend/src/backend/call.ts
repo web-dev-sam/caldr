@@ -44,6 +44,8 @@ const describeSyncFailure = (reason: typeof SyncFailureSchema.Type) =>
       nameTooLong: ({ max }) => `A device name has at most ${max} characters.`,
       connectionFailed: () =>
         'The connection to the other device broke off: try again.',
+      noLocalNetwork: () =>
+        "caldr may not reach devices on this network: allow it in the phone's settings.",
     }),
   )
 

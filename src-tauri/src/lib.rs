@@ -138,7 +138,8 @@ pub fn run() {
     // The haptic tick of the grid's gestures, from the activity's own haptic feedback.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(haptic::plugin());
-    // Debug builds: the start intent's `route` extra opens that page (`just android-shot`).
+    // Debug builds: the start intent's `route` extra opens that page (`just android-shot`), its `scan`
+    // extra joins the device whose QR code held it (`just sync-emulator-check`).
     #[cfg(all(target_os = "android", debug_assertions))]
     let builder = builder.plugin(dev_route::plugin());
     // A phone scans the other device's pairing QR code; the pairing page calls its JS API.

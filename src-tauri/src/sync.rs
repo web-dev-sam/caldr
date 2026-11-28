@@ -169,13 +169,17 @@ pub(crate) async fn start_pairing(sync: State<'_, SyncState>) -> Result<PairingO
     let node = sync.node()?;
     let (code, invitation) = node.start_pairing().await?;
     // Dev only, desktop only (a phone's stderr goes to logcat): `just sync-check` reads the shown
-    // code here to type it on the other instance.
+    // code here to type it on the other instance, `just sync-emulator-check` what the QR code holds
+    // to hand it to the emulator as scanned.
     #[cfg(all(debug_assertions, desktop))]
     eprintln!("caldr sync (dev): showing the pairing code {code}");
     let closes_at = Timestamp::now()
         .checked_add(jiff::SignedDuration::try_from(PAIRING_LIFETIME).unwrap_or_default())
         .unwrap_or(Timestamp::MAX);
-    on_worker(move || offer(code, &invitation, closes_at)).await
+    let offer = on_worker(move || offer(code, &invitation, closes_at)).await?;
+    #[cfg(all(debug_assertions, desktop))]
+    eprintln!("caldr sync (dev): the QR code holds {}", offer.uri);
+    Ok(offer)
 }
 
 fn offer(
@@ -235,10 +239,33 @@ pub(crate) async fn join_by_invitation(
     sync: State<'_, SyncState>,
     uri: String,
 ) -> Result<SyncStatus, AppError> {
-    let node = sync.node()?;
+    join(sync.node()?, &uri).await
+}
+
+/// Joins the device whose QR code held `uri`: the command's work, and the debug APK's stand-in for
+/// the camera.
+async fn join(node: Node, uri: &str) -> Result<SyncStatus, AppError> {
     let invitation = Invitation::parse(uri.trim())?;
     node.join_by_invitation(invitation).await?;
     on_worker(move || Ok(node.status())).await
+}
+
+/// Debug APKs only: `uri` handed over as if the camera had scanned it (the start intent's `scan`
+/// extra, from `just sync-emulator-check`, as the emulator's camera cannot read a QR code shown on
+/// another screen). It takes a scan's way on: the local network permission asked, then joined as
+/// `join_by_invitation` joins. The page hears the result as `sync-status` and `calendar-changed`.
+#[cfg(all(target_os = "android", debug_assertions))]
+pub(crate) async fn join_scanned(app: AppHandle, uri: String) {
+    let joined = async {
+        let node = app.state::<SyncState>().node()?;
+        let asking = app.clone();
+        on_worker(move || may_reach_network(&asking)).await?;
+        join(node, &uri).await
+    };
+    match joined.await {
+        Ok(_) => eprintln!("caldr sync (dev): joined the device of the scan handed over"),
+        Err(error) => eprintln!("caldr sync (dev): couldn't join the scan handed over: {error:?}"),
+    }
 }
 
 /// Unpairs the device with this `id` (from the status); a session with it ends.
@@ -269,11 +296,20 @@ pub(crate) async fn rename_device(
 }
 
 /// Asks for permission to reach devices on the local network if nobody decided yet (Android 17 and
-/// later; call it before pairing) and answers whether caldr may. The desktop needs no permission.
+/// later; call it before pairing), refusing with [`SyncFailure::NoLocalNetwork`] when caldr may not.
+/// The desktop needs no permission.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn ensure_local_network_permission(app: AppHandle) -> Result<bool, AppError> {
-    on_worker(move || Ok(local_network(&app))).await
+pub(crate) async fn ensure_local_network_permission(app: AppHandle) -> Result<(), AppError> {
+    on_worker(move || may_reach_network(&app)).await
+}
+
+fn may_reach_network(app: &AppHandle) -> Result<(), AppError> {
+    if local_network(app) {
+        Ok(())
+    } else {
+        Err(SyncFailure::NoLocalNetwork.into())
+    }
 }
 
 #[cfg(target_os = "android")]

@@ -27,19 +27,12 @@ export const confirmUnpairButtonId = 'confirm-unpair'
 /** The Unpair button of the device `id`. */
 export const unpairButtonId = (id: string): string => `unpair-${id}`
 
-/** Android 17 on asks before caldr reaches the local network; pairing needs it. */
+/** Android 17 on asks before caldr reaches the local network; pairing needs it. A refusal is Rust's
+ *  sentence. */
 const withNetwork = <A>(
   then: Effect.Effect<A, string>,
 ): Effect.Effect<A, string> =>
-  ensureLocalNetworkPermission.pipe(
-    Effect.flatMap(allowed =>
-      allowed
-        ? then
-        : Effect.fail(
-            "caldr may not reach devices on this network: allow it in the phone's settings.",
-          ),
-    ),
-  )
+  ensureLocalNetworkPermission.pipe(Effect.andThen(then))
 
 export const LoadSyncStatus = Command.define('LoadSyncStatus', {
   messages: [Message.SettledLoadSyncStatus],

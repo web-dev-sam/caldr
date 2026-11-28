@@ -2,7 +2,9 @@
 //! without tapping their way there: `CALDR_DEV_ROUTE=/week/2026-11-23` on the desktop (`just shot`),
 //! the start intent's `route` extra on Android (`am start … --es route /week/2026-11-23`, read by the
 //! Kotlin `DevPlugin` of the debug APK alone; `just android-shot`). Also `/month/2026-11`, `/import`,
-//! `/settings`. The app's asset protocol answers every address with `index.html`.
+//! `/settings`. The app's asset protocol answers every address with `index.html`. On Android the
+//! intent's `scan` extra also hands over what a QR code holds, as if the camera had read it
+//! (`just sync-emulator-check`, see `crate::sync::join_scanned`).
 
 use tauri::{Runtime, Url, Webview};
 
@@ -43,8 +45,8 @@ pub fn open_from_env(app: &tauri::App) {
 }
 
 /// Android: once the first page has loaded (the WebView has no address before), asks `DevPlugin` for
-/// the start intent's `route` extra and opens it. Kotlin answers on the UI thread, so the question
-/// waits on a blocking thread.
+/// the start intent's `route` and `scan` extras, opens the route and joins the scanned device.
+/// Kotlin answers on the UI thread, so the question waits on a blocking thread.
 #[cfg(target_os = "android")]
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +63,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     #[derive(serde::Deserialize)]
     struct Answer {
         route: Option<String>,
+        scan: Option<String>,
     }
 
     tauri::plugin::Builder::new("caldr-dev")
@@ -86,10 +89,17 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 let Some(plugin) = webview.try_state::<DevPlugin>() else {
                     return;
                 };
-                match plugin.kotlin.run_mobile_plugin::<Answer>("startRoute", ()) {
-                    Ok(Answer { route: Some(route) }) => open(&webview, &base, &route),
-                    Ok(Answer { route: None }) => {}
-                    Err(error) => eprintln!("caldr: couldn't read the start route: {error}"),
+                match plugin.kotlin.run_mobile_plugin::<Answer>("startExtras", ()) {
+                    Ok(Answer { route, scan }) => {
+                        if let Some(route) = route {
+                            open(&webview, &base, &route);
+                        }
+                        if let Some(uri) = scan {
+                            let app = webview.app_handle().clone();
+                            tauri::async_runtime::spawn(crate::sync::join_scanned(app, uri));
+                        }
+                    }
+                    Err(error) => eprintln!("caldr: couldn't read the start extras: {error}"),
                 }
             });
         })

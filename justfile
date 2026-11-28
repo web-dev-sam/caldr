@@ -210,6 +210,12 @@ emulator-reboot-check:
 sync-check:
     scripts/sync-check
 
+# The desktop debug app (virtual display, own data folder) and the `caldr` emulator, paired through the
+# desktop's QR code handed to the emulator as scanned (the local network allowed): an event made on
+# either shows on the other within 2 s, both measured. PASS or FAIL with the numbers.
+sync-emulator-check:
+    scripts/sync-emulator-check
+
 # With caldr running here and the phone on USB: installs the debug APK (its data kept), copies the phone's
 # calendar off, pairs if needed, and times an event saved on the phone until it is in this computer's calendar.
 phone-sync-check:

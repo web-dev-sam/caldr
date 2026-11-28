@@ -41,7 +41,9 @@ network, with no server.
   `swipe`, `drag`, `type`, `key`, `wait`, `shot`, `expect`, `expect-announced`, `expect-no`, `expect-clear`,
   `expect-tick`, `zone`, `expect-permission`, `push`, `expect-opened`). `just android-test` runs every steps
   file in `scripts/android-tests/` from a fresh install: the gate for phone behaviour, minutes, so not in
-  `just check`.
+  `just check`. `just sync-emulator-check` pairs the desktop debug app with the emulator (the QR code's
+  link handed over as scanned; debug APKs take a `scan` start extra) and times an event each way
+  (under 2 s).
 - `just overnight <task file>...` starts an unattended orchestrator on the task files in order
   (`.omp/orchestrator.md`).
 - Once per clone and after a Foldkit upgrade: `just foldkit-source` (Foldkit's source and skills, pinned).
