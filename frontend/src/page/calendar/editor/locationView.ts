@@ -170,7 +170,7 @@ const placeOptionView = (
       h.AriaSelected(isHighlighted),
       h.Class(
         cn(
-          'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 outline-none hover:bg-accent pointer-coarse:min-h-11',
+          'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 outline-none hover:bg-accent pointer-coarse:min-h-12',
           isHighlighted && 'bg-accent text-accent-foreground',
         ),
       ),

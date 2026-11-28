@@ -114,7 +114,7 @@ export const monthGridView = (
         [
           h.AriaHidden(true),
           h.Class(
-            'grid grid-cols-7 py-1 text-center text-xs text-muted-foreground',
+            'grid grid-cols-7 py-1 text-center text-xs text-muted-foreground phone:text-sm',
           ),
         ],
         Array.map(Array.take(inputs.grid.days, daysPerWeek), date =>
@@ -126,7 +126,7 @@ export const monthGridView = (
           // NOTE: on a touch screen the day's number gets a row a fingertip tall, its reach (see
           // `dayNumberView`); a week grows by as much, so its lines for events keep their room.
           h.Class(
-            'grid flex-1 [--number-row:1.5rem] pointer-coarse:[--number-row:2.75rem]',
+            'grid flex-1 [--number-row:1.5rem] pointer-coarse:[--number-row:3rem]',
           ),
           h.Style({
             gridTemplateRows: `repeat(${weeks.length}, minmax(calc(3.75rem + var(--number-row)), 1fr))`,
@@ -228,7 +228,7 @@ const dayNumberView = (
           ...(isToday ? [h.AriaCurrent('date')] : []),
           h.Class(
             cn(
-              "pointer-events-auto relative grid size-5 place-items-center rounded-full text-xs font-medium tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:-top-1 pointer-coarse:before:-right-5 pointer-coarse:before:-bottom-5 pointer-coarse:before:-left-1 pointer-coarse:before:content-['']",
+              "pointer-events-auto relative grid size-5 place-items-center rounded-full text-xs font-medium tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:-top-1 pointer-coarse:before:-right-6 pointer-coarse:before:-bottom-6 pointer-coarse:before:-left-1 pointer-coarse:before:content-[''] phone:size-7 phone:text-sm phone:before:-right-4 phone:before:-bottom-4",
               isToday
                 ? 'bg-primary text-primary-foreground hover:bg-primary'
                 : isInMonth
@@ -487,7 +487,7 @@ const moreView = (date: string, count: number, h: HtmlBuilder<Message>): Html =>
       h.Type('button'),
       h.AriaLabel(`${count} more on ${longDate(date)}`),
       h.Class(
-        'pointer-events-auto rounded-sm px-0.5 text-left text-[0.625rem] leading-3 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:px-1 sm:leading-4',
+        'pointer-events-auto rounded-sm px-0.5 text-left text-[0.625rem] leading-3 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring phone:text-xs sm:px-1 sm:leading-4',
       ),
       h.OnClick(Message.ClickedDayNumber({ date })),
     ],

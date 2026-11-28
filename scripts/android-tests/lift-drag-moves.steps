@@ -1,12 +1,12 @@
 # A long press lifts an event, with a tick, and a screen reader hears it lifted; dragged, it moves in
 # 10-minute steps, ticking on each, and is saved where it is let go. Design review (14:00–15:30) taken
-# at 14:35 (y 1275) and carried 67 minutes down (y 1416) lands at 15:10, not 15:07.
+# at 14:35 (y 1403) and carried 67 minutes down (y 1555) lands at 15:10, not 15:07.
 # scenario: week
 # route: /day/2026-11-23
-longpress 600 1275
+longpress 600 1403
 expect-tick
 expect-announced Design review lifted, 14:00–15:30
-drag 600 1275 600 1416
+drag 600 1403 600 1555
 expect-tick
 expect-tick
 expect Design review, 15:10–16:40

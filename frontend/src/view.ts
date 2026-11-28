@@ -83,7 +83,7 @@ const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
         [
           h.Href(homeRouter()),
           h.Class(
-            'text-primary underline pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:items-center',
+            'text-primary underline pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:items-center',
           ),
         ],
         ['Back to the calendar'],

@@ -35,7 +35,9 @@ export const nativeSelectView = <Message, Value extends string>(
         [
           h.Id(config.id),
           h.Value(config.chosen),
-          h.Class(cn(inputClass, 'appearance-none py-0', config.className)),
+          h.Class(
+            cn(inputClass, 'appearance-none py-0 phone:pr-9', config.className),
+          ),
           ...config.attributes,
           h.OnChange(value =>
             config.onChoose(
@@ -62,7 +64,7 @@ export const nativeSelectView = <Message, Value extends string>(
             'pointer-events-none absolute right-1.5 text-muted-foreground',
           ),
         ],
-        [icon(h, ChevronDown, 'size-3.5')],
+        [icon(h, ChevronDown, 'size-3.5 phone:size-6')],
       ),
     ],
   )

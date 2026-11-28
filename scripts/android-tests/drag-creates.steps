@@ -1,9 +1,9 @@
 # A finger held on an empty slot, then dragged down, sets the new event's start and end in 10-minute
-# steps: the long press ticks, and so does each step (two ticks at least). From 17:05 (y 1590) to
-# 18:55 (y 1821) makes 17:00–19:00, saved as such.
+# steps: the long press ticks, and so does each step (two ticks at least). From 17:05 (y 1742) to
+# 18:55 (y 1991) makes 17:00–19:00, saved as such.
 # scenario: week
 # route: /day/2026-11-23
-drag 600 1590 600 1821
+drag 600 1742 600 1991
 expect-tick
 expect-tick
 expect Discard

@@ -84,8 +84,11 @@ const panelView = (
       h.Role('group'),
       h.AriaLabelledBy(headingId),
       h.Tabindex(-1),
+      // NOTE: on a phone at most 80 % of the screen, so a strip of the grid stays above the sheet for
+      // a finger's tap that puts an unchanged sheet away, below the phone's larger top bar and day
+      // header.
       h.Class(
-        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] scroll-pb-[calc(7lh+max(0px,var(--safe-bottom)-var(--keyboard)))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-0 pl-[calc(1rem+var(--safe-left))] shadow-2xl outline-none sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none sm:scroll-pb-0',
+        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] phone:max-h-[calc(80dvh-var(--keyboard))] scroll-pb-[calc(7lh+max(0px,var(--safe-bottom)-var(--keyboard)))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-0 pl-[calc(1rem+var(--safe-left))] shadow-2xl outline-none sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none sm:scroll-pb-0',
       ),
       h.Style({ '--keyboard': `${inputs.keyboardInset}px` }),
     ],
@@ -318,7 +321,7 @@ const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
           h.For('event-completable'),
           h.Class(
             cn(
-              'flex w-fit items-center gap-2 text-sm pointer-coarse:h-11',
+              'flex w-fit items-center gap-2 text-sm pointer-coarse:h-12',
               isAfterCompleted && 'text-muted-foreground',
             ),
           ),
@@ -329,7 +332,7 @@ const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
             h.Type('checkbox'),
             h.Checked(isAfterCompleted || open.fields.completable),
             h.Disabled(isAfterCompleted),
-            h.Class('size-4 accent-primary disabled:opacity-60'),
+            h.Class('size-4 accent-primary disabled:opacity-60 phone:size-5'),
             ...(isAfterCompleted
               ? [h.AriaDescribedBy('event-completable-note')]
               : [h.OnClick(Message.ToggledCompletable())]),
@@ -393,7 +396,7 @@ const typeOptionView = (
     [
       h.For(typeOptionId(type.id)),
       h.Class(
-        'flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-11',
+        'flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-12 phone:px-3',
       ),
     ],
     [
@@ -428,7 +431,7 @@ const timingView = (
       h.label(
         [
           h.For('event-all-day'),
-          h.Class('flex w-fit items-center gap-2 text-sm pointer-coarse:h-11'),
+          h.Class('flex w-fit items-center gap-2 text-sm pointer-coarse:h-12'),
         ],
         [
           // NOTE: a native checkbox, not @foldkit/ui's Checkbox: see `completableView`.
@@ -436,7 +439,7 @@ const timingView = (
             h.Id('event-all-day'),
             h.Type('checkbox'),
             h.Checked(fields.kind === 'allDay'),
-            h.Class('size-4 accent-primary'),
+            h.Class('size-4 accent-primary phone:size-5'),
             h.OnClick(Message.ToggledAllDay()),
           ]),
           'All day',

@@ -102,8 +102,8 @@ now_ms() {
 # Where the events go: the phone's at 17:00 on today's day, the desktop's at 14:00 in today's column,
 # both clear of the now line, which would make the watched grid look different by itself (10:00 for
 # the phone's while the now line is near 17:00). The desktop's week with no all-day events: 07:00 at
-# y 98, 48 px an hour, Monday's column from x 297, 129 px a column; the phone's day: 07:00 at y 320,
-# 126 px an hour.
+# y 98, 48 px an hour, Monday's column from x 297, 129 px a column; the phone's day: 07:00 at y 373,
+# 136 px an hour.
 hour=$((10#$(date +%H)))
 phone_hour=17
 ((hour >= 16 && hour <= 18)) && phone_hour=10
@@ -134,7 +134,7 @@ emulator "shot $work/paired-emulator.png"
 
 # 2. Emulator to desktop. The desktop on its calendar; the emulator's draft typed, Enter held back.
 desktop 'click 370 25; wait 800' >/dev/null
-emulator 'tap Calendar' 'expect New event' "longpress 600 $((320 + (phone_hour - 7) * 126 + 10))" 'expect Discard' \
+emulator 'tap Calendar' 'expect New event' "longpress 600 $((373 + (phone_hour - 7) * 136 + 10))" 'expect Discard' \
     'type Emulator check'
 DISPLAY="${display[desktop]}" python3 scripts/drive -e "watch $((column_left + 6)) $desktop_box_top 116 40 5000" >"$work/watch.txt" 2>&1 &
 watcher=$!

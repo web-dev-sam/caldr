@@ -10,7 +10,7 @@ expect-no This event repeats
 expect Save
 key BACK
 expect-no Save
-drag 600 590 600 720
+drag 600 664 600 804
 expect Standup repeats. Move:
 key BACK
 expect-no Standup repeats

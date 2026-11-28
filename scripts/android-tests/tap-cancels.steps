@@ -1,7 +1,7 @@
 # A tap anywhere else puts a lifted event down where it was. A tap on the grid outside the sheet puts
 # an unchanged long-press draft away, creating nothing, but leaves a draft with a title open. With
-# the sheet and the keyboard up, the grid still shows from the day's header (y 295) to the sheet's
-# top (y 360): 07:05 is y 330.
+# the sheet and the keyboard up, the grid still shows from the day's header (y 348) to the sheet's
+# top (y 480): 07:10 is y 396.
 # scenario: week
 # route: /day/2026-11-23
 longpress Design review
@@ -10,15 +10,15 @@ tap 600 2000
 expect-no lifted
 expect-no Discard
 expect Design review, 14:00–15:30
-longpress 600 1590
+longpress 600 1742
 expect Discard
-tap 600 330
+tap 600 396
 expect-no Discard
 expect-no 17:00–
-longpress 600 1590
+longpress 600 1742
 expect Discard
 type Haircut
-tap 600 330
+tap 600 396
 expect Discard
 expect Haircut
 tap Discard

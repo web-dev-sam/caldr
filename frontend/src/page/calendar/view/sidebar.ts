@@ -130,7 +130,7 @@ const footLink = (
       h.Href(href),
       h.Class(
         cn(
-          'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
+          'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
           className,
         ),
       ),
@@ -214,7 +214,7 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
       h.div(
         [
           h.Class(
-            'flex h-8 items-center rounded-md hover:bg-sidebar-accent has-[input]:bg-transparent pointer-coarse:h-11',
+            'flex h-8 items-center rounded-md hover:bg-sidebar-accent has-[input]:bg-transparent pointer-coarse:h-12',
           ),
         ],
         [

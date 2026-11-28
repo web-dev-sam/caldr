@@ -286,8 +286,10 @@ def clear(text, timeout=EXPECT_SECONDS):
 
 def reveal(text, swipes=REVEAL_SWIPES):
     """Scrolls caldr's page until the node showing `text` is on screen with nothing of the page over
-    it: a slow drag (no fling) up when it is off screen or under something lower on screen (a bar at
-    the foot), down when under something higher (a bar at the top), settling between drags."""
+    it: a slow drag (no fling) up when it is off screen or in the screen's lower half (under a bar at
+    the foot), down when in its upper half (under a bar at the top), settling between drags. Where the
+    target sits decides, not what covers it: a bar's buttons can start a pixel above a target they
+    hide from below."""
     for attempt in range(swipes + 1):
         settle()
         found = nodes() or []
@@ -297,7 +299,7 @@ def reveal(text, swipes=REVEAL_SWIPES):
         if attempt == swipes:
             break
         height = max((node.bounds[3] for node in found if visible(node)), default=2400)
-        down = target is not None and cover.bounds[1] < target.bounds[1]
+        down = target is not None and target.bounds[1] + target.bounds[3] < height
         start, end = (height * 2 // 5, height * 3 // 5) if down else (height * 3 // 5, height * 2 // 5)
         shell(f"input swipe 540 {start} 540 {end} {REVEAL_MS}")
     raise StepFailed(f"{swipes} drags did not bring {text!r} into view with nothing over it")

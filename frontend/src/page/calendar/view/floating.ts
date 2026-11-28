@@ -12,6 +12,7 @@ import {
   blockContentView,
   blockHeight,
   blockLayout,
+  eventTextClass,
   oneLineBlockMinutes,
   percentOfDay,
   pressEvent,
@@ -109,7 +110,8 @@ const floatingBlockView = (
         [
           h.Class(
             cn(
-              'rounded-md text-xs leading-tight text-foreground',
+              eventTextClass,
+              'rounded-md text-foreground',
               blockLayout(isOneLine),
               floatingLooks[look],
               looks.fill,

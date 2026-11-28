@@ -5,7 +5,7 @@
 expect New event
 expect-no to send you notifications
 tap Next day
-longpress 600 1590
+longpress 600 1742
 expect Discard
 type Haircut
 key BACK
@@ -15,7 +15,7 @@ expect to send you notifications
 tap Don’t allow
 expect-permission POST_NOTIFICATIONS refused
 expect Haircut, 17:00–17:20
-longpress 600 1844
+longpress 600 2014
 expect Discard
 type Dentist
 key BACK

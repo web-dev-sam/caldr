@@ -90,6 +90,9 @@ export const blockContentView = (
       ]
 }
 
+/** An event block's text, wherever one is drawn; the time grid's hours are sized on its line. */
+export const eventTextClass = 'text-xs leading-tight phone:text-[0.8125rem]'
+
 export const blockLayout = (isOneLine: boolean): string =>
   isOneLine
     ? 'flex h-full w-full items-start overflow-hidden whitespace-nowrap px-1.5 py-0.5'
@@ -233,7 +236,8 @@ export const eventButtonView = (
       h.AriaLabel(`${label}${checkStateLabels[state]}`),
       h.Class(
         cn(
-          'rounded-md text-left text-xs leading-tight text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',
+          eventTextClass,
+          'rounded-md text-left text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110',
           checkStateLooks[state].fill,
           Option.exists(inputs.maybeOpenOccurrence, open =>
             isSameOccurrence(open, occurrence),

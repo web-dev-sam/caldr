@@ -26,6 +26,7 @@ import {
   blockHeight,
   blockLayout,
   eventButtonView,
+  eventTextClass,
   oneLineBlockMinutes,
   percentOfDay,
   timedBlockView,
@@ -38,10 +39,11 @@ import { type TimeGridInputs } from './timeGridInputs'
 
 export const timeGridDraftId = 'time-grid-draft'
 
-/** An hour of the grid: three lines of an event block's text (`text-xs leading-tight`, set on the
- *  hours), each with the block's 1 px gap, so the shortest block, 20 minutes, holds one line: 48 px at
- *  100 %. NOTE: Android's font size setting grows text and `lh` but not `rem`, so the hours grow with
- *  the text, and Rust's 20-minute floor for overlaps stays what is drawn. */
+/** An hour of the grid: three lines of an event block's text (`eventTextClass`, 13 px on a phone,
+ *  set on the hours), each with the block's 1 px gap, so the shortest block, 20 minutes, holds
+ *  one line: 48 px at 100 %, 51.75 px on a phone. NOTE: Android's font size setting grows text and
+ *  `lh` but not `rem`, so the hours grow with the text, and Rust's 20-minute floor for overlaps stays
+ *  what is drawn. */
 const hourHeight = 'calc(3 * (1lh + 1px))'
 
 /** The column of hour labels down the side. */
@@ -87,8 +89,8 @@ export const timeGridView = (
                   date,
                   Option.contains(inputs.maybeToday, date),
                   inputs.grid.days.length > 1
-                    ? narrowWeekdayClass(inputs.isPanelOpen)
-                    : '',
+                    ? weekHeaderClasses(inputs.isPanelOpen)
+                    : dayHeaderClasses,
                   h,
                 ),
               ),
@@ -102,7 +104,7 @@ export const timeGridView = (
       h.div(
         [
           h.Id(gridHoursId),
-          h.Class('relative grid text-xs leading-tight'),
+          h.Class(cn('relative grid', eventTextClass)),
           // NOTE: one gradient draws every hour line across the day columns, past the labels.
           h.Style({
             gridTemplateColumns: columns,
@@ -126,20 +128,28 @@ export const timeGridView = (
   )
 }
 
-/** Where a week's columns get too narrow (under 4rem) for the weekday beside the number: below 504 px
- *  with no sidebar, and from `sm` up beside the sidebar (240 px) to 768 px, or beside the open panel
- *  (320 px, the sidebar a drawer) to 824 px. */
-const narrowWeekdayClass = (isPanelOpen: boolean): string =>
-  isPanelOpen
-    ? 'max-[504px]:sr-only sm:max-[824px]:sr-only'
-    : 'max-[504px]:sr-only sm:max-md:sr-only'
+type HeaderClasses = Readonly<{ layout: string; weekday: string }>
+
+/** The day view's one column: the weekday beside the number. */
+const dayHeaderClasses: HeaderClasses = { layout: 'gap-1.5', weekday: '' }
+
+/** A week's columns: on a phone the weekday sits above the number, as in Android's calendars.
+ *  Elsewhere it sits beside it, and where a column gets too narrow (under 4rem) for that it is left to
+ *  screen readers: below 504 px with no sidebar, and from `sm` up beside the sidebar (240 px) to
+ *  768 px, or beside the open panel (320 px, the sidebar a drawer) to 824 px. */
+const weekHeaderClasses = (isPanelOpen: boolean): HeaderClasses => ({
+  layout: 'gap-1.5 phone:flex-col phone:gap-0.5',
+  weekday: isPanelOpen
+    ? 'max-[504px]:sr-only sm:max-[824px]:sr-only phone:not-sr-only'
+    : 'max-[504px]:sr-only sm:max-md:sr-only phone:not-sr-only',
+})
 
 // NOTE: a column too narrow for the weekday beside the number shows the number alone; the weekday
 // stays for screen readers.
 const dayHeaderView = (
   date: string,
   isToday: boolean,
-  weekdayClass: string,
+  classes: HeaderClasses,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.div(
@@ -148,16 +158,19 @@ const dayHeaderView = (
       h.div(
         [
           h.Class(
-            'flex items-center justify-center gap-1.5 py-2 text-xs text-muted-foreground',
+            cn(
+              'flex items-center justify-center py-2 text-xs text-muted-foreground phone:text-sm',
+              classes.layout,
+            ),
           ),
         ],
         [
-          h.span([h.Class(weekdayClass)], [weekdayName(date)]),
+          h.span([h.Class(classes.weekday)], [weekdayName(date)]),
           h.span(
             [
               h.Class(
                 cn(
-                  'grid size-6 place-items-center rounded-full text-sm font-medium',
+                  'grid size-6 place-items-center rounded-full text-sm font-medium phone:size-9 phone:text-xl',
                   isToday
                     ? 'bg-primary text-primary-foreground'
                     : 'text-foreground',
@@ -183,7 +196,7 @@ const allDayLaneView = (
       h.div(
         [
           h.Class(
-            'pr-2 pt-0.5 text-right text-[0.625rem] text-muted-foreground',
+            'pr-2 pt-0.5 text-right text-[0.625rem] text-muted-foreground phone:text-xs',
           ),
         ],
         ['all day'],
@@ -258,7 +271,7 @@ const hourLabelsView = (h: HtmlBuilder<Message>): Html =>
       h.span(
         [
           h.Class(
-            'absolute right-2 -translate-y-1/2 text-[0.625rem] tabular-nums text-muted-foreground',
+            'absolute right-2 -translate-y-1/2 text-[0.625rem] tabular-nums text-muted-foreground phone:text-xs',
           ),
           h.Style({ top: percentOfDay(hour * 60) }),
         ],
@@ -415,7 +428,8 @@ const draftView = (
         [
           h.Class(
             cn(
-              'rounded-md bg-primary/20 text-xs leading-tight',
+              eventTextClass,
+              'rounded-md bg-primary/20',
               blockLayout(isOneLine),
             ),
           ),

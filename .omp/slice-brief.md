@@ -103,12 +103,12 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
 - `--dark`: the system's night mode.
 
 Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (at `/` on a day
-without all-day events, 07:00 sits at y 320 and an hour is 126 px; all-day rows push the grid down).
+without all-day events, 07:00 sits at y 373 and an hour is 136 px; all-day rows push the grid down).
 Keys reach the page only once it has focus, so use the touch path:
 
 - panel on an event: `just android-shot /tmp/x.png week / 'tap Week; tap Design review'`;
 - draft: `just android-shot /tmp/x.png week / 'tap New event; type Haircut'`;
-- a draft by long press: `just android-shot /tmp/x.png week / 'longpress 600 1600'` (17:00 on a day without all-day rows); Back closes it:
+- a draft by long press: `just android-shot /tmp/x.png week / 'longpress 600 1745'` (17:00 on a day without all-day rows); Back closes it:
   `... 'tap New event; key BACK; key BACK'` (the first closes the keyboard);
 - month, dark: `just android-shot --dark /tmp/x.png series / 'tap Month'`.
 

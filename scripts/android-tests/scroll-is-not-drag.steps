@@ -2,8 +2,8 @@
 # the event, lifts it, nor makes a draft.
 # scenario: week
 # route: /day/2026-11-23
-swipe 600 1300 600 700 400
-swipe 600 700 600 1300 400
+swipe 600 1400 600 800 400
+swipe 600 800 600 1400 400
 swipe 600 1800 600 900 400
 swipe 600 900 600 1800 400
 expect-no lifted

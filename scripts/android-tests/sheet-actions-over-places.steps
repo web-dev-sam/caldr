@@ -4,6 +4,7 @@
 # scenario: week
 # route: /day/2026-11-23
 tap Design review
+reveal Location
 tap Location
 type Ca
 expect Café Anna Blume, Kollwitzstraße 83

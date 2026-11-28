@@ -59,9 +59,10 @@ export const buttonSizes: Record<ButtonSize, string> = {
 export type ButtonSize = (typeof buttonSizeKeys)[number]
 
 /** The ring shows for keyboard focus only (`focus-visible`), never on click. On a touch screen every
- *  size grows to a 44 px square at least, a fingertip's reach; nothing changes under a mouse. */
+ *  size grows to a 48 px square at least, Android's touch target; on a phone the label is 14 px and an
+ *  icon 24 px, as Android's own buttons. Nothing changes under a mouse. */
 const buttonBase =
-  "group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-transparent bg-clip-padding text-sm font-medium transition-colors duration-100 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:ring-2 aria-invalid:ring-destructive/40 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+  "group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-transparent bg-clip-padding text-sm font-medium transition-colors duration-100 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:ring-2 aria-invalid:ring-destructive/40 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-12 pointer-coarse:min-w-12 phone:text-sm phone:[&_svg]:size-6"
 
 export type ButtonConfig<M> = Readonly<{
   onClick?: M

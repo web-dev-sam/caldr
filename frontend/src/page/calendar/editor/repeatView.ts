@@ -150,7 +150,11 @@ const everyView = (fields: Fields, h: HtmlBuilder<Message>): Html => {
 const weekdaysView = (fields: Fields, h: HtmlBuilder<Message>): Html => {
   const shown = shownWeekdays(fields.repeat, repeatDateOf(fields))
   return h.div(
-    [h.Role('group'), h.AriaLabel('Repeat on'), h.Class('flex gap-1')],
+    [
+      h.Role('group'),
+      h.AriaLabel('Repeat on'),
+      h.Class('flex flex-wrap gap-1'),
+    ],
     Array.map(weekdays, weekday =>
       toggleView(
         {
@@ -274,7 +278,7 @@ const stepButtonView = (
     h,
   )
 
-/** A day that is on or off, drawn as a 28px square chip (44px on a touch screen) so a row of seven (or
+/** A day that is on or off, drawn as a 28px square chip (48px on a touch screen) so a row of seven (or
  *  up to sixty) stays rows of squares; Space toggles it. Its name is a hidden element the chip points at. */
 const toggleView = (
   config: Readonly<{
@@ -299,7 +303,7 @@ const toggleView = (
               [
                 ...attributes.checkbox,
                 h.Class(
-                  'grid size-7 cursor-pointer place-items-center rounded-md bg-muted text-xs text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-checked:text-primary-foreground pointer-coarse:size-11',
+                  'grid size-7 cursor-pointer place-items-center rounded-md bg-muted text-xs text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-primary data-checked:text-primary-foreground pointer-coarse:size-12 phone:text-sm',
                 ),
               ],
               [h.span([h.AriaHidden(true)], [config.text])],

@@ -29,7 +29,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
           [
             h.Href(calendarHref),
             h.Class(
-              'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
+              'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
             ),
           ],
           [icon(h, ChevronLeft), 'Calendar'],
@@ -198,7 +198,7 @@ const switchRow = (
                 h.div(
                   [
                     h.Class(
-                      'flex items-center justify-between gap-4 pointer-coarse:min-h-11',
+                      'flex items-center justify-between gap-4 pointer-coarse:min-h-12',
                     ),
                   ],
                   [

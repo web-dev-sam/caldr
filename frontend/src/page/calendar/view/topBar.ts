@@ -33,13 +33,6 @@ const views: ReadonlyArray<
   { view: 'month', label: 'Month', key: 'M' },
 ]
 
-/** The top bar's icon buttons on a touch screen: still a fingertip tall, but 36 px wide, so the
- *  header's controls, the sync icon too, fit one row of a 360 px phone. */
-const narrowOnTouch = 'pointer-coarse:min-w-9'
-
-/** The arrows in the phone's bottom bar: a fingertip square, with a larger chevron. */
-const phoneIcon = 'phone:min-w-11 phone:[&_svg]:size-5'
-
 /** A button's keyboard shortcut, announced (`aria-keyshortcuts`) and shown on hover (`title`). */
 const shortcutAttributes = (
   h: HtmlBuilder<Message>,
@@ -62,7 +55,7 @@ const syncView = (
       h.Title(`${indicator.label}\n${indicator.detail}`),
       h.Class(
         cn(
-          'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11 pointer-coarse:w-9',
+          'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-12',
           indicator.state === 'syncing'
             ? 'text-primary'
             : 'text-muted-foreground hover:text-foreground',
@@ -77,7 +70,7 @@ const syncView = (
           : indicator.state === 'syncing'
             ? RefreshCw
             : RefreshCwOff,
-        'size-3.5',
+        'size-3.5 phone:size-6',
       ),
     ],
   )
@@ -106,7 +99,7 @@ export const topBarView = (
   return h.header(
     [
       h.Class(
-        'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3 pointer-coarse:gap-0.5',
+        'flex h-12 min-w-0 shrink-0 items-center gap-1 px-2 sm:px-3 pointer-coarse:gap-0.5 phone:h-14',
       ),
     ],
     [
@@ -115,7 +108,7 @@ export const topBarView = (
           onClick: Message.ClickedOpenDrawer(),
           variant: 'ghost',
           size: 'icon-sm',
-          className: cn(narrowOnTouch, isRoomy ? 'hidden' : ''),
+          className: isRoomy ? 'hidden' : '',
           attributes: [
             h.Id(drawerButtonId),
             h.AriaLabel('Types'),
@@ -127,11 +120,12 @@ export const topBarView = (
         h,
       ),
       // NOTE: on a phone this group leaves the header for a bar fixed to the bottom of the screen,
-      // 3.5 rem tall above the safe area; the main area keeps that much free at its foot.
+      // 3.5 rem tall above the safe area (the 1 px border, 3 px above the 48 px buttons, 4 px below);
+      // the main area keeps that much free at its foot.
       h.div(
         [
           h.Class(
-            'flex items-center gap-1 pointer-coarse:gap-0.5 phone:fixed phone:inset-x-0 phone:bottom-0 phone:z-20 phone:border-t phone:border-border phone:bg-background phone:pt-1.5 phone:pr-[calc(0.5rem+var(--safe-right))] phone:pb-[calc(0.375rem+var(--safe-bottom))] phone:pl-[calc(0.5rem+var(--safe-left))]',
+            'flex items-center gap-1 pointer-coarse:gap-0.5 phone:fixed phone:inset-x-0 phone:bottom-0 phone:z-20 phone:border-t phone:border-border phone:bg-background phone:pt-[3px] phone:pr-[calc(0.5rem+var(--safe-right))] phone:pb-[calc(0.25rem+var(--safe-bottom))] phone:pl-[calc(0.5rem+var(--safe-left))]',
           ),
         ],
         [
@@ -140,7 +134,7 @@ export const topBarView = (
               onClick: Message.ClickedToday(),
               variant: 'secondary',
               size: 'sm',
-              className: 'phone:px-4 phone:text-sm',
+              className: 'phone:px-4',
               attributes: shortcutAttributes(h, 'Today (T)', 'T'),
             },
             'Today',
@@ -151,7 +145,7 @@ export const topBarView = (
               onClick: Message.ClickedPrevious(),
               variant: 'ghost',
               size: 'icon-sm',
-              className: cn(narrowOnTouch, 'phone:-order-1', phoneIcon),
+              className: 'phone:-order-1',
               attributes: [
                 h.AriaLabel(`Previous ${unit}`),
                 ...shortcutAttributes(
@@ -169,7 +163,6 @@ export const topBarView = (
               onClick: Message.ClickedNext(),
               variant: 'ghost',
               size: 'icon-sm',
-              className: cn(narrowOnTouch, phoneIcon),
               attributes: [
                 h.AriaLabel(`Next ${unit}`),
                 ...shortcutAttributes(
@@ -187,7 +180,7 @@ export const topBarView = (
       h.h2(
         [
           h.Class(
-            'ml-1 min-w-0 truncate text-sm font-medium phone:flex-1 phone:text-base phone:font-semibold',
+            'ml-1 min-w-0 truncate text-sm font-medium phone:flex-1 phone:text-[1.375rem]',
           ),
           ...Option.match(maybeTitle, {
             onNone: () => [],
@@ -269,7 +262,7 @@ export const topBarView = (
               onClick: Message.ClickedNewEvent(),
               size: 'sm',
               className:
-                'phone:fixed phone:right-[calc(0.5rem+var(--safe-right))] phone:bottom-[calc(0.375rem+var(--safe-bottom))] phone:z-20 phone:px-4 phone:text-sm',
+                'phone:fixed phone:right-[calc(0.5rem+var(--safe-right))] phone:bottom-[calc(0.25rem+var(--safe-bottom))] phone:z-20 phone:px-4',
               attributes: [
                 h.Id(newEventButtonId),
                 h.AriaLabel('New event'),
@@ -277,7 +270,7 @@ export const topBarView = (
               ],
             },
             [
-              icon(h, Plus, 'size-3.5 phone:size-4', 'inline-start'),
+              icon(h, Plus, 'size-3.5', 'inline-start'),
               h.span(
                 [h.Class(isRoomy ? 'inline' : 'hidden phone:inline')],
                 ['New event'],

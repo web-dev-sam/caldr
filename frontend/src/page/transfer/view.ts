@@ -33,7 +33,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
               [
                 h.Href(calendarHref),
                 h.Class(
-                  'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11',
+                  'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
                 ),
               ],
               [icon(h, ChevronLeft), 'Calendar'],
@@ -151,7 +151,7 @@ const reportView = (
             [h.Class('text-xs text-muted-foreground')],
             [
               h.summary(
-                [h.Class('cursor-pointer select-none')],
+                [h.Class('cursor-pointer select-none pointer-coarse:py-4')],
                 [
                   lines.length === 1
                     ? '1 thing was not kept as written'
@@ -169,7 +169,7 @@ const reportView = (
         [
           h.Href(calendarHref),
           h.Class(
-            'self-start rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:items-center',
+            'self-start rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:items-center',
           ),
         ],
         ['Show in calendar'],

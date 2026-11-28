@@ -48,7 +48,7 @@ export const segmentedView = <Message, Value extends string>(
         [
           h.For(`${config.name}-${choice.value}`),
           h.Class(
-            'flex h-7 flex-1 cursor-pointer items-center justify-center rounded-[5px] px-2.5 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring sm:flex-none pointer-coarse:h-11',
+            'flex h-7 flex-1 cursor-pointer items-center justify-center rounded-[5px] px-2.5 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring sm:flex-none pointer-coarse:h-12 phone:text-sm',
           ),
         ],
         [
