@@ -1,7 +1,6 @@
 # Encrypted backups that survive an uninstall
 
-Draft, 2026-11-28, from a conversation with the owner. **Not ready to run:** the open questions below are
-still being decided with the owner. Do not start until this line is gone.
+Written 2026-11-28 from a conversation with the owner. Ready: the owner approved every decision below.
 
 ## What the owner wants
 
@@ -42,15 +41,56 @@ still being decided with the owner. Do not start until this line is gone.
 - The backup device is **the user's choice** in Settings (the owner will pick the desktop); another device
   takes over by being chosen there.
 - Snapshots before risky steps: **the last 3**, encrypted alike, in the backup folder, apart from the 14.
+- Restore: **"Bring back what's missing"** for everyday mistakes (un-delete and re-add what the backup has
+  and the calendar lacks, as new changes that sync to every device; events changed since keep their
+  current version), and **"Start from this backup"** on an empty install after a disaster.
+- Opt-in copies travel as a new kind of message over the existing sync session; a phone keeps them in a
+  folder it was granted with the folder picker.
 
-## Open questions
+## Status
 
-1. Restore with sync running, proposed: "bring back what is missing" (un-delete and re-add from the
-   backup, synced to every device) for everyday mistakes, and "start from this backup" on an empty
-   install for disasters. Not yet confirmed by the owner.
-2. How opt-in copies travel: as a new message kind over the existing sync session, and where a phone
-   keeps them (the folder picker).
+Nothing done yet.
+
+## Slices
+
+Slices run one after another; each leaves the app working.
+
+### 1. The key and the backups, in Rust
+
+- The backup key pair: made on request, the public half stored in the calendar document (synced), the
+  private half returned once as 24 words and as text for a file; never stored. Words or file restore it.
+- The backup device: a choice stored in the calendar document (synced), naming one device.
+- On the backup device: a backup when caldr opens and the last is over 24 h old; 14 kept, oldest deleted;
+  a snapshot before import, pairing and deleting a type, 3 kept apart. Desktop folder `~/Documents/caldr/`
+  (changeable). Files written whole (temp file, then rename), never half.
+- Restore in both modes, given a file and the words or key file.
+- Tests: encrypt and decrypt round trip; wrong key refused with a plain error; rotation at 14 and 3;
+  "bring back what's missing" after a delete synced to a second store; "start from this backup" on an empty
+  store. Records for the crate and words choices.
+
+### 2. Settings: the key, the backup device, the backups
+
+- Settings shows the backup state: no key yet / key made, not saved / backing up on <device>, last backup.
+- Making the key shows the 24 words with Copy and Save as file, and "I saved it". Until then a quiet
+  reminder stays.
+- Choosing the backup device; changing the folder on the desktop.
+- Restore: pick a file, enter the words or load the key file, see the backup's date and event count,
+  choose the mode.
+- Touch and keyboard paths; phone sheet; `just shot` and `just android-shot` light and dark.
+
+### 3. Android: the backup folder
+
+- On a phone chosen as backup device, or keeping copies: the folder picker once, the permission kept;
+  writing and rotating through it; a reinstall asks again. Proven on the emulator with steps, including a
+  backup surviving `adb uninstall` and restoring after a reinstall.
+
+### 4. Copies on other devices
+
+- A device can opt in to keep copies: the backup device sends each new backup over the sync session; the
+  copy device stores it in its folder and rotates alike. Proven with `just sync-check` style two-app
+  test and on the emulator.
 
 ## Done when
 
-To be written once the questions are settled.
+Every slice is committed with `just check` and `just android-test` green, its reviewer's blockers fixed,
+screenshots looked at, and the **Status** above lists each commit.
