@@ -6,12 +6,18 @@
 # - Headless, on console port 5584 (serial emulator-5584, scripts/android-env), so no adb call here
 #   reaches another emulator or a phone on USB; a software GPU (SwiftShader); a full boot that saves
 #   nothing back, so each start begins from the same disk image; a touchscreen, as a phone has.
+# - Shared by every caller, so it outlives the one that started it. An agent harness (omp) ends a
+#   finished agent's leftover processes, found by the OMP_BASH_SESSION variable its shell gives them,
+#   unless they ignore SIGHUP; nohup is not enough, as the emulator handles SIGHUP itself. So the
+#   emulator does not carry the variable: else it shut down minutes after the agent that started it
+#   ended, in the middle of another agent's run.
 # - Known state, set again on every call (a few seconds; `adb root`, which a google_apis image allows):
 #   English, 24-hour clock, Europe/Amsterdam with automatic zone off, animations off, the screen awake
 #   and unlocked, and the status bar in demo mode (12:00, full battery, no notification icons), so
 #   pictures do not change with the time of day.
 #
-# The emulator's own output goes to /tmp/caldr-emulator.log.
+# The emulator's own output goes to /tmp/caldr-emulator.log, the previous start's to
+# /tmp/caldr-emulator.log.previous (what an emulator that stopped wrote last).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 source scripts/android-env
@@ -71,6 +77,7 @@ if [[ $(state) != device ]] || ! booted; then
             exit 1
         fi
         echo "Starting the $emulator_avd emulator (about half a minute)..."
+        [[ ! -f $log ]] || mv -f "$log" "$log.previous"
         # 6 GB of data: the debug APK carries its Rust library's debug info (about 380 MB), more than
         # the AVD's default 2 GB leave free. The first start with it resizes the AVD's data for good.
         # Minigbm: the image's default graphics buffers (ranchu) abort whenever one is read back
@@ -78,9 +85,11 @@ if [[ $(state) != device ]] || ! booted; then
         # A touchscreen: headless, the emulator gives the guest none (`hw.screen` falls back to
         # `touch` with no device behind it), so the WebView sees no pointer at all (`pointer: none`)
         # and caldr's phone layout (a coarse pointer) never shows. `input tap` works either way.
-        nohup "$emulator" -avd "$emulator_avd" -port "$emulator_port" -no-window -no-audio -no-boot-anim \
-            -no-snapshot -no-metrics -gpu swiftshader -feature Minigbm -memory 4096 -partition-size 6144 \
-            -timezone Europe/Amsterdam -qemu -device virtio_input_multi_touch_pci_1 >"$log" 2>&1 </dev/null &
+        # Without OMP_BASH_SESSION: see the top.
+        nohup env -u OMP_BASH_SESSION "$emulator" -avd "$emulator_avd" -port "$emulator_port" \
+            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -feature Minigbm \
+            -memory 4096 -partition-size 6144 -timezone Europe/Amsterdam \
+            -qemu -device virtio_input_multi_touch_pci_1 >"$log" 2>&1 </dev/null &
         pid=$!
     fi
     for _ in $(seq 240); do

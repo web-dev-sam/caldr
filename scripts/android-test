@@ -20,6 +20,8 @@
 # every file from a fresh install with its scenario seeded. Prints one line per file, PASS or FAIL
 # with the failing step; a failing file's pictures (its `shot`s, relative to its folder, and the screen
 # when it failed) are kept under /tmp/caldr-android-test.*/<file>. Exits 1 when any file failed.
+# An emulator that stopped during a file is started again for the files after it (that file stays
+# FAIL); the stopped one's output is in /tmp/caldr-emulator.log.previous.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 source scripts/android-env
@@ -73,6 +75,11 @@ for file in "${files[@]}"; do
         failed=1
         why=$(grep -m1 '^android-drive: line' "$work/log" | sed 's/^android-drive: //' || true)
         echo "FAIL $name (${seconds} s): ${why:-$(tail -1 "$work/log")} (pictures and log: $work)"
+        if [[ $(emu get-state 2>/dev/null) != device ]]; then
+            echo "  The emulator stopped during $name: starting it again for the rest."
+            scripts/emulator >/dev/null
+            [[ -z ${CALDR_ANDROID_TEST_DAY:-} ]] || move_clock "$CALDR_ANDROID_TEST_DAY"
+        fi
     fi
 done
 emu shell am force-stop "$package"
