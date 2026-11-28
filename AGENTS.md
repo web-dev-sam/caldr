@@ -42,7 +42,7 @@ network, with no server.
   [route] [steps]` is `just shot` on it (1080x2400; `scripts/android-drive` steps: `tap`, `longpress`,
   `swipe`, `reveal`, `drag`, `type`, `key`, `wait`, `shot`, `expect`, `expect-announced`, `expect-no`,
   `expect-clear`, `expect-tick`, `zone`, `expect-permission`, `push`, `expect-opened`, `expect-file`,
-  `delete`, `uninstall`, `install`, `start`). `just android-test`
+  `delete`, `uninstall`, `install`, `start`, `night`, `expect-bars`). `just android-test`
   runs every steps file in `scripts/android-tests/` from a fresh install: the gate for phone behaviour,
   minutes, so not in `just check`. `just sync-emulator-check` pairs the desktop debug app with the
   emulator (the QR code's link handed over as scanned; debug APKs take a `scan` start extra) and times an

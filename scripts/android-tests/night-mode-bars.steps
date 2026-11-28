@@ -1,0 +1,13 @@
+# The status and navigation bars' icons follow the phone's night mode: dark icons on the light page,
+# light ones on the dark page, when night mode switches while caldr runs and when caldr starts in it.
+# scenario: week
+# route: /day/2026-11-23
+expect Standup
+expect-bars light
+night yes
+expect-bars dark
+night no
+expect-bars light
+night yes
+start /day/2026-11-23
+expect-bars dark

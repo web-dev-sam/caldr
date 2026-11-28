@@ -102,7 +102,10 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
   stopped, so caldr is in front again), `expect-file <path>` (a file in shared storage, `*` in its
   name, e.g. `Documents/caldr dev/caldr-*.age`), `delete <path>` (a file or folder in Documents or
   Download), `uninstall`, `install` (the same APK again, from scratch), `start [route]` (caldr
-  stopped and started at the route); what the steps leave in `Documents/caldr dev`, the debug
+  stopped and started at the route), `night yes | no` (the phone's night mode switched while caldr
+  runs; the first mode comes back after the steps), `expect-bars light | dark` (caldr's window asks for
+  the status and navigation bars of a light page, dark icons, or a dark one, light icons, as `dumpsys
+  window windows` writes it, up to 10 s); what the steps leave in `Documents/caldr dev`, the debug
   backup folder, is deleted after them. Every `shot` waits until
   the screen is still (a blinking caret counts as still). The on-screen keyboard often does not show in
   a shot, though it is up: the page's layout above it shows where it is.

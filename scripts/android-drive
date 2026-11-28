@@ -61,6 +61,13 @@ are the screen's pixels (1080x2400 on the `caldr` AVD), the same as a shot's PNG
                                       notifications permission granted as at the start; starts nothing
     start [route]                     stops caldr and starts it again at <route> (default `/`), as the
                                       steps began, and waits until its page shows text
+    night yes | no                    switches the emulator's night mode (`cmd uimode night`) while caldr
+                                      runs; the mode the steps began in comes back after the last step,
+                                      whether they passed or not
+    expect-bars light | dark          waits up to 10 s until caldr's window asks for the status and
+                                      navigation bars of a light page (dark icons: `apr=LIGHT_STATUS_BARS
+                                      LIGHT_NAVIGATION_BARS` in `dumpsys window windows`) or of a dark one
+                                      (light icons: neither), or fails
 
 Files the steps pushed, and any other file new in Download when they end (an export saved there), are
 deleted after the last step, whether the steps passed or not; so is what is new in `Documents/caldr
@@ -120,6 +127,9 @@ class StepFailed(Exception):
 
 # The zone the steps began in, once a `zone` step has changed it: put back when they end.
 ZONE_AT_START = []
+# The night mode the steps began in (`yes` or `no`), once a `night` step has changed it: put back when
+# they end.
+NIGHT_AT_START = []
 
 
 def adb(*args, check=True):
@@ -341,6 +351,55 @@ def numbers(args, count, step, optional=0):
     if not count <= len(args) <= count + optional or not all(arg.isdigit() for arg in args):
         raise StepFailed(f"{step} needs {count} numbers")
     return [int(arg) for arg in args]
+
+
+def night_mode():
+    """`yes` or `no`, as `cmd uimode night` prints it (`Night mode: yes`)."""
+    return shell("cmd uimode night").decode(errors="replace").strip().rsplit(" ", 1)[-1]
+
+
+def set_night(mode):
+    """The emulator's night mode switched to `mode` (`yes` or `no`) while caldr runs, as the quick
+    settings tile switches it: running apps get a configuration change."""
+    if mode not in ("yes", "no"):
+        raise StepFailed("night needs yes or no")
+    if not NIGHT_AT_START:
+        NIGHT_AT_START.append(night_mode())
+    shell(f"cmd uimode night {mode}")
+    if night_mode() != mode:
+        raise StepFailed(f"the emulator's night mode did not become {mode}")
+
+
+def bars(theme, timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until caldr's window asks for bars of a `light` page (its appearance
+    holds LIGHT_STATUS_BARS and LIGHT_NAVIGATION_BARS: dark icons) or a `dark` one (neither)."""
+    if theme not in ("light", "dark"):
+        raise StepFailed("expect-bars needs light or dark")
+    want = {"LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"} if theme == "light" else set()
+    deadline = time.monotonic() + timeout
+    while True:
+        # The window's attributes print `apr=` only when it asks for some appearance: found without
+        # one, it asks for none.
+        appearance, ours = None, False
+        for line in shell("dumpsys window windows").decode(errors="replace").splitlines():
+            line = line.strip()
+            if line.startswith("Window #"):
+                if appearance is not None:
+                    break
+                ours = f" {PACKAGE}/" in line
+            elif ours and line.startswith("mAttrs="):
+                appearance = set()
+            elif ours and line.startswith("apr="):
+                appearance = set(line[len("apr=") :].split())
+                break
+            elif ours and line.startswith("Requested w=") and appearance is not None:
+                break
+        if appearance is not None and appearance & {"LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"} == want:
+            return
+        if time.monotonic() >= deadline:
+            shown = "no window of caldr's" if appearance is None else " ".join(sorted(appearance)) or "nothing"
+            raise StepFailed(f"caldr's bars are not set for a {theme} page (its window's appearance: {shown})")
+        time.sleep(0.3)
 
 
 def set_zone(name):
@@ -714,6 +773,10 @@ def run(step, rest):
         install()
     elif step == "start":
         start(rest)
+    elif step == "night":
+        set_night(rest)
+    elif step == "expect-bars":
+        bars(rest)
     else:
         raise StepFailed(f"no step {step!r}")
 
@@ -757,6 +820,11 @@ def main():
                 shell(f"cmd alarm set-timezone {ZONE_AT_START[0]}")
             except Exception as failure:
                 print(f"android-drive: couldn't put the zone back to {ZONE_AT_START[0]}: {failure}", file=sys.stderr)
+        if NIGHT_AT_START and NIGHT_AT_START[0]:
+            try:
+                shell(f"cmd uimode night {NIGHT_AT_START[0]}")
+            except Exception as failure:
+                print(f"android-drive: couldn't put night mode back to {NIGHT_AT_START[0]}: {failure}", file=sys.stderr)
         try:
             clean_downloads()
         except Exception as failure:
