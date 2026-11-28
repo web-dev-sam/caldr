@@ -24,6 +24,7 @@ import {
   UnpairDevice,
   confirmUnpairButtonId,
   nameInputId,
+  pairADeviceButtonId,
   pairButtonId,
   renameButtonId,
   stopPairingButtonId,
@@ -38,8 +39,11 @@ const sceneView = withViewInputs(view, { calendarHref: '/' })()
 const focused = (elementId: string) =>
   Command.resolve(Focus({ elementId }), Message.CompletedFocus())
 
+const openPairing = click(role('button', { name: 'Pair a device' }))
+const codeField = label('Or enter the other device’s code')
+
 describe('view', () => {
-  test('the page names this device and says there is nothing paired yet', () => {
+  test('the page names this device, says nothing is paired yet, and keeps the ways to pair closed', () => {
     scene(
       { update, view: sceneView },
       given(shownWith(alone)),
@@ -47,21 +51,48 @@ describe('view', () => {
       expect(role('link', { name: 'Calendar' })).toHaveAttr('href', '/'),
       expect(text('Desk')).toExist(),
       expect(role('button', { name: 'Rename Desk' })).toExist(),
-      expect(
-        text(
-          'None yet. Paired devices keep one calendar between them, over the local network.',
-        ),
-      ).toExist(),
-      expect(role('heading', { name: 'Pair a new device' })).toExist(),
+      expect(text('None yet.')).toExist(),
+      expect(role('button', { name: 'Pair a device' })).toHaveAttr(
+        'aria-expanded',
+        'false',
+      ),
+      expect(role('button', { name: 'Show a code' })).toBeAbsent(),
+      expect(codeField).toBeAbsent(),
+      openPairing,
+      expect(role('button', { name: 'Pair a device' })).toHaveAttr(
+        'aria-expanded',
+        'true',
+      ),
       expect(role('button', { name: 'Show a code' })).toExist(),
-      expect(role('heading', { name: 'Join with a code' })).toExist(),
-      expect(label('Code')).toExist(),
+      expect(codeField).toExist(),
       expect(role('button', { name: 'Scan a QR code' })).toBeAbsent(),
-      expect(
-        text(
-          'A device that syncs with others joins another only once they are unpaired.',
-        ),
-      ).toBeAbsent(),
+    )
+  })
+
+  test('Pair a device again, or Escape, puts the ways to pair away; a code shown stops', () => {
+    scene(
+      { update, view: sceneView },
+      given(shownWith(alone)),
+      openPairing,
+      openPairing,
+      expect(role('button', { name: 'Show a code' })).toBeAbsent(),
+      openPairing,
+      click(role('button', { name: 'Show a code' })),
+      Command.resolve(
+        StartPairing,
+        Message.SucceededStartPairing({ request: 1, offer }),
+      ),
+      focused(stopPairingButtonId),
+      openPairing,
+      Command.resolve(
+        StopPairing,
+        Message.SucceededStopPairing({ status: alone }),
+      ),
+      expect(role('group', { name: 'Pairing code' })).toBeAbsent(),
+      openPairing,
+      Subscription.emit(Message.PressedEscape()),
+      focused(pairADeviceButtonId),
+      expect(role('button', { name: 'Show a code' })).toBeAbsent(),
     )
   })
 
@@ -87,11 +118,6 @@ describe('view', () => {
       expect(text('Connected')).toExist(),
       expect(text('Last synced 5 min ago')).toExist(),
       expect(text('Never synced')).toExist(),
-      expect(
-        text(
-          'A device that syncs with others joins another only once they are unpaired.',
-        ),
-      ).toExist(),
     )
   })
 
@@ -99,6 +125,7 @@ describe('view', () => {
     scene(
       { update, view: sceneView },
       given(shownWith({ ...alone, canScan: true })),
+      openPairing,
       expect(role('button', { name: 'Scan a QR code' })).toExist(),
     )
   })
@@ -109,6 +136,7 @@ describe('pairing a new device', () => {
     scene(
       { update, view: sceneView },
       given(shownWith(alone)),
+      openPairing,
       click(role('button', { name: 'Show a code' })),
       Command.expectExact(StartPairing({ request: 1 })),
       expect(role('button', { name: 'Show a code' })).toBeDisabled(),
@@ -140,6 +168,7 @@ describe('pairing a new device', () => {
     scene(
       { update, view: sceneView },
       given(shownWith(alone)),
+      openPairing,
       click(role('button', { name: 'Show a code' })),
       Command.resolve(
         StartPairing,
@@ -162,6 +191,7 @@ describe('pairing a new device', () => {
     scene(
       { update, view: sceneView },
       given(shownWith(alone)),
+      openPairing,
       click(role('button', { name: 'Show a code' })),
       Command.resolve(
         StartPairing,
@@ -195,7 +225,8 @@ describe('joining with a code', () => {
     scene(
       { update, view: sceneView },
       given(shownWith(paired)),
-      type(label('Code'), '1234 5678'),
+      openPairing,
+      type(codeField, '1234 5678'),
       submit(role('form', { name: 'Join with a code' })),
       Command.expectExact(JoinByCode({ code: '1234 5678' })),
       expect(role('status')).toHaveText('Joining…'),
@@ -217,7 +248,8 @@ describe('joining with a code', () => {
     scene(
       { update, view: sceneView },
       given(shownWith(alone)),
-      type(label('Code'), '12345678'),
+      openPairing,
+      type(codeField, '12345678'),
       submit(role('form', { name: 'Join with a code' })),
       Command.resolve(
         JoinByCode,
@@ -291,7 +323,7 @@ describe('this device and its paired devices', () => {
         UnpairDevice,
         Message.SucceededUnpair({ status: { ...alone, devices: [pixel] } }),
       ),
-      focused(pairButtonId),
+      focused(pairADeviceButtonId),
       expect(text('Laptop')).toBeAbsent(),
       expect(text('Pixel 8')).toExist(),
     )

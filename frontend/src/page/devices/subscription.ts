@@ -36,6 +36,7 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
     {
       modelToDependencies: model => ({
         isOpen:
+          model.isPairOpen ||
           Unpair.guards.Confirming(model.unpair) ||
           Unpair.guards.Failed(model.unpair) ||
           Rename.guards.Editing(model.rename) ||

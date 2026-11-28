@@ -13,9 +13,11 @@ export const Message = defineMessageUnion({
   /** The clock, in milliseconds since 1970: each second while a code shows, each half minute
    *  otherwise. */
   Ticked: { now: Schema.Number },
-  /** Escape: puts away the innermost of the unpair question, the rename field, the camera and the
-   *  code shown. */
+  /** Escape: puts away the innermost of the unpair question, the rename field, the camera, the
+   *  code shown and the ways to pair. */
   PressedEscape: {},
+  /** "Pair a device": opens the ways to pair, or puts them away (a code shown stops). */
+  ClickedPairADevice: {},
 
   ClickedPairNewDevice: {},
   SucceededStartPairing: { request: Schema.Number, offer: PairingOffer },

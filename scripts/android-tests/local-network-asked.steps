@@ -2,6 +2,7 @@
 # asks to reach devices on the local network (Android 17's ACCESS_LOCAL_NETWORK, shown as "nearby
 # devices"); "Allow" grants it, and the camera's own question follows.
 # route: /devices
+tap Pair a device
 tap Scan a QR code
 expect to find, connect to
 tap Allow

@@ -56,6 +56,8 @@ export const Model = Schema.Struct({
   status: StatusData.schema,
   /** Milliseconds since 1970, as last read: for "5 min ago" and the code's countdown. */
   maybeNow: Schema.Option(Schema.Number),
+  /** The ways to pair (show a code, enter one, scan one) are open under "Pair a device". */
+  isPairOpen: Schema.Boolean,
   offer: Offer,
   lastOfferRequest: Schema.Number,
   /** The code as typed, spaces and all: Rust reads it. */

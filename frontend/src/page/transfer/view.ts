@@ -48,6 +48,9 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
 )
 
 const sectionHeadingClass = 'text-sm font-medium'
+const noteClass = 'text-sm text-muted-foreground'
+const summaryClass =
+  'cursor-pointer select-none rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:py-4'
 
 const importView = (
   state: Import,
@@ -59,15 +62,22 @@ const importView = (
     [
       h.h2([h.Id(importHeadingId), h.Class(sectionHeadingClass)], ['Import']),
       h.p(
-        [h.Class('text-sm')],
+        [h.Class(noteClass)],
         [
-          'Bring in a calendar file (.ics) or Google Calendar’s export (.zip). Importing the same file again adds no duplicates: it updates only what changed.',
+          'A .ics file or Google Calendar’s export (.zip); nothing is added twice.',
         ],
       ),
-      h.p(
+      // NOTE: a native disclosure, as for the import's notes: needed once, then in the way.
+      h.details(
         [h.Class('text-sm text-muted-foreground')],
         [
-          'To get Google’s export: Google Calendar → Settings → Import & export → Export.',
+          h.summary([h.Class(summaryClass)], ['Where is Google’s export?']),
+          h.p(
+            [h.Class('mt-1')],
+            [
+              'On a computer, in Google Calendar: a calendar’s ⋮ → Settings and sharing → Calendar settings → Export calendar. All of them at once: Settings → Import & export → Export.',
+            ],
+          ),
         ],
       ),
       button(
@@ -151,7 +161,7 @@ const reportView = (
             [h.Class('text-xs text-muted-foreground')],
             [
               h.summary(
-                [h.Class('cursor-pointer select-none pointer-coarse:py-4')],
+                [h.Class(summaryClass)],
                 [
                   lines.length === 1
                     ? '1 thing was not kept as written'
@@ -219,10 +229,8 @@ const exportView = (model: Model, h: HtmlBuilder<Message>): Html => {
     [
       h.h2([h.Id(exportHeadingId), h.Class(sectionHeadingClass)], ['Export']),
       h.p(
-        [h.Class('text-sm')],
-        [
-          'Save your types as calendar files other apps read. Everything comes as a zip with one .ics file per type, as Google Calendar imports them one at a time.',
-        ],
+        [h.Class(noteClass)],
+        ['A zip with one .ics file per calendar, for any calendar app.'],
       ),
       button(
         {
@@ -259,19 +267,25 @@ const exportView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ),
         onData: types =>
           Array.match(types, {
-            onEmpty: () =>
-              h.p(
-                [h.Class('text-sm text-muted-foreground')],
-                ['No types to export yet.'],
-              ),
+            onEmpty: () => h.empty,
             onNonEmpty: some =>
-              h.ul(
+              // NOTE: one calendar alone (to share it, say) is the rarer need: closed by default.
+              h.details(
+                [h.Class('text-sm')],
                 [
-                  h.Class(
-                    'divide-y divide-border rounded-md border border-border',
+                  h.summary(
+                    [h.Class(`${summaryClass} text-muted-foreground`)],
+                    ['Export one calendar'],
+                  ),
+                  h.ul(
+                    [
+                      h.Class(
+                        'mt-2 divide-y divide-border rounded-md border border-border',
+                      ),
+                    ],
+                    some.map(kind => typeRowView(kind, model.export, h)),
                   ),
                 ],
-                some.map(kind => typeRowView(kind, model.export, h)),
               ),
           }),
       }),

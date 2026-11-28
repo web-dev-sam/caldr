@@ -1,6 +1,7 @@
 # A fresh install pairing by QR code, its owner refusing the local network: Rust's refusal is shown
 # (the devices page writes no sentence of its own) and the camera is never asked for.
 # route: /devices
+tap Pair a device
 tap Scan a QR code
 expect to find, connect to
 tap Don’t allow

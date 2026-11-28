@@ -17,6 +17,8 @@ import { Message } from './message'
 
 // COMMAND
 
+export const pairADeviceButtonId = 'pair-a-device'
+export const pairPanelId = 'pair-a-device-panel'
 export const pairButtonId = 'pair-new-device'
 export const stopPairingButtonId = 'stop-pairing'
 export const codeInputId = 'pairing-code'

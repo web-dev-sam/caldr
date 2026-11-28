@@ -1,7 +1,7 @@
 import { Array, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
-import { ChevronLeft, ScanQrCode } from 'lucide'
+import { ChevronDown, ChevronLeft, ScanQrCode } from 'lucide'
 
 import { button } from '@/components/ui/button'
 import { input } from '@/components/ui/input'
@@ -12,7 +12,9 @@ import {
   codeInputId,
   confirmUnpairButtonId,
   nameInputId,
+  pairADeviceButtonId,
   pairButtonId,
+  pairPanelId,
   renameButtonId,
   unpairButtonId,
 } from './command'
@@ -28,8 +30,8 @@ export type ViewInputs = Readonly<{
   calendarHref: string
 }>
 
-/** This device's name, the devices it syncs with, and the two ways to pair: show a code here, or
- *  enter (or scan) the one another device shows. */
+/** This device's name, the devices it syncs with, and "Pair a device", which opens the ways to
+ *  pair: show a code here, or enter (or scan) the one another device shows. */
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
   (model, { calendarHref }, h) =>
     h.main(
@@ -60,8 +62,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
               [
                 thisDeviceView(status, model.rename, h),
                 pairedView(status, model, h),
-                pairView(model, h),
-                joinView(status, model, h),
+                pairingView(status, model, h),
               ],
             ),
         }),
@@ -98,8 +99,7 @@ const loadFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
 
 const thisDeviceHeadingId = 'this-device-heading'
 const pairedHeadingId = 'paired-heading'
-const pairHeadingId = 'pair-heading'
-const joinHeadingId = 'join-heading'
+const showCodeNoteId = 'show-code-note'
 const nameRefusalId = 'device-name-refusal'
 const joinNoteId = 'join-note'
 const joinRefusalId = 'join-refusal'
@@ -140,10 +140,6 @@ const thisDeviceView = (
         Failed: ({ name, reason }) =>
           renameFormView(name, Option.some(reason), false, h),
       }),
-      h.p(
-        [h.Class(noteClass)],
-        ['Paired devices list this one under its name.'],
-      ),
     ],
   )
 
@@ -225,13 +221,7 @@ const pairedView = (
     [
       h.h2([h.Id(pairedHeadingId), h.Class(headingClass)], ['Paired devices']),
       Array.match(status.devices, {
-        onEmpty: () =>
-          h.p(
-            [h.Class(noteClass)],
-            [
-              'None yet. Paired devices keep one calendar between them, over the local network.',
-            ],
-          ),
+        onEmpty: () => h.p([h.Class(noteClass)], ['None yet.']),
         onNonEmpty: devices =>
           h.ul(
             [h.Class('divide-y divide-border rounded-md border border-border')],
@@ -341,29 +331,87 @@ const unpairQuestionView = (
     ],
   )
 
-/** Shows a code for five minutes; the first device to pair with it closes it. */
-const pairView = (model: Model, h: HtmlBuilder<Message>): Html =>
-  h.section(
-    [h.AriaLabelledBy(pairHeadingId), h.Class(sectionClass)],
+/** "Pair a device", the page's main action; under it, once tapped, the ways to pair: show a code
+ *  here for the other device to enter or scan, or enter (on a phone also scan) the code it shows. */
+const pairingView = (
+  status: SyncStatus,
+  model: Model,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [h.Class(sectionClass)],
     [
-      h.h2([h.Id(pairHeadingId), h.Class(headingClass)], ['Pair a new device']),
-      h.p(
-        [h.Class('text-sm')],
+      button(
+        {
+          onClick: Message.ClickedPairADevice(),
+          className: 'self-start',
+          attributes: [
+            h.Id(pairADeviceButtonId),
+            h.AriaExpanded(model.isPairOpen),
+            ...(model.isPairOpen ? [h.AriaControls(pairPanelId)] : []),
+          ],
+        },
         [
-          'Show a code here, then enter it on the other device under Join with a code, or scan the QR code with a phone. The other device takes this calendar.',
+          'Pair a device',
+          h.span(
+            [
+              h.Class(
+                model.isPairOpen
+                  ? 'rotate-180 transition-transform motion-reduce:transition-none'
+                  : 'transition-transform motion-reduce:transition-none',
+              ),
+            ],
+            [icon(h, ChevronDown)],
+          ),
         ],
+        h,
       ),
+      model.isPairOpen
+        ? h.div(
+            [
+              h.Id(pairPanelId),
+              h.Role('group'),
+              h.AriaLabel('Pair a device'),
+              h.Class(
+                'flex flex-col gap-6 rounded-md border border-border p-4',
+              ),
+            ],
+            [showCodeView(model, h), joinView(status, model, h)],
+          )
+        : h.empty,
+    ],
+  )
+
+/** Shows a code for five minutes; the first device to pair with it closes it. */
+const showCodeView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class(sectionClass)],
+    [
       Offer.guards.Shown(model.offer)
         ? offerView(model.offer.offer, model.maybeNow, h)
-        : button(
-            {
-              onClick: Message.ClickedPairNewDevice(),
-              isDisabled: Offer.guards.Opening(model.offer),
-              className: 'self-start',
-              attributes: [h.Id(pairButtonId)],
-            },
-            'Show a code',
-            h,
+        : h.div(
+            [h.Class('flex flex-col items-start gap-1.5')],
+            [
+              button(
+                {
+                  onClick: Message.ClickedPairNewDevice(),
+                  isDisabled: Offer.guards.Opening(model.offer),
+                  variant: 'outline',
+                  attributes: [
+                    h.Id(pairButtonId),
+                    h.AriaDescribedBy(showCodeNoteId),
+                  ],
+                },
+                'Show a code',
+                h,
+              ),
+              h.p(
+                [h.Id(showCodeNoteId), h.Class(noteClass)],
+                [
+                  'The other device enters or scans it, and takes this calendar.',
+                ],
+              ),
+            ],
           ),
       Offer.match(model.offer, {
         Closed: () => h.empty,
@@ -381,7 +429,7 @@ const pairView = (model: Model, h: HtmlBuilder<Message>): Html =>
   )
 
 /** Joins the group of the device showing a code: by typing it, or on a phone by scanning its QR
- *  code. The rule that a device in a group cannot join another is said here, where it bites. */
+ *  code. A device already in a group is refused by Rust, in its own words. */
 const joinView = (
   status: SyncStatus,
   model: Model,
@@ -390,24 +438,9 @@ const joinView = (
   const isBusy =
     Join.guards.Joining(model.join) || Join.guards.Scanning(model.join)
   const isRefused = Join.guards.Failed(model.join)
-  return h.section(
-    [h.AriaLabelledBy(joinHeadingId), h.Class(sectionClass)],
+  return h.div(
+    [h.Class(sectionClass)],
     [
-      h.h2([h.Id(joinHeadingId), h.Class(headingClass)], ['Join with a code']),
-      h.p(
-        [h.Id(joinNoteId), h.Class('text-sm')],
-        [
-          'Enter the code another device shows. This device then takes its calendar; anything already here is copied in.',
-        ],
-      ),
-      Array.isReadonlyArrayNonEmpty(status.devices)
-        ? h.p(
-            [h.Class(noteClass)],
-            [
-              'A device that syncs with others joins another only once they are unpaired.',
-            ],
-          )
-        : h.empty,
       h.form(
         [
           h.AriaLabel('Join with a code'),
@@ -419,12 +452,12 @@ const joinView = (
           input(
             {
               id: codeInputId,
-              label: 'Code',
+              label: 'Or enter the other device’s code',
               placeholder: '1234 5678',
               value: model.code,
               isInvalid: isRefused,
               onInput: value => Message.UpdatedCode({ value }),
-              wrapperClass: 'max-w-48',
+              wrapperClass: 'max-w-56',
               className: 'tabular-nums',
               attributes: [
                 h.Autocomplete('off'),
@@ -439,6 +472,10 @@ const joinView = (
           ),
           button({ type: 'submit', isDisabled: isBusy }, 'Join', h),
         ],
+      ),
+      h.p(
+        [h.Id(joinNoteId), h.Class(noteClass)],
+        ['This device then takes its calendar; what’s here is copied in.'],
       ),
       status.canScan
         ? button(

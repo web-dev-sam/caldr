@@ -15,6 +15,7 @@ import {
   UnpairDevice,
   confirmUnpairButtonId,
   nameInputId,
+  pairADeviceButtonId,
   pairButtonId,
   renameButtonId,
   stopPairingButtonId,
@@ -484,7 +485,7 @@ describe('this device and its paired devices', () => {
         UnpairDevice,
         Message.SucceededUnpair({ status: { ...alone, devices: [pixel] } }),
       ),
-      focused(pairButtonId),
+      focused(pairADeviceButtonId),
       model(model => {
         expect(model.unpair).toEqual(Unpair.None())
       }),
@@ -517,7 +518,7 @@ describe('this device and its paired devices', () => {
         UnpairDevice,
         Message.SucceededUnpair({ status: { ...alone, devices: [pixel] } }),
       ),
-      focused(pairButtonId),
+      focused(pairADeviceButtonId),
     )
   })
 

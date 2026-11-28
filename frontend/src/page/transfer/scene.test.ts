@@ -61,7 +61,7 @@ const report = {
 }
 
 describe('view', () => {
-  test('the page says what it imports and how to get Google’s export', () => {
+  test('the page offers import, export everything, and one calendar on its own', () => {
     scene(
       { update, view: sceneView },
       given(shown),
@@ -69,7 +69,7 @@ describe('view', () => {
       expect(role('link', { name: 'Calendar' })).toHaveAttr('href', '/'),
       expect(
         text(
-          'To get Google’s export: Google Calendar → Settings → Import & export → Export.',
+          'On a computer, in Google Calendar: a calendar’s ⋮ → Settings and sharing → Calendar settings → Export calendar. All of them at once: Settings → Import & export → Export.',
         ),
       ).toExist(),
       expect(role('button', { name: 'Import a file…' })).toExist(),
@@ -170,11 +170,12 @@ describe('view', () => {
     )
   })
 
-  test('with no types there is nothing to export one by one', () => {
+  test('with no calendars there is nothing to export one by one', () => {
     scene(
       { update, view: sceneView },
       given({ ...shown, types: TypesData.Success({ data: [] }) }),
-      expect(text('No types to export yet.')).toExist(),
+      expect(text('Export one calendar')).toBeAbsent(),
+      expect(role('button', { name: 'Export everything' })).toExist(),
     )
   })
 

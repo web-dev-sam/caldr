@@ -43,8 +43,8 @@ this computer's calendar and in every device paired with it, and this check does
 Copies of both calendars as they were (the phone's, if it had one) are in $backups.
 To stop instead, press Ctrl-C: nothing has changed so far beyond caldr reinstalled on the phone, its
 data kept.
-To pair: in caldr on this computer, Devices, Show a code; on the phone, Devices, Join with a code (or
-Scan a QR code), until it says it is paired."
+To pair: in caldr on this computer, Devices, Pair a device, Show a code; on the phone, Devices, Pair a
+device, then enter the code (or Scan a QR code), until it says it is paired."
 title="Phone check $(date +%H%M%S)"
 ask "On the phone, go back to the calendar and tap New event; leave the panel open, with the cursor in
 the title. This then types \"$title\" there and saves it."

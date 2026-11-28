@@ -17,6 +17,7 @@ import {
   UnpairDevice,
   confirmUnpairButtonId,
   nameInputId,
+  pairADeviceButtonId,
   pairButtonId,
   renameButtonId,
   stopPairingButtonId,
@@ -35,6 +36,7 @@ export const init = (): UpdateReturn => ({
   model: {
     status: StatusData.Loading(),
     maybeNow: Option.none(),
+    isPairOpen: false,
     offer: Offer.Closed(),
     lastOfferRequest: LatestRequest.none,
     code: '',
@@ -62,6 +64,7 @@ const stopOffer = (model: Model): UpdateReturn => ({
 export const left = (model: Model): UpdateReturn => {
   const reset = modifyFields(model, {
     code: () => '',
+    isPairOpen: () => false,
     join: () => Join.Idle(),
     rename: () => Rename.Idle(),
     unpair: () => Unpair.None(),
@@ -77,6 +80,24 @@ export const left = (model: Model): UpdateReturn => {
   return {
     model: modifyFields(reset, { offer: () => Offer.Closed() }),
     commands: scanCancels,
+  }
+}
+
+/** The ways to pair put away: a code shown stops, the camera closes, and what was typed goes. A
+ *  join on its way still lands: the device it joined shows in the list. */
+const closePair = (model: Model): UpdateReturn => {
+  const closed = modifyFields(model, {
+    isPairOpen: () => false,
+    code: () => '',
+    join: join => (Join.guards.Joining(join) ? join : Join.Idle()),
+  })
+  const scanCancels = Join.guards.Scanning(model.join) ? [CancelScan()] : []
+  const stopped = isOffering(model.offer)
+    ? stopOffer(closed)
+    : { model: modifyFields(closed, { offer: () => Offer.Closed() }) }
+  return {
+    model: stopped.model,
+    commands: [...(stopped.commands ?? []), ...scanCancels],
   }
 }
 
@@ -143,6 +164,16 @@ const escape = (model: Model): UpdateReturn => {
       ],
     }
   }
+  if (model.isPairOpen) {
+    const closed = closePair(model)
+    return {
+      model: closed.model,
+      commands: [
+        ...(closed.commands ?? []),
+        Focus({ elementId: pairADeviceButtonId }),
+      ],
+    }
+  }
   return { model }
 }
 
@@ -191,6 +222,11 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       ),
 
     PressedEscape: () => escape(model),
+
+    ClickedPairADevice: () =>
+      model.isPairOpen
+        ? closePair(model)
+        : { model: modifyFields(model, { isPairOpen: () => true }) },
 
     ClickedPairNewDevice: () => {
       if (Offer.guards.Opening(model.offer)) {
@@ -406,7 +442,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
         modifyFields(withStatus(model, status), {
           unpair: () => Unpair.None(),
         }),
-        pairButtonId,
+        pairADeviceButtonId,
       ),
 
     FailedUnpair: ({ reason }) => {
