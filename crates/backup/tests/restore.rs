@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use automerge::sync::State;
 use caldr_backup::{
     BackupError, Folder, Kind, MAX_BACKUP_SIZE, NewKey, OpenedBackup, SecretKey, Step,
-    back_up_if_due, decrypt, encrypt, make_key, seal, snapshot,
+    back_up_if_due, decrypt, encrypt, put_key, seal, snapshot,
 };
 use caldr_core::{DayRange, EventInput, NewEvent, TimeZoneName, TypeId, WhenInput, Zones};
 use caldr_store::{BackupSummary, BroughtBack, Device, KEY_LEN, PairedDevice, Store, StoreError};
@@ -106,7 +106,8 @@ fn laptop(path: &Path) -> (Store, String) {
     let kind = store.add_first_type().unwrap().unwrap();
     store.add_event(event(kind.id, "Dentist", 9)).unwrap();
     store.add_event(event(kind.id, "Haircut", 10)).unwrap();
-    let key = make_key(&mut store, LAPTOP).unwrap();
+    let key = NewKey::generate().unwrap();
+    put_key(&mut store, &key.public, LAPTOP).unwrap();
     assert_eq!(store.backup_device().unwrap().as_deref(), Some(LAPTOP));
     (store, key.words.join(" "))
 }
@@ -133,13 +134,14 @@ fn a_backup_opens_with_its_key_and_no_other() {
 fn the_backup_device_backs_up_once_a_day_and_snapshots_apart() {
     let dir = tempfile::tempdir().unwrap();
     let (store, words) = laptop(&dir.path().join("caldr.automerge"));
+    let agreed = store.backup_key().unwrap().unwrap();
     let store = Mutex::new(store);
     let folder = Folder::new(dir.path().join("backups"));
 
-    let written = back_up_if_due(&store, &folder, LAPTOP, "laptop", now()).unwrap();
+    let written = back_up_if_due(&store, &folder, LAPTOP, &agreed, "laptop", now()).unwrap();
     let written = written.unwrap();
     assert_eq!(
-        back_up_if_due(&store, &folder, LAPTOP, "laptop", now()).unwrap(),
+        back_up_if_due(&store, &folder, LAPTOP, &agreed, "laptop", now()).unwrap(),
         None
     );
     let snapped = snapshot(
@@ -147,6 +149,7 @@ fn the_backup_device_backs_up_once_a_day_and_snapshots_apart() {
         &folder,
         Step::Import,
         LAPTOP,
+        &agreed,
         "laptop",
         now(),
     )
@@ -176,11 +179,15 @@ fn the_backup_device_backs_up_once_a_day_and_snapshots_apart() {
 fn only_the_backup_device_makes_backups_and_only_with_a_key() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = laptop(&dir.path().join("caldr.automerge"));
+    let agreed = store.backup_key().unwrap().unwrap();
     let store = Mutex::new(store);
-    assert_eq!(seal(&mut store.lock().unwrap(), PHONE).unwrap(), None);
+    assert_eq!(
+        seal(&mut store.lock().unwrap(), PHONE, &agreed).unwrap(),
+        None
+    );
     let folder = Folder::new(dir.path().join("backups"));
     assert_eq!(
-        back_up_if_due(&store, &folder, PHONE, "phone", now()).unwrap(),
+        back_up_if_due(&store, &folder, PHONE, &agreed, "phone", now()).unwrap(),
         None
     );
     assert_eq!(
@@ -189,6 +196,7 @@ fn only_the_backup_device_makes_backups_and_only_with_a_key() {
             &folder,
             Step::Pairing,
             PHONE,
+            &agreed,
             "phone",
             now()
         )
@@ -198,7 +206,30 @@ fn only_the_backup_device_makes_backups_and_only_with_a_key() {
     assert_eq!(folder.list().unwrap(), []);
 
     let mut keyless = open(&dir.path().join("keyless.automerge"));
-    assert_eq!(seal(&mut keyless, LAPTOP).unwrap(), None);
+    assert_eq!(seal(&mut keyless, LAPTOP, &agreed).unwrap(), None);
+}
+
+/// A key the calendar got from elsewhere (a paired device can write any) is not used until this
+/// device agrees to it: no backup, no snapshot.
+#[test]
+fn a_key_changed_elsewhere_stops_the_backups_until_agreed_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, _) = laptop(&dir.path().join("caldr.automerge"));
+    let agreed = store.backup_key().unwrap().unwrap();
+    let other = NewKey::generate().unwrap().public.to_string();
+    store.set_backup_key(&other).unwrap();
+    assert_eq!(seal(&mut store, LAPTOP, &agreed).unwrap(), None);
+    let store = Mutex::new(store);
+    let folder = Folder::new(dir.path().join("backups"));
+    assert_eq!(
+        back_up_if_due(&store, &folder, LAPTOP, &agreed, "laptop", now()).unwrap(),
+        None
+    );
+    assert!(
+        back_up_if_due(&store, &folder, LAPTOP, &other, "laptop", now())
+            .unwrap()
+            .is_some()
+    );
 }
 
 /// "Haircut" deleted on the laptop, the delete synced to the phone: the phone brings it back from
@@ -211,9 +242,10 @@ fn bringing_back_after_a_synced_delete_reaches_every_device() {
     let phone_path = dir.path().join("phone.automerge");
     std::fs::copy(&laptop_path, &phone_path).unwrap();
     let mut phone = open(&phone_path);
+    let agreed = laptop.backup_key().unwrap().unwrap();
     let store = Mutex::new(laptop);
     let folder = Folder::new(dir.path().join("backups"));
-    let backup = back_up_if_due(&store, &folder, LAPTOP, "laptop", now())
+    let backup = back_up_if_due(&store, &folder, LAPTOP, &agreed, "laptop", now())
         .unwrap()
         .unwrap();
     laptop = store.into_inner().unwrap();
@@ -252,9 +284,10 @@ fn bringing_back_after_a_synced_delete_reaches_every_device() {
 fn a_fresh_install_starts_from_a_backup() {
     let dir = tempfile::tempdir().unwrap();
     let (store, words) = laptop(&dir.path().join("laptop.automerge"));
+    let agreed = store.backup_key().unwrap().unwrap();
     let store = Mutex::new(store);
     let folder = Folder::new(dir.path().join("backups"));
-    let backup = back_up_if_due(&store, &folder, LAPTOP, "laptop", now())
+    let backup = back_up_if_due(&store, &folder, LAPTOP, &agreed, "laptop", now())
         .unwrap()
         .unwrap();
     let sealed = std::fs::read(backup).unwrap();
@@ -287,7 +320,8 @@ fn a_fresh_install_starts_from_a_backup() {
 fn a_paired_device_does_not_start_from_a_backup() {
     let dir = tempfile::tempdir().unwrap();
     let (store, words) = laptop(&dir.path().join("laptop.automerge"));
-    let sealed = seal(&mut { store }, LAPTOP).unwrap().unwrap();
+    let agreed = store.backup_key().unwrap().unwrap();
+    let sealed = seal(&mut { store }, LAPTOP, &agreed).unwrap().unwrap();
     let mut device = Device::open(dir.path().join("device.json"));
     device
         .remember_paired(PairedDevice {
@@ -313,7 +347,8 @@ fn a_paired_device_does_not_start_from_a_backup() {
 fn a_device_whose_pairing_is_unknown_does_not_start_from_a_backup() {
     let dir = tempfile::tempdir().unwrap();
     let (store, words) = laptop(&dir.path().join("laptop.automerge"));
-    let sealed = seal(&mut { store }, LAPTOP).unwrap().unwrap();
+    let agreed = store.backup_key().unwrap().unwrap();
+    let sealed = seal(&mut { store }, LAPTOP, &agreed).unwrap().unwrap();
     let device_path = dir.path().join("device.json");
     std::fs::write(&device_path, "{ not json").unwrap();
     let device = Device::open(&device_path);

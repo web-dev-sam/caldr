@@ -6,7 +6,7 @@ import { toString as urlToString } from 'foldkit/url'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Devices, Settings, Transfer } from './page'
+import { Backups, Calendar, Devices, Settings, Transfer } from './page'
 import {
   AppRoute,
   placeOf,
@@ -138,6 +138,24 @@ const openSettings = (model: Model): UpdateReturn =>
     toParentMessage: message => Message.GotSettingsMessage({ message }),
   })
 
+/** The backups page opens afresh, asking Rust again; request numbers go on from the last visit. */
+const openBackups = (model: Model): UpdateReturn =>
+  Update.foldChildInit(Backups.opened(model.backups), {
+    toParentModel: backups => modifyFields(model, { backups: () => backups }),
+    toParentMessage: message => Message.GotBackupsMessage({ message }),
+  })
+
+const foldBackups = Update.foldChild({
+  update: Backups.update,
+  read: (model: Model) => Option.some(model.backups),
+  write: (model, nextBackups) =>
+    modifyFields(model, { backups: () => nextBackups }),
+  toParentMessage: message => Message.GotBackupsMessage({ message }),
+  foldOutMessage: Backups.OutMessage.match<Update.Step<Model, Message>>({
+    Restored: () => foldCalendarChanged,
+  }),
+})
+
 const foldDevices = Update.foldChild({
   update: Devices.update,
   read: (model: Model) => Option.some(model.devices),
@@ -176,6 +194,9 @@ export const update = (model: Model, message: Message) =>
         !AppRoute.guards.Devices(nextRoute)
       const isLeavingCalendar =
         isCalendarRoute(model.route) && !isCalendarRoute(nextRoute)
+      const isLeavingBackups =
+        AppRoute.guards.Backups(model.route) &&
+        !AppRoute.guards.Backups(nextRoute)
       return Update.combine(modifyFields(model, { route: () => nextRoute }), [
         routed => (isLeavingDevices ? leaveDevices(routed) : { model: routed }),
         routed => ({
@@ -183,10 +204,17 @@ export const update = (model: Model, message: Message) =>
             ? modifyFields(routed, { calendar: Calendar.left })
             : routed,
         }),
+        // NOTE: a new key's words and a typed key leave with the page.
+        routed => ({
+          model: isLeavingBackups
+            ? modifyFields(routed, { backups: Backups.left })
+            : routed,
+        }),
         routed =>
           AppRoute.match<UpdateReturn>(nextRoute, {
             NotFound: () => ({ model: routed }),
             Settings: () => openSettings(routed),
+            Backups: () => openBackups(routed),
             Import: () => openTransfer(routed),
             Devices: () => ({ model: routed }),
             Home: () => foldCalendarPlace(routed, placeOf(nextRoute)),
@@ -199,6 +227,8 @@ export const update = (model: Model, message: Message) =>
     GotCalendarMessage: ({ message }) => foldCalendar(model, message),
 
     GotSettingsMessage: ({ message }) => foldSettings(model, message),
+
+    GotBackupsMessage: ({ message }) => foldBackups(model, message),
 
     GotTransferMessage: ({ message }) => foldTransfer(model, message),
 

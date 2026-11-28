@@ -1,13 +1,16 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
-import { MapsChoice, Settings } from '../../backend'
+import { BackupStatus, MapsChoice, Settings } from '../../backend'
 
 // MESSAGE
 
 export const Message = defineMessageUnion({
   SettledLoadSettings: { result: Schema.Result(Settings, Schema.String) },
   ClickedRetryLoadSettings: {},
+  SettledLoadBackupStatus: {
+    result: Schema.Result(BackupStatus, Schema.String),
+  },
 
   ToggledCloseToTray: { isOn: Schema.Boolean },
   SucceededSetCloseToTray: { settings: Settings },

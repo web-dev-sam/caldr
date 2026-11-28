@@ -86,6 +86,15 @@ struct DeviceFile {
     /// (the desktop's `Documents/caldr`) when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     backup_folder: Option<PathBuf>,
+    /// The backup key's public half this device last agreed to back up to: a key the calendar
+    /// holds that differs (made on another device, or by a paired device that should not) stops
+    /// its backups until the person chooses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backup_key_used: Option<String>,
+    /// The backup device (its sync public key in hex) this device last agreed to: when it was this
+    /// one and the calendar names another, the person is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backup_device_known: Option<String>,
     /// Whatever a newer build wrote, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -107,6 +116,8 @@ impl Default for DeviceFile {
             name: None,
             paired: Vec::new(),
             backup_folder: None,
+            backup_key_used: None,
+            backup_device_known: None,
             rest: Map::new(),
         }
     }
@@ -200,6 +211,32 @@ impl Device {
     /// Writes the backups to `folder` from now on; `None` goes back to the platform's default.
     pub fn set_backup_folder(&mut self, folder: Option<PathBuf>) -> Result<(), DeviceError> {
         self.change(|file| file.backup_folder = folder)
+    }
+
+    /// The backup key's public half this device last agreed to back up to.
+    #[must_use]
+    pub fn backup_key_used(&self) -> Option<String> {
+        self.file.backup_key_used.clone()
+    }
+
+    pub fn set_backup_key_used(&mut self, key: &str) -> Result<(), DeviceError> {
+        self.change(|file| file.backup_key_used = Some(key.to_owned()))
+    }
+
+    /// Puts back what [`Device::backup_key_used`] answered before a change that did not go
+    /// through: a key, or none.
+    pub fn restore_backup_key_used(&mut self, key: Option<String>) -> Result<(), DeviceError> {
+        self.change(|file| file.backup_key_used = key)
+    }
+
+    /// The backup device this device last agreed to, as its sync public key in hex.
+    #[must_use]
+    pub fn backup_device_known(&self) -> Option<String> {
+        self.file.backup_device_known.clone()
+    }
+
+    pub fn set_backup_device_known(&mut self, device: &str) -> Result<(), DeviceError> {
+        self.change(|file| file.backup_device_known = Some(device.to_owned()))
     }
 
     /// Writes the changed state, then keeps it: a failed write leaves memory as the disk is.

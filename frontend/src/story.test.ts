@@ -1,4 +1,4 @@
-import { Option, Result } from 'effect'
+import { Option, Redacted, Result } from 'effect'
 import { AsyncData } from 'foldkit'
 import { UrlRequest } from 'foldkit/navigation'
 import { Command, given, message, model, story } from 'foldkit/story'
@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Devices, Settings, Transfer } from './page'
+import { Backups, Calendar, Devices, Settings, Transfer } from './page'
 import {
   AppRoute,
   homeRouter,
@@ -25,6 +25,7 @@ const at = (route: AppRoute): Model => ({
   route,
   calendar: Calendar.init(Option.none()).model,
   settings: Settings.init().model,
+  backups: Backups.init().model,
   transfer: Transfer.init().model,
   devices: Devices.init().model,
 })
@@ -98,6 +99,12 @@ describe('update', () => {
         [
           Settings.LoadSettings,
           Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
+        ],
+        [
+          Settings.LoadBackupStatus,
+          Settings.Message.SettledLoadBackupStatus({
+            result: Result.fail('no'),
+          }),
         ],
       ),
     )
@@ -279,6 +286,7 @@ describe('update', () => {
           clock: () => AsyncData.Success({ data: clock }),
         }),
         settings: Settings.init().model,
+        backups: Backups.init().model,
         transfer: Transfer.init().model,
         devices: Devices.init().model,
       }),
@@ -335,6 +343,7 @@ describe('update', () => {
           clock: () => AsyncData.Success({ data: clock }),
         }),
         settings: Settings.init().model,
+        backups: Backups.init().model,
         transfer: Transfer.init().model,
         devices: Devices.init().model,
       }),
@@ -371,6 +380,43 @@ describe('update', () => {
     )
   })
 
+  test('leaving the backups page drops the words of a new key from the Model', () => {
+    const backups = Backups.init().model
+    story(
+      update,
+      given({
+        ...at(AppRoute.Backups()),
+        backups: {
+          ...backups,
+          newKey: {
+            _tag: 'Shown',
+            words: Redacted.make(['abandon']),
+            fileText: Redacted.make('AGE-SECRET-KEY-1…'),
+            publicKey: 'age1key',
+            copy: { _tag: 'Idle' },
+            save: { _tag: 'Idle' },
+          },
+        },
+      }),
+      message(Message.ChangedUrl({ url: url(settingsRouter()) })),
+      model(model => {
+        expect(model.backups.newKey).toEqual({ _tag: 'Idle' })
+      }),
+      Command.resolveAll(
+        [
+          Settings.LoadSettings,
+          Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
+        ],
+        [
+          Settings.LoadBackupStatus,
+          Settings.Message.SettledLoadBackupStatus({
+            result: Result.fail('no'),
+          }),
+        ],
+      ),
+    )
+  })
+
   test('following the Settings link opens the settings page, which asks Rust for them', () => {
     const settings = {
       closeToTray: true,
@@ -395,12 +441,16 @@ describe('update', () => {
       model(model => {
         expect(model.route).toEqual(AppRoute.Settings())
       }),
-      Command.expectExact(Settings.LoadSettings()),
+      Command.expectExact(Settings.LoadSettings(), Settings.LoadBackupStatus()),
       Command.resolve(
         Settings.LoadSettings,
         Settings.Message.SettledLoadSettings({
           result: Result.succeed(settings),
         }),
+      ),
+      Command.resolve(
+        Settings.LoadBackupStatus,
+        Settings.Message.SettledLoadBackupStatus({ result: Result.fail('no') }),
       ),
       model(model => {
         expect(model.settings.settings).toEqual(
@@ -429,6 +479,10 @@ describe('update', () => {
       Command.resolve(
         Settings.LoadSettings,
         Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
+      ),
+      Command.resolve(
+        Settings.LoadBackupStatus,
+        Settings.Message.SettledLoadBackupStatus({ result: Result.fail('no') }),
       ),
     )
   })

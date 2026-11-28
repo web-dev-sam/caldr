@@ -4,27 +4,36 @@ import { modifyFields } from 'foldkit/struct'
 
 import { type MapsChoice } from '../../backend'
 import {
+  LoadBackupStatus,
   LoadSettings,
   SetCloseToTray,
   SetMaps,
   SetStartAtLogin,
 } from './command'
 import { Message } from './message'
-import { Change, MapsChange, type Model, SettingsData } from './model'
+import {
+  BackupStatusData,
+  Change,
+  MapsChange,
+  type Model,
+  SettingsData,
+} from './model'
 
 type UpdateReturn = Update.Return<Model, Message>
 
 // INIT
 
-/** Opens the page and asks Rust for this device's settings. */
+/** Opens the page and asks Rust for this device's settings, and the backups' state for the line
+ *  under their link. */
 export const init = (): UpdateReturn => ({
   model: {
     settings: SettingsData.Loading(),
     closeToTray: Change.Idle(),
     startAtLogin: Change.Idle(),
     maps: MapsChange.Idle(),
+    backups: BackupStatusData.Loading(),
   },
-  commands: [LoadSettings()],
+  commands: [LoadSettings(), LoadBackupStatus()],
 })
 
 // UPDATE
@@ -38,6 +47,10 @@ export const update = (model: Model, message: Message) =>
     ClickedRetryLoadSettings: () => ({
       model: modifyFields(model, { settings: () => SettingsData.Loading() }),
       commands: [LoadSettings()],
+    }),
+
+    SettledLoadBackupStatus: ({ result }) => ({
+      model: modifyFields(model, { backups: AsyncData.settle(result) }),
     }),
 
     ToggledCloseToTray: ({ isOn }) =>

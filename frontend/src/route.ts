@@ -27,6 +27,8 @@ export const AppRoute = defineRouteUnion({
   Calendar: { view: DayView, date: DateSegment },
   Month: { month: MonthSegment },
   Settings: {},
+  /** `/backups`: the backup key, the backup device, restoring. */
+  Backups: {},
   /** `/import`: import and export. */
   Import: {},
   /** `/devices`: this device's name, its paired devices, pairing. */
@@ -54,6 +56,11 @@ export const settingsRouter = pipe(
   Route.mapTo(AppRoute.Settings),
 )
 
+export const backupsRouter = pipe(
+  literal('backups'),
+  Route.mapTo(AppRoute.Backups),
+)
+
 export const transferRouter = pipe(
   literal('import'),
   Route.mapTo(AppRoute.Import),
@@ -78,6 +85,7 @@ const unreadableDateRouter = pipe(
 export const urlToAppRoute = Route.parseUrlWithFallback(
   Route.oneOf(
     settingsRouter,
+    backupsRouter,
     transferRouter,
     devicesRouter,
     monthRouter,
@@ -101,6 +109,7 @@ export const placeOf = (route: AppRoute): Option.Option<Calendar.Place> =>
     Month: ({ month }) => Option.some({ view: 'month', date: `${month}-01` }),
     Home: () => Option.none(),
     Settings: () => Option.none(),
+    Backups: () => Option.none(),
     Import: () => Option.none(),
     Devices: () => Option.none(),
     NotFound: () => Option.none(),

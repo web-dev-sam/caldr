@@ -9,7 +9,13 @@ import {
   SetStartAtLogin,
 } from './command'
 import { Message } from './message'
-import { Change, MapsChange, type Model, SettingsData } from './model'
+import {
+  BackupStatusData,
+  Change,
+  MapsChange,
+  type Model,
+  SettingsData,
+} from './model'
 import { init, update } from './update'
 
 const desktop = {
@@ -25,6 +31,7 @@ const loaded: Model = {
   closeToTray: Change.Idle(),
   startAtLogin: Change.Idle(),
   maps: MapsChange.Idle(),
+  backups: BackupStatusData.Loading(),
 }
 
 describe('update', () => {
@@ -32,6 +39,7 @@ describe('update', () => {
     const opened = init()
     expect(opened.commands?.map(command => command.name)).toEqual([
       'LoadSettings',
+      'LoadBackupStatus',
     ])
     story(
       update,

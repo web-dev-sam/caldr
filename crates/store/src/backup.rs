@@ -1,8 +1,9 @@
-//! What backups need of the document: the backup key's public half and the backup device, and the
-//! two ways back from a backup. Encrypting and the backup files are `caldr-backup`'s.
+//! What backups need of the document: the backup key's public half, the backup device, the key the
+//! person said they saved, a backup device's note that it has no folder, and the two ways back
+//! from a backup. Encrypting and the backup files are `caldr-backup`'s.
 //!
-//! The key and the device are each a string at the document's root, a key of its own, so they sync
-//! like any field (the latest edit wins) and a build that does not know them leaves them alone.
+//! Each is a string at the document's root, a key of its own, so they sync like any field (the
+//! latest edit wins) and a build that does not know them leaves them alone.
 //!
 //! Automerge never forgets: merging an old copy into the document changes nothing. Bringing back
 //! what a backup has is therefore done with new changes (un-deleting, re-adding), which sync to every
@@ -24,6 +25,13 @@ use crate::{Store, StoreError, TYPES};
 const BACKUP_KEY: &str = "backup_key";
 /// The root key naming the device that makes the backups (its sync public key in hex).
 const BACKUP_DEVICE: &str = "backup_device";
+/// The root key holding the public half of the backup key the person said they saved: while it
+/// differs from [`BACKUP_KEY`], caldr reminds them to save the key. Synced: saving it once is enough
+/// for every device.
+const BACKUP_KEY_SAVED: &str = "backup_key_saved";
+/// The root key naming a backup device that has no folder to write to (a phone before it picks
+/// one), written by that device itself: the other devices can then say no backups are made.
+const BACKUP_DEVICE_WITHOUT_FOLDER: &str = "backup_device_without_folder";
 
 /// What [`Store::bring_back`] brought back: types and events un-deleted or added again.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,6 +67,42 @@ impl Store {
     /// saves.
     pub fn set_backup_device(&mut self, device: &str) -> Result<(), StoreError> {
         self.put_root(BACKUP_DEVICE, device)
+    }
+
+    /// Whether the person said they saved the current backup key; a new key is unsaved until then.
+    pub fn backup_key_saved(&self) -> Result<bool, StoreError> {
+        let Some(key) = self.backup_key()? else {
+            return Ok(false);
+        };
+        let saved = read_string(&self.doc, self.latest(), &ROOT, BACKUP_KEY_SAVED)?;
+        Ok(saved.as_deref() == Some(key.as_str()))
+    }
+
+    /// Notes that the person saved the backup key `key` (its public half), and saves; nothing when
+    /// the calendar's key is another by now: a key made meanwhile was not the one they saw.
+    pub fn mark_backup_key_saved(&mut self, key: &str) -> Result<(), StoreError> {
+        if self.backup_key()?.as_deref() == Some(key) {
+            self.put_root(BACKUP_KEY_SAVED, key)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The backup device (its sync public key in hex) that last said it has no folder to write to;
+    /// the empty string once it has one.
+    pub fn backup_device_without_folder(&self) -> Result<Option<String>, StoreError> {
+        read_string(
+            &self.doc,
+            self.latest(),
+            &ROOT,
+            BACKUP_DEVICE_WITHOUT_FOLDER,
+        )
+    }
+
+    /// Notes that the device `device` has no folder (`""`: none lacks one), and saves when it
+    /// changed.
+    pub fn set_backup_device_without_folder(&mut self, device: &str) -> Result<(), StoreError> {
+        self.put_root(BACKUP_DEVICE_WITHOUT_FOLDER, device)
     }
 
     fn put_root(&mut self, key: &str, value: &str) -> Result<(), StoreError> {

@@ -34,7 +34,7 @@ use crate::settings::DeviceState;
 
 #[cfg(target_os = "android")]
 pub(crate) use android::plugin;
-pub(crate) use node::{Config, Node};
+pub(crate) use node::{Config, Node, shown_name};
 pub(crate) use status::{PairingOffer, SyncStatus};
 
 /// The document changed through sync: refetch what is shown.
@@ -79,6 +79,7 @@ pub(crate) fn start(
     let node = Node::new(engine.clone(), device.shared(), Config::app(), name);
     tauri::async_runtime::spawn(node.clone().run());
     let tell = app.clone();
+    let noted = backups.clone();
     tauri::async_runtime::spawn(follow_merges(
         engine.subscribe(),
         shared.clone(),
@@ -86,6 +87,8 @@ pub(crate) fn start(
             if let Err(error) = tell.emit(CALENDAR_CHANGED, ()) {
                 eprintln!("caldr sync: couldn't tell the window: {error}");
             }
+            // A paired device may have made this one the backup device.
+            noted.note_folder_soon();
         },
     ));
     tauri::async_runtime::spawn(forward_status(app.clone(), node.clone()));

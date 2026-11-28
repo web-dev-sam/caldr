@@ -1,7 +1,7 @@
 import { Match, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
-import { ChevronLeft } from 'lucide'
+import { ChevronLeft, ChevronRight } from 'lucide'
 
 import { type Choice, segmentedView } from '@/components/segmented'
 import { button } from '@/components/ui/button'
@@ -9,7 +9,12 @@ import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { Switch } from '@foldkit/ui'
 
-import { type Maps, type MapsChoice, type Settings } from '../../backend'
+import {
+  type BackupStatus,
+  type Maps,
+  type MapsChoice,
+  type Settings,
+} from '../../backend'
 import { Message } from './message'
 import { Change, MapsChange, type Model } from './model'
 
@@ -18,10 +23,12 @@ import { Change, MapsChange, type Model } from './model'
 export type ViewInputs = Readonly<{
   /** The calendar's address, for the way back. */
   calendarHref: string
+  /** The backups page's address. */
+  backupsHref: string
 }>
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
-  (model, { calendarHref }, h) =>
+  (model, { calendarHref, backupsHref }, h) =>
     h.main(
       [h.Class('mx-auto flex min-h-safe w-full max-w-xl flex-col gap-3 p-4')],
       [
@@ -41,9 +48,79 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
           onFailure: reason => loadFailureView(reason, h),
           onData: settings => settingsView(settings, model, h),
         }),
+        backupsLink(model.backups, backupsHref, h),
       ],
     ),
 )
+
+/** The backups' state in a few words, for the line under their link; none until it arrives. */
+const backupsSummary = (status: BackupStatus): string => {
+  const chosen = status.backupDevice
+  const isPhone = !status.canChooseFolder
+  if (status.notice?.kind === 'keyChanged') {
+    return 'The backup key was changed on another device'
+  }
+  if (status.notice?.kind === 'deviceChanged') {
+    return `Backups moved to ${status.notice.device.name}`
+  }
+  if (status.key === 'none') {
+    return 'No backup key yet'
+  }
+  if (status.key === 'notSaved') {
+    return 'Backup key not saved'
+  }
+  if (isPhone) {
+    return chosen !== null && !chosen.thisDevice && chosen.canBackUp
+      ? `This phone doesn't make backups. ${chosen.name} makes them`
+      : "This phone doesn't make backups"
+  }
+  if (chosen === null) {
+    return 'No device makes backups'
+  }
+  if (chosen.thisDevice) {
+    return 'Backing up on this device'
+  }
+  return chosen.canBackUp
+    ? `Backing up on ${chosen.name}`
+    : `No backups: ${chosen.name} can't make them yet`
+}
+
+/** The way to the backups page, with their state under it. */
+const backupsLink = (
+  backups: AsyncData.AsyncData<BackupStatus, string>,
+  backupsHref: string,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.a(
+    [
+      h.Href(backupsHref),
+      h.AriaLabel('Backups'),
+      h.AriaDescribedBy('backups-summary'),
+      h.Class(
+        'flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-12 phone:[&_svg]:size-6',
+      ),
+    ],
+    [
+      h.span(
+        [h.Class('flex flex-col')],
+        [
+          h.span([h.Class('text-sm')], ['Backups']),
+          Option.match(AsyncData.getData(backups), {
+            onNone: () => h.empty,
+            onSome: status =>
+              h.span(
+                [
+                  h.Id('backups-summary'),
+                  h.Class('text-xs text-muted-foreground'),
+                ],
+                [backupsSummary(status)],
+              ),
+          }),
+        ],
+      ),
+      icon(h, ChevronRight),
+    ],
+  )
 
 const loadFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
   h.div(

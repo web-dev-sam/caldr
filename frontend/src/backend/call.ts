@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event'
 
 import {
   AppErrorSchema,
+  BackupFailureSchema,
   ReminderErrorSchema,
   SyncFailureSchema,
 } from '../generated/schemas'
@@ -46,6 +47,31 @@ const describeSyncFailure = (reason: typeof SyncFailureSchema.Type) =>
         'The connection to the other device broke off: try again.',
       noLocalNetwork: () =>
         "caldr may not reach devices on this network: allow it in the phone's settings.",
+    }),
+  )
+
+const describeBackupFailure = (reason: typeof BackupFailureSchema.Type) =>
+  Match.value(reason).pipe(
+    Match.discriminatorsExhaustive('kind')({
+      wrongKey: () => "That's not the key for this backup.",
+      notABackup: () => "That file isn't a caldr backup.",
+      tooLarge: () => 'That file is larger than any caldr backup.',
+      damaged: () => 'The backup file is damaged.',
+      wordCount: ({ expected, found }) =>
+        `The key is ${expected} words; that was ${found}.`,
+      unknownWord: ({ position }) =>
+        `Word ${position} isn't one of the key's words.`,
+      wrongWords: () => 'One of the words is wrong or out of place.',
+      damagedKey: () => 'The key in that file is damaged.',
+      notAKeyFile: () => "That file isn't a backup key.",
+      badPublicKey: () =>
+        "The calendar's backup key is damaged: make a new one.",
+      notEmpty: () => 'Only an empty calendar can start from a backup.',
+      paired: () => 'Unpair this device before starting from a backup.',
+      noSuchDevice: () => 'That device is no longer paired.',
+      noDeviceKey: () =>
+        "This device's state file can't be read, so it can't take part in backups.",
+      failed: ({ message }) => `${message}.`,
     }),
   )
 
@@ -146,6 +172,7 @@ const describeFailure = (rejection: unknown): string =>
             `Couldn't read that file: ${reason}.`,
           couldNotWriteFile: () => "Couldn't save the file.",
           sync: ({ reason }) => describeSyncFailure(reason),
+          backup: ({ reason }) => describeBackupFailure(reason),
         }),
       ),
   })

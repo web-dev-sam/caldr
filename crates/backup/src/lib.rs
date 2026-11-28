@@ -93,35 +93,44 @@ pub fn decrypt(sealed: &[u8], key: &SecretKey) -> Result<Vec<u8>, BackupError> {
     })
 }
 
-/// Makes a new backup key and stores its public half in the calendar, where it replaces one made
-/// before: backups from now on are locked to the new key, those before still need the old one.
-/// When no device makes backups yet, `this_device` (its sync public key in hex) becomes the one.
-/// Answers the private half, to be shown once.
-pub fn make_key(store: &mut Store, this_device: &str) -> Result<NewKey, BackupError> {
-    let key = NewKey::generate()?;
-    store.set_backup_key(&key.public.to_string())?;
+/// Stores the public half of a backup key just made ([`NewKey::generate`]) in the calendar, where
+/// it replaces one made before: backups from now on are locked to it, those before still need the
+/// old key. When no device makes backups yet, `this_device` (its sync public key in hex) becomes
+/// the one. Make the key first and agree to it on the device before: a failure here then leaves
+/// no key in the calendar whose words nobody saw.
+pub fn put_key(store: &mut Store, key: &PublicKey, this_device: &str) -> Result<(), BackupError> {
+    store.set_backup_key(&key.to_string())?;
     if store.backup_device()?.is_none() {
         store.set_backup_device(this_device)?;
     }
-    Ok(key)
+    Ok(())
 }
 
 /// The document and the calendar's backup key, when `this_device` (its sync public key in hex) is
-/// the backup device and a key was made.
-fn to_seal(store: &mut Store, this_device: &str) -> Result<Option<(Vec<u8>, String)>, BackupError> {
+/// the backup device and the calendar's key is `agreed_key`, the one this device agreed to: a key
+/// changed elsewhere (a paired device can write any) waits for the person to agree.
+fn to_seal(
+    store: &mut Store,
+    this_device: &str,
+    agreed_key: &str,
+) -> Result<Option<(Vec<u8>, String)>, BackupError> {
     let Some(key) = store.backup_key()? else {
         return Ok(None);
     };
-    if store.backup_device()?.as_deref() != Some(this_device) {
+    if key != agreed_key || store.backup_device()?.as_deref() != Some(this_device) {
         return Ok(None);
     }
     Ok(Some((store.document_bytes(), key)))
 }
 
 /// The document locked to the calendar's backup key, when `this_device` (its sync public key in
-/// hex) is the backup device and a key was made; `None` otherwise.
-pub fn seal(store: &mut Store, this_device: &str) -> Result<Option<Vec<u8>>, BackupError> {
-    let Some((plaintext, key)) = to_seal(store, this_device)? else {
+/// hex) is the backup device and the key is `agreed_key`; `None` otherwise.
+pub fn seal(
+    store: &mut Store,
+    this_device: &str,
+    agreed_key: &str,
+) -> Result<Option<Vec<u8>>, BackupError> {
+    let Some((plaintext, key)) = to_seal(store, this_device, agreed_key)? else {
         return Ok(None);
     };
     encrypt(&plaintext, &PublicKey::parse(&key)?).map(Some)
@@ -138,6 +147,7 @@ pub fn back_up_if_due(
     store: &Mutex<Store>,
     folder: &Folder,
     this_device: &str,
+    agreed_key: &str,
     device: &str,
     now: Timestamp,
 ) -> Result<Option<PathBuf>, BackupError> {
@@ -145,7 +155,7 @@ pub fn back_up_if_due(
     if !folder.backup_due(now)? {
         return Ok(None);
     }
-    let taken = to_seal(&mut lock(store), this_device)?;
+    let taken = to_seal(&mut lock(store), this_device, agreed_key)?;
     let Some((plaintext, key)) = taken else {
         return Ok(None);
     };
@@ -161,10 +171,11 @@ pub fn snapshot(
     folder: &Folder,
     step: Step,
     this_device: &str,
+    agreed_key: &str,
     device: &str,
     now: Timestamp,
 ) -> Result<Option<PathBuf>, BackupError> {
-    let Some(sealed) = seal(store, this_device)? else {
+    let Some(sealed) = seal(store, this_device, agreed_key)? else {
         return Ok(None);
     };
     folder.write_snapshot(&sealed, step, device, now).map(Some)

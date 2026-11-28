@@ -63,7 +63,19 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::sync::unpair,
         crate::sync::rename_device,
         crate::sync::ensure_local_network_permission,
-        crate::haptic::tick_haptic
+        crate::haptic::tick_haptic,
+        crate::backup::commands::backup_status,
+        crate::backup::commands::make_backup_key,
+        crate::backup::commands::confirm_backup_key_saved,
+        crate::backup::commands::use_new_backup_key,
+        crate::backup::commands::keep_backup_device,
+        crate::backup::commands::set_backup_device,
+        crate::backup::commands::choose_backup_folder,
+        crate::backup::commands::save_backup_key,
+        crate::backup::restore::choose_backup_file,
+        crate::backup::restore::read_key_file,
+        crate::backup::restore::open_backup,
+        crate::backup::restore::restore_backup
     ])
 }
 

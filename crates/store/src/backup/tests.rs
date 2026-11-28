@@ -95,6 +95,55 @@ fn a_file_from_before_backups_opens_and_takes_the_settings() {
     assert_eq!(titles(&reopened), shown);
 }
 
+/// The reminder to save the key: off without a key, on for each new key until that key is marked
+/// saved, and the mark survives reopening. Marking a key the calendar no longer holds (one replaced
+/// meanwhile) marks nothing. An older file has no mark: its key reads as not saved.
+#[test]
+fn a_new_key_is_unsaved_until_marked_and_the_mark_survives_reopening() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("caldr.automerge");
+    fs::write(&path, OLDER_FILE).unwrap();
+    let mut store = open(&path);
+    assert!(!store.backup_key_saved().unwrap());
+    store.mark_backup_key_saved("age1first").unwrap();
+    assert!(!store.backup_key_saved().unwrap());
+    store.set_backup_key("age1first").unwrap();
+    assert!(!store.backup_key_saved().unwrap());
+    store.mark_backup_key_saved("age1first").unwrap();
+    assert!(open(&path).backup_key_saved().unwrap());
+    store.set_backup_key("age1second").unwrap();
+    assert!(!open(&path).backup_key_saved().unwrap());
+    store.mark_backup_key_saved("age1first").unwrap();
+    assert!(!open(&path).backup_key_saved().unwrap());
+    store.mark_backup_key_saved("age1second").unwrap();
+    assert!(open(&path).backup_key_saved().unwrap());
+}
+
+/// Which backup device has no folder starts unset, and survives reopening.
+#[test]
+fn a_backup_device_without_a_folder_survives_reopening() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("caldr.automerge");
+    let mut store = open(&path);
+    assert_eq!(store.backup_device_without_folder().unwrap(), None);
+    store.set_backup_device_without_folder("bb22").unwrap();
+    assert_eq!(
+        open(&path)
+            .backup_device_without_folder()
+            .unwrap()
+            .as_deref(),
+        Some("bb22")
+    );
+    store.set_backup_device_without_folder("").unwrap();
+    assert_eq!(
+        open(&path)
+            .backup_device_without_folder()
+            .unwrap()
+            .as_deref(),
+        Some("")
+    );
+}
+
 /// What the backup has and the calendar lost comes back: a deleted event, a deleted type with its
 /// events, an event purged for good. An event changed since keeps its change; one added since stays.
 #[test]

@@ -54,6 +54,24 @@ fn fields_a_newer_build_wrote_are_kept() {
     assert_eq!(written["start_at_login"], true);
 }
 
+/// The backup key and device this device agreed to start unset (a file from before them opens as
+/// it did), and survive reopening and a setting change.
+#[test]
+fn the_backup_key_and_device_agreed_to_survive_reopening() {
+    let (_dir, path) = folder();
+    fs::write(&path, r#"{"version":1,"close_to_tray":false}"#).unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(device.backup_key_used(), None);
+    assert_eq!(device.backup_device_known(), None);
+    device.set_backup_key_used("age1first").unwrap();
+    device.set_backup_device_known("ab12").unwrap();
+    device.set_close_to_tray(true).unwrap();
+    let reopened = Device::open(&path);
+    assert_eq!(reopened.backup_key_used().as_deref(), Some("age1first"));
+    assert_eq!(reopened.backup_device_known().as_deref(), Some("ab12"));
+    assert!(reopened.settings().close_to_tray);
+}
+
 #[test]
 fn when_reminders_were_shown_up_to_survives_reopening_and_a_setting_change() {
     let (_dir, path) = folder();

@@ -36,7 +36,7 @@ network, with no server.
 - The real app in any state, on a 1200x800 virtual display: `just shot [--dark] <png> [scenario | data
   folder] [route] [steps]` (seeded data, start route, `scripts/drive` input steps; no rebuild when nothing
   changed); `just seed <scenario> <folder>` writes a scenario alone (`empty`, `week`, `series`, `busy`,
-  `import`, `reminder`, `reminder-later`). How to reach each state: `.omp/slice-brief.md`, *Looking at the real app*.
+  `import`, `reminder`, `reminder-later`, `backup-key-changed`). How to reach each state: `.omp/slice-brief.md`, *Looking at the real app*.
 - The phone: `just emulator` starts the `caldr` AVD headless (emulator-5584 only, never another device) in a
   known state, `just emulator-stop` stops it. `just android-shot [--dark] <png> [scenario | data folder]
   [route] [steps]` is `just shot` on it (1080x2400; `scripts/android-drive` steps: `tap`, `longpress`,

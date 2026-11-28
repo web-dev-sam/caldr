@@ -12,13 +12,16 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use caldr_backup::{Folder, Step};
-use caldr_store::Store;
+use caldr_store::{Device, Store};
 use caldr_sync::PublicKey;
 use jiff::Timestamp;
 use tauri::{AppHandle, Manager, RunEvent};
 
 use crate::Shared;
 use crate::settings::DeviceState;
+
+pub(crate) mod commands;
+pub(crate) mod restore;
 
 /// How often a running caldr asks whether a backup is due: a check is a folder listing.
 const CHECK_EVERY: Duration = Duration::from_hours(1);
@@ -75,18 +78,78 @@ impl Backups {
     /// old. Also as the app comes back to the foreground.
     pub(crate) fn check(&self) {
         let backups = self.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let Some((folder, this_device, name)) = backups.target() else {
+        tauri::async_runtime::spawn_blocking(move || backups.check_now());
+    }
+
+    /// [`Backups::check`] on this thread, for a command that answers the status after it: the
+    /// first backup after a key or a device was chosen shows at once. Also notes in the calendar
+    /// whether this device, being the backup device, has no folder, so the others can say so.
+    pub(crate) fn check_now(&self) {
+        self.note_folder();
+        let Some(target) = self.target(&self.shared.lock()) else {
+            return;
+        };
+        let store = self.shared.store();
+        let now = Timestamp::now();
+        if let Err(error) = caldr_backup::back_up_if_due(
+            &store,
+            &target.folder,
+            &target.this_device,
+            &target.agreed_key,
+            &target.name,
+            now,
+        ) {
+            eprintln!("caldr backup: {error}");
+        }
+    }
+
+    /// Writes this device's id as the backup device without a folder when it is one, and clears
+    /// its own id once it is not. Read under the lock first: only a change is written, and syncs.
+    pub(crate) fn note_folder(&self) {
+        let write = match self.folder_note() {
+            Ok(write) => write,
+            Err(error) => {
+                eprintln!("caldr backup: couldn't read the backup folder note: {error:?}");
                 return;
-            };
-            let store = backups.shared.store();
-            let now = Timestamp::now();
-            if let Err(error) =
-                caldr_backup::back_up_if_due(&store, &folder, &this_device, &name, now)
-            {
-                eprintln!("caldr backup: {error}");
             }
-        });
+        };
+        let Some(note) = write else {
+            return;
+        };
+        let written = self
+            .shared
+            .change(|store| Ok(store.set_backup_device_without_folder(&note)?));
+        if let Err(error) = written {
+            eprintln!("caldr backup: couldn't note the backup folder: {error:?}");
+        }
+    }
+
+    /// After a paired device's changes: one may have made this device the backup device.
+    pub(crate) fn note_folder_soon(&self) {
+        let backups = self.clone();
+        tauri::async_runtime::spawn_blocking(move || backups.note_folder());
+    }
+
+    /// What the calendar's note of a backup device without a folder should say now, when it
+    /// should say something else: this device's id, or `""` to clear this device's own.
+    fn folder_note(&self) -> Result<Option<String>, caldr_store::StoreError> {
+        let store = self.shared.lock();
+        let device = self.device.lock();
+        let Some(keys) = device.keys() else {
+            return Ok(None);
+        };
+        let this_device = PublicKey(keys.public).to_string();
+        let is_backup_device = store.backup_device()?.as_deref() == Some(this_device.as_str());
+        let lacks = is_backup_device && self.folder(&device).is_none();
+        let is_noted =
+            store.backup_device_without_folder()?.as_deref() == Some(this_device.as_str());
+        Ok(if lacks && !is_noted {
+            Some(this_device)
+        } else if !lacks && is_noted {
+            Some(String::new())
+        } else {
+            None
+        })
     }
 
     /// Takes a snapshot before `step` when this device makes the backups: call it holding the
@@ -94,26 +157,79 @@ impl Backups {
     /// comes first). A snapshot that fails is logged, and the step goes on: it is undoable or adds
     /// without replacing.
     pub(crate) fn snapshot(&self, store: &mut Store, step: Step) {
-        let Some((folder, this_device, name)) = self.target() else {
+        let Some(target) = self.target(store) else {
             return;
         };
         let now = Timestamp::now();
-        if let Err(error) = caldr_backup::snapshot(store, &folder, step, &this_device, &name, now) {
+        if let Err(error) = caldr_backup::snapshot(
+            store,
+            &target.folder,
+            step,
+            &target.this_device,
+            &target.agreed_key,
+            &target.name,
+            now,
+        ) {
             eprintln!("caldr backup: couldn't take the snapshot before {step:?}: {error}");
         }
     }
 
-    /// The folder, this device's id (its sync key, as the calendar names the backup device) and its
-    /// name; `None` without a folder, or without a sync key (`device.json` unreadable).
-    fn target(&self) -> Option<(Folder, String, String)> {
-        let device = self.device.lock();
-        let folder = device
-            .backup_folder()
-            .or_else(|| self.default_folder.clone())?;
+    /// Where and as whom this device backs up, when it is the calendar's backup device, has a
+    /// folder, a sync key (`device.json` readable) and a key it agreed to; `store` is held (its lock
+    /// comes before the device's). The first key this device backs up to is agreed to without
+    /// asking, and so is its being the backup device; a key changed since waits for the person
+    /// (see `commands::use_new_backup_key`).
+    fn target(&self, store: &Store) -> Option<Target> {
+        let key = store.backup_key().ok()??;
+        let backup_device = store.backup_device().ok()??;
+        let mut device = self.device.lock();
         let this_device = PublicKey(device.keys()?.public).to_string();
+        if backup_device != this_device {
+            return None;
+        }
+        let folder = self.folder(&device)?;
+        if device.backup_device_known().as_deref() != Some(this_device.as_str())
+            && let Err(error) = device.set_backup_device_known(&this_device)
+        {
+            eprintln!("caldr backup: {error}");
+        }
+        // NOTE: a first key that can't be remembered is not used: the next check would take
+        // whatever key the calendar holds then without asking.
+        let agreed_key = if let Some(agreed) = device.backup_key_used() {
+            agreed
+        } else {
+            if let Err(error) = device.set_backup_key_used(&key) {
+                eprintln!("caldr backup: {error}");
+                return None;
+            }
+            key
+        };
         let name = device.name().unwrap_or_else(crate::sync::default_name);
-        Some((Folder::new(folder), this_device, name))
+        Some(Target {
+            folder: Folder::new(folder),
+            this_device,
+            agreed_key,
+            name,
+        })
     }
+
+    /// The folder this device writes backups to: the one chosen, else the platform's default.
+    fn folder(&self, device: &Device) -> Option<PathBuf> {
+        device
+            .backup_folder()
+            .or_else(|| self.default_folder.clone())
+    }
+}
+
+/// Where and as whom this device backs up.
+struct Target {
+    folder: Folder,
+    /// Its sync public key in hex, as the calendar names the backup device.
+    this_device: String,
+    /// The backup key's public half it agreed to.
+    agreed_key: String,
+    /// Its name, for the files'.
+    name: String,
 }
 
 /// `Documents/caldr`, in the folder the desktop names for documents (`~/Documents` when it names

@@ -3,6 +3,7 @@ import { Command } from 'foldkit'
 
 import {
   MapsChoice,
+  loadBackupStatus,
   loadSettings,
   setCloseToTray,
   setMaps,
@@ -17,6 +18,14 @@ export const LoadSettings = Command.define('LoadSettings', {
   execute: loadSettings.pipe(
     Effect.result,
     Effect.map(result => Message.SettledLoadSettings({ result })),
+  ),
+})
+
+export const LoadBackupStatus = Command.define('LoadBackupStatus', {
+  messages: [Message.SettledLoadBackupStatus],
+  execute: loadBackupStatus.pipe(
+    Effect.result,
+    Effect.map(result => Message.SettledLoadBackupStatus({ result })),
   ),
 })
 

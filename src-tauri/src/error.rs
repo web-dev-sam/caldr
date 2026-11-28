@@ -54,6 +54,46 @@ pub(crate) enum AppError {
     Sync {
         reason: SyncFailure,
     },
+    /// Making a backup key, choosing the backup device, or restoring was refused or failed.
+    Backup {
+        reason: BackupFailure,
+    },
+}
+
+/// Why a backup key, the backup device or a restore did not work out, for the person to act on.
+#[derive(Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum BackupFailure {
+    WrongKey,
+    NotABackup,
+    /// The file is larger than any caldr backup; it was not read.
+    TooLarge,
+    Damaged,
+    WordCount {
+        expected: u32,
+        found: u32,
+    },
+    /// The word at `position` (from 1) is not one of the key's words.
+    UnknownWord {
+        position: u32,
+    },
+    /// Every word is a key word, but together they are not a key.
+    WrongWords,
+    DamagedKey,
+    /// The file picked as a key is not one: too large, or not text.
+    NotAKeyFile,
+    /// The calendar's public key does not read: a new one is needed.
+    BadPublicKey,
+    NotEmpty,
+    Paired,
+    /// No paired device has that id.
+    NoSuchDevice,
+    /// `device.json` does not read, so this device has no id to back up as.
+    NoDeviceKey,
+    /// The rest, in `message`'s words: the folder, the random source.
+    Failed {
+        message: String,
+    },
 }
 
 /// Why sync, pairing or a change to the paired devices did not happen, for the person to act on.

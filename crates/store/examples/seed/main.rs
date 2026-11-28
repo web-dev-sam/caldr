@@ -22,6 +22,8 @@
 //!   `just reminder-check`.
 //! - `reminder-later`: the same five to six minutes ahead, for `just emulator-reboot-check` (room for
 //!   a reboot before the reminder).
+//! - `backup-key-changed`: `week` on the backup device, whose remembered backup key differs from the
+//!   calendar's: as after a key made on another device.
 
 mod scenarios;
 
@@ -37,7 +39,8 @@ use jiff::{Span, Timestamp};
 
 /// The app's bundle identifier: its data folder's name under `XDG_DATA_HOME`.
 const APP_FOLDER: &str = "com.webry.caldr";
-const SCENARIOS: &str = "empty, week, series, busy, import, reminder, reminder-later";
+const SCENARIOS: &str =
+    "empty, week, series, busy, import, reminder, reminder-later, backup-key-changed";
 
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 
@@ -73,6 +76,7 @@ fn run(scenario: &str, data: &Path) -> Result<()> {
         "import" => scenarios::import,
         "reminder" => scenarios::reminder,
         "reminder-later" => scenarios::reminder_later,
+        "backup-key-changed" => scenarios::backup_key_changed,
         other => return Err(format!("no scenario {other:?}; scenarios: {SCENARIOS}").into()),
     };
     let folder = data.join(APP_FOLDER);
@@ -85,7 +89,7 @@ fn run(scenario: &str, data: &Path) -> Result<()> {
         .into());
     }
     std::fs::create_dir_all(&folder)?;
-    let mut seed = Seed::open(&document)?;
+    let mut seed = Seed::open(&document, &folder.join("device.json"))?;
     fill(&mut seed)?;
     println!(
         "seeded {scenario}: {} events into {} (home zone {}, this week starts {})",
@@ -107,10 +111,12 @@ pub struct Seed {
     /// This week's Monday, or the week `CALDR_SEED_WEEK` names.
     pub monday: Date,
     added: usize,
+    /// This device's own state, `device.json`, beside the document.
+    pub device: PathBuf,
 }
 
 impl Seed {
-    fn open(document: &Path) -> Result<Self> {
+    fn open(document: &Path, device: &Path) -> Result<Self> {
         let system = TimeZone::system();
         let (home_name, home) = match system.iana_name() {
             Some(name) => (TimeZoneName::new(name), system.clone()),
@@ -143,6 +149,7 @@ impl Seed {
             today,
             monday,
             added: 0,
+            device: device.to_owned(),
         })
     }
 

@@ -1,3 +1,4 @@
+export * as Backups from './backups'
 export * as Calendar from './calendar'
 export * as Devices from './devices'
 export * as Settings from './settings'

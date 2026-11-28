@@ -4,7 +4,9 @@ use caldr_core::{
     ByWeekday, DayRange, EndInput, EventId, EventInput, Freq, LatLon, ReminderSettingInput, Repeat,
     Rule, Weekday, WhenInput, next_reminders,
 };
-use caldr_store::read_calendar_file;
+use std::fmt::Write as _;
+
+use caldr_store::{Device, DeviceKeys, KEY_LEN, read_calendar_file};
 use jiff::SignedDuration;
 use jiff::civil::{Date, Time, date};
 
@@ -289,6 +291,31 @@ pub fn reminder(seed: &mut Seed) -> Result<()> {
 /// As [`reminder`], starting five to six minutes from now: room for a reboot before the reminder.
 pub fn reminder_later(seed: &mut Seed) -> Result<()> {
     reminder_in(seed, 6)
+}
+
+/// The backup key the calendar holds in `backup-key-changed`: age's own example recipient.
+const NEW_BACKUP_KEY: &str = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
+
+/// `week` on the backup device, which remembers backing up to another key than the calendar's, as
+/// after a key made on another device; the key was saved. This device's sync keys are made up: no
+/// pairing in a screenshot.
+pub fn backup_key_changed(seed: &mut Seed) -> Result<()> {
+    week(seed)?;
+    let mut device = Device::open(&seed.device);
+    let keys = device.keys_or_insert(&DeviceKeys {
+        secret: [1; KEY_LEN],
+        public: [2; KEY_LEN],
+    })?;
+    let this_device = keys.public.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    });
+    device.set_backup_key_used("age1 key used before")?;
+    device.set_backup_device_known(&this_device)?;
+    seed.store.set_backup_key(NEW_BACKUP_KEY)?;
+    seed.store.mark_backup_key_saved(NEW_BACKUP_KEY)?;
+    seed.store.set_backup_device(&this_device)?;
+    Ok(())
 }
 
 /// "Dentist" `minutes` from now cut to the whole minute (`minutes - 1` to `minutes` away), with its

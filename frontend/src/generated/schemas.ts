@@ -51,7 +51,78 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 }), Schema.Struct({
 	kind: Schema.Literal("sync"),
 	reason: Schema.suspend(() => SyncFailureSchema)
+}), Schema.Struct({
+	kind: Schema.Literal("backup"),
+	reason: Schema.suspend(() => BackupFailureSchema)
 })]);
+
+export const BackupDeviceSchema = Schema.Struct({
+	id: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	thisDevice: Schema.Boolean,
+	canBackUp: Schema.Boolean
+});
+
+export const BackupFailureSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("wrongKey")
+}), Schema.Struct({
+	kind: Schema.Literal("notABackup")
+}), Schema.Struct({
+	kind: Schema.Literal("tooLarge")
+}), Schema.Struct({
+	kind: Schema.Literal("damaged")
+}), Schema.Struct({
+	kind: Schema.Literal("wordCount"),
+	expected: Schema.Int,
+	found: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("unknownWord"),
+	position: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("wrongWords")
+}), Schema.Struct({
+	kind: Schema.Literal("damagedKey")
+}), Schema.Struct({
+	kind: Schema.Literal("notAKeyFile")
+}), Schema.Struct({
+	kind: Schema.Literal("badPublicKey")
+}), Schema.Struct({
+	kind: Schema.Literal("notEmpty")
+}), Schema.Struct({
+	kind: Schema.Literal("paired")
+}), Schema.Struct({
+	kind: Schema.Literal("noSuchDevice")
+}), Schema.Struct({
+	kind: Schema.Literal("noDeviceKey")
+}), Schema.Struct({
+	kind: Schema.Literal("failed"),
+	message: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+})]);
+
+export const BackupNoticeSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("keyChanged")
+}), Schema.Struct({
+	kind: Schema.Literal("deviceChanged"),
+	device: Schema.suspend(() => BackupDeviceSchema)
+})]);
+
+export const BackupPreviewSchema = Schema.Struct({
+	madeAt: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	types: Schema.Int,
+	events: Schema.Int,
+	calendarEmpty: Schema.Boolean
+});
+
+export const BackupStatusSchema = Schema.Struct({
+	key: Schema.suspend(() => KeyStateSchema),
+	publicKey: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	backupDevice: Schema.NullOr(Schema.suspend(() => BackupDeviceSchema)),
+	devices: Schema.Array(Schema.suspend(() => BackupDeviceSchema)),
+	notice: Schema.NullOr(Schema.suspend(() => BackupNoticeSchema)),
+	folder: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	canChooseFolder: Schema.Boolean,
+	lastBackup: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
+});
 
 export const ByWeekdaySchema = Schema.Struct({
 	ordinal: Schema.NullOr(Schema.Int),
@@ -225,6 +296,8 @@ export const ImportReportSchema = Schema.Struct({
 	unreadable: Schema.Array(Schema.suspend(() => UnreadableFileSchema))
 });
 
+export const KeyStateSchema = Schema.Union([Schema.Literal("none"), Schema.Literal("notSaved"), Schema.Literal("saved")]);
+
 export const LatLonSchema = Schema.Struct({
 	lat: Schema.NullOr(Schema.Finite),
 	lon: Schema.NullOr(Schema.Finite)
@@ -244,6 +317,13 @@ export const NameErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("tooLong"),
 	max: Schema.Int
 })]);
+
+export const NewBackupKeySchema = Schema.Struct({
+	words: Schema.Array(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	fileText: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	publicKey: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	status: Schema.suspend(() => BackupStatusSchema)
+});
 
 export const OccurrenceSchema = Schema.Struct({
 	eventId: Schema.suspend(() => EventIdSchema),
@@ -371,6 +451,13 @@ export const RepeatErrorSchema = Schema.Union([Schema.Struct({
 }), Schema.Struct({
 	kind: Schema.Literal("setPosOutOfRange")
 })]);
+
+export const RestoreModeSchema = Schema.Union([Schema.Literal("bringBack"), Schema.Literal("startFrom")]);
+
+export const RestoredSchema = Schema.Struct({
+	types: Schema.Int,
+	events: Schema.Int
+});
 
 export const ResultSchema = <T extends Schema.Constraint, E extends Schema.Constraint>(T: T, E: E) => Schema.Union([Schema.Struct({
 	Ok: T

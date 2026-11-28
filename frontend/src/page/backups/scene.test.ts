@@ -1,0 +1,491 @@
+import { Option, Result } from 'effect'
+import {
+  Command,
+  change,
+  click,
+  expect,
+  given,
+  label,
+  role,
+  scene,
+  submit,
+  text,
+  type,
+  withViewInputs,
+} from 'foldkit/scene'
+import { describe, test } from 'vitest'
+
+import {
+  ChooseBackupFile,
+  ConfirmBackupKeySaved,
+  CopyWords,
+  Focus,
+  LoadBackupStatus,
+  MakeBackupKey,
+  OpenBackup,
+  RestoreBackup,
+  SaveBackupKey,
+  SetBackupDevice,
+  UseNewBackupKey,
+} from './command'
+import {
+  backingUp,
+  deviceChanged,
+  keyChanged,
+  newKey,
+  noKey,
+  notSaved,
+  now,
+  onPhone,
+  phoneChosen,
+  pixel,
+  preview,
+  showing,
+} from './fixture'
+import { Message } from './message'
+import { madeAtText } from './state'
+import { update } from './update'
+import { view } from './view'
+
+const sceneView = withViewInputs(view, { settingsHref: '/settings' })()
+
+const keyLabel = 'Backup key: the 24 words, or load the key file'
+
+/** Picks a backup file (request 1) and types `key` into the key field; opening is request 2. */
+const pickAndType = (key: string) => [
+  click(role('button', { name: 'Choose a backup file…' })),
+  Command.resolve(
+    ChooseBackupFile,
+    Message.SucceededChooseBackupFile({
+      request: 1,
+      maybePath: Option.some('/home/ana/caldr-2026-11-27.age'),
+    }),
+  ),
+  Command.resolve(Focus, Message.CompletedFocus()),
+  type(label(keyLabel), key),
+  submit(role('form', { name: 'Backup key' })),
+]
+
+describe('view', () => {
+  test('without a key, the page says so and makes one; the words show numbered until "I saved it"', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(noKey)),
+      expect(role('heading', { name: 'Backups' })).toExist(),
+      expect(role('link', { name: 'Settings' })).toHaveAttr(
+        'href',
+        '/settings',
+      ),
+      expect(
+        text(
+          'No backup key yet. The key locks the backups, so only you can read them.',
+        ),
+      ).toExist(),
+      click(role('button', { name: 'Make a backup key' })),
+      expect(role('button', { name: 'Make a backup key' })).toBeDisabled(),
+      Command.resolve(
+        MakeBackupKey,
+        Message.SucceededMakeBackupKey({
+          request: 1,
+          status: notSaved,
+          now,
+          ...newKey,
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(role('heading', { name: 'Your backup key' })).toExist(),
+      expect(role('list', { name: 'The backup key' })).toExist(),
+      expect(text('word0')).toExist(),
+      expect(text('24.')).toExist(),
+      click(role('button', { name: 'Copy' })),
+      Command.resolve(CopyWords, Message.SucceededCopyWords()),
+      expect(text('Copied.')).toExist(),
+      click(role('button', { name: 'Save as file…' })),
+      Command.resolve(
+        SaveBackupKey,
+        Message.SucceededSaveBackupKey({ maybeFileName: Option.none() }),
+      ),
+      expect(text('Saved as caldr backup key.txt.')).not.toExist(),
+      click(role('button', { name: 'Save as file…' })),
+      Command.resolve(
+        SaveBackupKey,
+        Message.SucceededSaveBackupKey({
+          maybeFileName: Option.some('caldr backup key.txt'),
+        }),
+      ),
+      expect(text('Saved as caldr backup key.txt.')).toExist(),
+      click(role('button', { name: 'I saved it' })),
+      Command.expectExact(
+        ConfirmBackupKeySaved({ request: 2, publicKey: 'age1second' }),
+        Focus({ elementId: 'backups-heading' }),
+      ),
+      Command.resolve(
+        ConfirmBackupKeySaved,
+        Message.SucceededConfirmBackupKeySaved({
+          request: 2,
+          status: backingUp,
+          now,
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(text('word0')).not.toExist(),
+      expect(
+        text('Backing up on this device (Desk). Last backup 3 h ago.'),
+      ).toExist(),
+    )
+  })
+
+  test('copying and saving the words that fail say why', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(noKey)),
+      click(role('button', { name: 'Make a backup key' })),
+      Command.resolve(
+        MakeBackupKey,
+        Message.SucceededMakeBackupKey({
+          request: 1,
+          status: notSaved,
+          now,
+          ...newKey,
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      click(role('button', { name: 'Copy' })),
+      Command.resolve(
+        CopyWords,
+        Message.FailedCopyWords({ reason: "Couldn't copy." }),
+      ),
+      expect(text("Couldn't copy.")).toExist(),
+      click(role('button', { name: 'Save as file…' })),
+      Command.resolve(
+        SaveBackupKey,
+        Message.FailedSaveBackupKey({ reason: "Couldn't save the file." }),
+      ),
+      expect(text("Couldn't save the file.")).toExist(),
+    )
+  })
+
+  test('a key that could not be made says why', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(noKey)),
+      click(role('button', { name: 'Make a backup key' })),
+      Command.resolve(
+        MakeBackupKey,
+        Message.FailedMakeBackupKey({
+          request: 1,
+          reason: "Couldn't make a backup key.",
+        }),
+      ),
+      expect(role('alert')).toHaveText("Couldn't make a backup key."),
+    )
+  })
+
+  test('a key nobody saved yet keeps a quiet reminder; "I saved it" names the key it was shown', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(notSaved)),
+      expect(
+        text(
+          "You haven't saved the backup key yet. Without it, the backups can't be read.",
+        ),
+      ).toExist(),
+      click(role('button', { name: 'I saved it' })),
+      Command.expectExact(
+        ConfirmBackupKeySaved({ request: 1, publicKey: 'age1first' }),
+      ),
+      expect(role('button', { name: 'I saved it' })).toBeDisabled(),
+      Command.resolve(
+        ConfirmBackupKeySaved,
+        Message.FailedConfirmBackupKeySaved({
+          request: 1,
+          reason: "Couldn't save the setting.",
+        }),
+      ),
+      expect(role('alert')).toHaveText("Couldn't save the setting."),
+    )
+  })
+
+  test('a key changed on another device stops the backups until the new key is used', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(keyChanged)),
+      expect(
+        text(
+          "The backup key was changed on another device. Your saved key won't open new backups.",
+        ),
+      ).toExist(),
+      expect(
+        text('Backups on this device wait until you choose a key.'),
+      ).toExist(),
+      click(role('button', { name: 'Use the new key' })),
+      expect(role('button', { name: 'Use the new key' })).toBeDisabled(),
+      Command.resolve(
+        UseNewBackupKey,
+        Message.SucceededUseNewBackupKey({
+          request: 1,
+          status: backingUp,
+          now,
+        }),
+      ),
+      expect(role('button', { name: 'Use the new key' })).not.toExist(),
+    )
+  })
+
+  test('a backup device chosen elsewhere says which device backs up now', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(deviceChanged)),
+      expect(
+        text('Backups are made on Pixel 8 now: another device chose it.'),
+      ).toExist(),
+      expect(text('Backing up on Pixel 8.')).toExist(),
+      click(role('button', { name: 'Back up on this device' })),
+      Command.resolve(
+        SetBackupDevice,
+        Message.SucceededSetBackupDevice({
+          request: 1,
+          status: backingUp,
+          now,
+        }),
+      ),
+      expect(
+        text('Backing up on this device (Desk). Last backup 3 h ago.'),
+      ).toExist(),
+    )
+  })
+
+  test('the backup device chosen by name shows as chosen while saved, and a refusal shows', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      expect(role('radio', { name: 'Desk (this device)' })).toBeChecked(),
+      expect(text('/home/ana/Documents/caldr')).toExist(),
+      change(role('radio', { name: 'Pixel 8' }), pixel.id),
+      expect(role('radio', { name: 'Pixel 8' })).toBeChecked(),
+      Command.resolve(
+        SetBackupDevice,
+        Message.FailedSetBackupDevice({
+          request: 1,
+          reason: 'That device is no longer paired.',
+        }),
+      ),
+      expect(role('alert')).toHaveText('That device is no longer paired.'),
+      expect(role('radio', { name: 'Desk (this device)' })).toBeChecked(),
+    )
+  })
+
+  test('a desktop whose backup device is a phone says plainly that none are made', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(phoneChosen)),
+      expect(
+        text(
+          "Pixel 8 is the backup device, but a phone doesn't make backups yet, so none are made: choose this computer below.",
+        ),
+      ).toExist(),
+    )
+  })
+
+  test('a phone says plainly that it makes no backups and which device does', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(onPhone)),
+      expect(
+        text("This phone doesn't make backups. Desk makes them."),
+      ).toExist(),
+      expect(role('button', { name: 'Change…' })).not.toExist(),
+    )
+  })
+
+  test('a phone that is the backup device itself shows no key notice and says where to choose', () => {
+    scene(
+      { update, view: sceneView },
+      given(
+        showing({
+          ...onPhone,
+          backupDevice: { ...pixel, thisDevice: true, canBackUp: false },
+        }),
+      ),
+      expect(
+        text(
+          "This phone doesn't make backups; choose a computer as the backup device in its Settings.",
+        ),
+      ).toExist(),
+    )
+  })
+
+  test('a status that failed to load says why and is asked for again', () => {
+    scene(
+      { update, view: sceneView },
+      given({
+        ...showing(noKey),
+        status: { _tag: 'Failure', error: "Couldn't read the calendar." },
+      }),
+      expect(role('alert')).toHaveText("Couldn't read the calendar."),
+      click(role('button', { name: 'Try again' })),
+      Command.resolve(
+        LoadBackupStatus,
+        Message.SettledLoadBackupStatus({
+          request: 1,
+          result: Result.succeed(noKey),
+          now,
+        }),
+      ),
+      expect(role('button', { name: 'Make a backup key' })).toExist(),
+    )
+  })
+})
+
+describe('restore', () => {
+  test('a backup opened with its words shows its date and counts; a full calendar is offered only "Bring back"', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      ...pickAndType('1. abandon 2. ability'),
+      Command.resolve(
+        OpenBackup,
+        Message.SucceededOpenBackup({ request: 2, preview }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(
+        role('heading', {
+          name: `Backup of ${madeAtText(preview.madeAt ?? '')}`,
+        }),
+      ).toExist(),
+      expect(text('2 types, 14 events.')).toExist(),
+      expect(role('button', { name: 'Start from this backup' })).not.toExist(),
+      click(role('button', { name: "Bring back what's missing" })),
+      expect(role('button', { name: 'Cancel' })).toBeDisabled(),
+      Command.resolve(
+        RestoreBackup,
+        Message.SucceededRestoreBackup({
+          request: 3,
+          mode: 'bringBack',
+          restored: { types: 0, events: 3 },
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      Command.resolve(
+        LoadBackupStatus,
+        Message.SettledLoadBackupStatus({
+          request: 1,
+          result: Result.succeed(backingUp),
+          now,
+        }),
+      ),
+      expect(role('status')).toHaveText('Brought back 0 types and 3 events.'),
+    )
+  })
+
+  test('wrong words are explained under the field, which is read-only while the backup opens', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      ...pickAndType('abandon'),
+      Command.resolve(
+        OpenBackup,
+        Message.FailedOpenBackup({
+          request: 2,
+          reason: 'The key is 24 words; that was 1.',
+        }),
+      ),
+      expect(role('alert')).toHaveText('The key is 24 words; that was 1.'),
+      expect(label(keyLabel)).toHaveAttr('aria-invalid', 'true'),
+      type(label(keyLabel), ' ability'),
+      expect(role('alert')).not.toExist(),
+    )
+  })
+
+  test('a damaged or too large file is refused in plain words', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      ...pickAndType('words'),
+      Command.resolve(
+        OpenBackup,
+        Message.FailedOpenBackup({
+          request: 2,
+          reason: 'The backup file is damaged.',
+        }),
+      ),
+      expect(role('alert')).toHaveText('The backup file is damaged.'),
+      submit(role('form', { name: 'Backup key' })),
+      Command.resolve(
+        OpenBackup,
+        Message.FailedOpenBackup({
+          request: 3,
+          reason: 'That file is larger than any caldr backup.',
+        }),
+      ),
+      expect(role('alert')).toHaveText(
+        'That file is larger than any caldr backup.',
+      ),
+    )
+  })
+
+  test('an empty calendar may start from the backup; Rust refusing it shows', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      ...pickAndType('words'),
+      Command.resolve(
+        OpenBackup,
+        Message.SucceededOpenBackup({
+          request: 2,
+          preview: { ...preview, madeAt: null, calendarEmpty: true },
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(role('heading', { name: 'This backup' })).toExist(),
+      click(role('button', { name: 'Start from this backup' })),
+      Command.resolve(
+        RestoreBackup,
+        Message.FailedRestoreBackup({
+          request: 3,
+          reason: 'Only an empty calendar can start from a backup.',
+        }),
+      ),
+      expect(role('alert')).toHaveText(
+        'Only an empty calendar can start from a backup.',
+      ),
+    )
+  })
+
+  test('a picker or key file that failed says why', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      click(role('button', { name: 'Choose a backup file…' })),
+      Command.resolve(
+        ChooseBackupFile,
+        Message.FailedChooseBackupFile({
+          request: 1,
+          reason: "Couldn't read that file.",
+        }),
+      ),
+      expect(role('alert')).toHaveText("Couldn't read that file."),
+    )
+  })
+
+  test('Cancel puts the restore away and focus back on its button', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      click(role('button', { name: 'Choose a backup file…' })),
+      Command.resolve(
+        ChooseBackupFile,
+        Message.SucceededChooseBackupFile({
+          request: 1,
+          maybePath: Option.some('/b.age'),
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      click(role('button', { name: 'Cancel' })),
+      Command.expectExact(Focus({ elementId: 'choose-backup-file' })),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(label(keyLabel)).not.toExist(),
+      expect(role('button', { name: 'Choose a backup file…' })).toExist(),
+    )
+  })
+})

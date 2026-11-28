@@ -2,11 +2,14 @@ import { Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
-import { MapsChoice, Settings } from '../../backend'
+import { BackupStatus, MapsChoice, Settings } from '../../backend'
 
 // MODEL
 
 export const SettingsData = AsyncData.Schema(Settings, Schema.String)
+
+/** The backups, for the line under the way to their page. */
+export const BackupStatusData = AsyncData.Schema(BackupStatus, Schema.String)
 
 /** One switch's change on its way to Rust. While it is saved the switch shows the state asked for; a
  *  refusal shows under it, with the switch back at what Rust keeps. */
@@ -32,5 +35,6 @@ export const Model = Schema.Struct({
   closeToTray: Change,
   startAtLogin: Change,
   maps: MapsChange,
+  backups: BackupStatusData.schema,
 })
 export type Model = typeof Model.Type

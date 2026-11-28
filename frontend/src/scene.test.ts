@@ -16,7 +16,7 @@ import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
 import { type Model } from './model'
-import { Calendar, Devices, Settings, Transfer } from './page'
+import { Backups, Calendar, Devices, Settings, Transfer } from './page'
 import { AppRoute } from './route'
 import { update } from './update'
 import { view } from './view'
@@ -25,6 +25,7 @@ const at = (route: AppRoute): Model => ({
   route,
   calendar: Calendar.init(Option.none()).model,
   settings: Settings.init().model,
+  backups: Backups.init().model,
   transfer: Transfer.init().model,
   devices: Devices.init().model,
 })

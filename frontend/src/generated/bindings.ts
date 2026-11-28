@@ -133,6 +133,56 @@ export const commands = {
 	ensureLocalNetworkPermission: (options?: InvokeOptions) => __TAURI_INVOKE<null>("ensure_local_network_permission", undefined, options),
 	/**  One haptic tick; nothing where there is no haptic feedback. */
 	tickHaptic: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tick_haptic", undefined, options),
+	backupStatus: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("backup_status", undefined, options),
+	/**
+	 *  Makes a new backup key, which replaces the calendar's on every device and is unsaved until
+	 *  `confirm_backup_key_saved`; this device backs up to it without asking. The key is made and
+	 *  agreed to on this device before the calendar gets it, so a failed write leaves no key in the
+	 *  calendar whose words nobody saw. Answers its private half, to be shown once.
+	 */
+	makeBackupKey: (options?: InvokeOptions) => __TAURI_INVOKE<NewBackupKey_Serialize>("make_backup_key", undefined, options),
+	/**
+	 *  The person saved the backup key `key` (its public half, as the page showed it): the reminder
+	 *  stops on every device. A key replaced meanwhile is not marked.
+	 */
+	confirmBackupKeySaved: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("confirm_backup_key_saved", { key }, options),
+	/**  This device backs up to the key the calendar holds now, made on another device. */
+	useNewBackupKey: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("use_new_backup_key", undefined, options),
+	/**  The person takes note that another device makes the backups now. */
+	keepBackupDevice: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("keep_backup_device", undefined, options),
+	/**
+	 *  Makes the device `id` (this one or a paired one, as the status lists them) the one that makes
+	 *  the backups, on every device.
+	 */
+	setBackupDevice: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("set_backup_device", { id }, options),
+	/**
+	 *  Desktop: the system's folder picker, then the backups go to the folder picked. Cancelled, or
+	 *  on a phone, nothing changes.
+	 */
+	chooseBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("choose_backup_folder", undefined, options),
+	/**
+	 *  Writes a new key's file text where the system's save dialog says, readable by its owner alone
+	 *  on the desktop. Answers the file's name, or `None` when the dialog was cancelled.
+	 */
+	saveBackupKey: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_backup_key", { text }, options),
+	/**
+	 *  The system's file picker for a backup file; answers its path (on Android a `content://` URI),
+	 *  or `None` when nothing was picked.
+	 */
+	chooseBackupFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_backup_file", undefined, options),
+	/**
+	 *  The system's file picker for a key file; answers its text, for the key field, or `None` when
+	 *  nothing was picked.
+	 */
+	readKeyFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("read_key_file", undefined, options),
+	/**  Opens the backup at `path` with `key` (the words or a key file's text) and says what it holds. */
+	openBackup: (path: string, key: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupPreview_Serialize>("open_backup", { path, key }, options),
+	/**
+	 *  Restores the backup at `path`, opened with `key`: brings back what the calendar lacks, or, on an
+	 *  empty calendar of a device paired with none, starts from it (this device then makes the
+	 *  backups, to the backup's key).
+	 */
+	restoreBackup: (path: string, key: string, mode: RestoreMode, options?: InvokeOptions) => __TAURI_INVOKE<Restored>("restore_backup", { path, key, mode }, options),
 };
 
 /* Types */
@@ -196,7 +246,111 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  The exported file could not be written where the save dialog said. */
 { kind: "couldNotWriteFile" } | 
 /**  Sync, pairing or a change to the paired devices was refused or failed. */
-{ kind: "sync"; reason: SyncFailure };
+{ kind: "sync"; reason: SyncFailure } | 
+/**  Making a backup key, choosing the backup device, or restoring was refused or failed. */
+{ kind: "backup"; reason: BackupFailure };
+
+export type BackupDevice = {
+	/**  Its sync public key in hex: what `set_backup_device` takes. */
+	id: string,
+	name: string,
+	thisDevice: boolean,
+	/**  False for a device that has no folder to write to (a phone, so far): none are made. */
+	canBackUp: boolean,
+};
+
+/**  Why a backup key, the backup device or a restore did not work out, for the person to act on. */
+export type BackupFailure = { kind: "wrongKey" } | { kind: "notABackup" } | 
+/**  The file is larger than any caldr backup; it was not read. */
+{ kind: "tooLarge" } | { kind: "damaged" } | { kind: "wordCount"; expected: number; found: number } | 
+/**  The word at `position` (from 1) is not one of the key's words. */
+{ kind: "unknownWord"; position: number } | 
+/**  Every word is a key word, but together they are not a key. */
+{ kind: "wrongWords" } | { kind: "damagedKey" } | 
+/**  The file picked as a key is not one: too large, or not text. */
+{ kind: "notAKeyFile" } | 
+/**  The calendar's public key does not read: a new one is needed. */
+{ kind: "badPublicKey" } | { kind: "notEmpty" } | { kind: "paired" } | 
+/**  No paired device has that id. */
+{ kind: "noSuchDevice" } | 
+/**  `device.json` does not read, so this device has no id to back up as. */
+{ kind: "noDeviceKey" } | 
+/**  The rest, in `message`'s words: the folder, the random source. */
+{ kind: "failed"; message: string };
+
+/**  What the backup device waits on the person for. */
+export type BackupNotice = 
+/**
+ *  The calendar's key is not the one this device backs up to: it stops until the person uses
+ *  the new key (`use_new_backup_key`) or makes another.
+ */
+{ kind: "keyChanged" } | 
+/**  This device made the backups, and another device chose `device` instead. */
+{ kind: "deviceChanged"; device: BackupDevice };
+
+/**  What a backup file holds, before restoring it. */
+export type BackupPreview = BackupPreview_Serialize | BackupPreview_Deserialize;
+
+/**  What a backup file holds, before restoring it. */
+export type BackupPreview_Deserialize = {
+	/**  When it was made, as its file name says; `null` for a name caldr did not give. */
+	madeAt?: string | null,
+	types: number,
+	events: number,
+	/**  Whether the calendar here is empty, so it can start from the backup. */
+	calendarEmpty: boolean,
+};
+
+/**  What a backup file holds, before restoring it. */
+export type BackupPreview_Serialize = {
+	/**  When it was made, as its file name says; `null` for a name caldr did not give. */
+	madeAt: string | null,
+	types: number,
+	events: number,
+	/**  Whether the calendar here is empty, so it can start from the backup. */
+	calendarEmpty: boolean,
+};
+
+/**  What the backups page shows. */
+export type BackupStatus = BackupStatus_Serialize | BackupStatus_Deserialize;
+
+/**  What the backups page shows. */
+export type BackupStatus_Deserialize = {
+	key: KeyState,
+	/**  The backup key's public half, for "I saved it" to name the key it was shown. */
+	publicKey?: string | null,
+	/**  The device the calendar names to make the backups; `null` before the first key. */
+	backupDevice?: BackupDevice | null,
+	/**  The devices that can be chosen: this one first, then the paired ones. */
+	devices: BackupDevice[],
+	/**  Something changed on another device that this one, the backup device, waits on. */
+	notice?: BackupNotice | null,
+	/**  The folder this device writes backups to; `null` on a phone, which has none yet. */
+	folder?: string | null,
+	/**  Whether the folder can be changed here: the desktop's folder picker. */
+	canChooseFolder: boolean,
+	/**  When this device last made a backup, when it is the backup device. */
+	lastBackup?: string | null,
+};
+
+/**  What the backups page shows. */
+export type BackupStatus_Serialize = {
+	key: KeyState,
+	/**  The backup key's public half, for "I saved it" to name the key it was shown. */
+	publicKey: string | null,
+	/**  The device the calendar names to make the backups; `null` before the first key. */
+	backupDevice: BackupDevice | null,
+	/**  The devices that can be chosen: this one first, then the paired ones. */
+	devices: BackupDevice[],
+	/**  Something changed on another device that this one, the backup device, waits on. */
+	notice: BackupNotice | null,
+	/**  The folder this device writes backups to; `null` on a phone, which has none yet. */
+	folder: string | null,
+	/**  Whether the folder can be changed here: the desktop's folder picker. */
+	canChooseFolder: boolean,
+	/**  When this device last made a backup, when it is the backup device. */
+	lastBackup: string | null,
+};
 
 /**
  *  A weekday a rule picks (RFC 5545 `BYDAY`), optionally the nth one: `2` is the second, `-1` the
@@ -532,6 +686,13 @@ export type ImportReport_Serialize = {
 	unreadable: UnreadableFile[],
 };
 
+/**  The backup key, as the reminder needs it. */
+export type KeyState = 
+/**  No key made yet: no backups. */
+"none" | 
+/**  Made, and nobody said they saved it. */
+"notSaved" | "saved";
+
 /**  Coordinates in degrees (WGS 84), each within its range; they cross IPC as two numbers. */
 export type LatLon = {
 	lat: number | null,
@@ -559,6 +720,34 @@ export type MapsChoice = "system" | "google";
 export type Minutes = number;
 
 export type NameError = { kind: "empty" } | { kind: "tooLong"; max: number };
+
+/**
+ *  A new key's private half, shown once: `words` in order, `file_text` for "Save as file", and the
+ *  public half it pairs with, for "I saved it".
+ */
+export type NewBackupKey = NewBackupKey_Serialize | NewBackupKey_Deserialize;
+
+/**
+ *  A new key's private half, shown once: `words` in order, `file_text` for "Save as file", and the
+ *  public half it pairs with, for "I saved it".
+ */
+export type NewBackupKey_Deserialize = {
+	words: string[],
+	fileText: string,
+	publicKey: string,
+	status: BackupStatus_Deserialize,
+};
+
+/**
+ *  A new key's private half, shown once: `words` in order, `file_text` for "Save as file", and the
+ *  public half it pairs with, for "I saved it".
+ */
+export type NewBackupKey_Serialize = {
+	words: string[],
+	fileText: string,
+	publicKey: string,
+	status: BackupStatus_Serialize,
+};
 
 /**
  *  One occurrence of an event on the grid's days, with the display fields the grid and the editor
@@ -800,6 +989,14 @@ export type Repeat_Serialize =
  *  end.
  */
 ({ kind: "afterCompleted"; days: number }) & { pattern?: never };
+
+export type RestoreMode = "bringBack" | "startFrom";
+
+/**  What restoring did: the types and events brought back, or those the calendar now holds. */
+export type Restored = {
+	types: number,
+	events: number,
+};
 
 /**
  *  An RFC 5545 recurrence rule without its end, limited to the parts Google writes or keeps. Parts

@@ -423,7 +423,7 @@ fn paired_in(device: &Device) -> Paired {
 
 /// A device's name as the pages show it: cleaned (one written by an older build may not be), and
 /// its id when nothing is left.
-fn shown_name(name: &str, key: PublicKey) -> String {
+pub(crate) fn shown_name(name: &str, key: PublicKey) -> String {
     let name = clean_name(name);
     if name.is_empty() {
         key.device_id()

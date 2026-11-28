@@ -7,6 +7,7 @@ import {
   given,
   role,
   scene,
+  text,
   withViewInputs,
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
@@ -20,11 +21,20 @@ import {
   SetStartAtLogin,
 } from './command'
 import { Message } from './message'
-import { Change, MapsChange, type Model, SettingsData } from './model'
+import {
+  BackupStatusData,
+  Change,
+  MapsChange,
+  type Model,
+  SettingsData,
+} from './model'
 import { update } from './update'
 import { view } from './view'
 
-const sceneView = withViewInputs(view, { calendarHref: '/' })()
+const sceneView = withViewInputs(view, {
+  calendarHref: '/',
+  backupsHref: '/backups',
+})()
 
 const desktop = {
   closeToTray: true,
@@ -41,6 +51,7 @@ const showing = (settings: typeof SettingsData.schema.Type): Model => ({
   closeToTray: Change.Idle(),
   startAtLogin: Change.Idle(),
   maps: MapsChange.Idle(),
+  backups: BackupStatusData.Loading(),
 })
 
 const trayName = 'Keep caldr in the tray when the window is closed'
@@ -174,6 +185,28 @@ describe('view', () => {
         Message.SettledLoadSettings({ result: Result.succeed(desktop) }),
       ),
       expect(role('switch', { name: trayName })).toExist(),
+    )
+  })
+
+  test('the way to the backups says their state under it', () => {
+    const status = {
+      key: 'notSaved',
+      publicKey: 'age1key',
+      backupDevice: null,
+      devices: [],
+      notice: null,
+      folder: null,
+      canChooseFolder: false,
+      lastBackup: null,
+    } as const
+    scene(
+      { update, view: sceneView },
+      given({
+        ...showing(SettingsData.Success({ data: phone })),
+        backups: BackupStatusData.Success({ data: status }),
+      }),
+      expect(role('link', { name: 'Backups' })).toHaveAttr('href', '/backups'),
+      expect(text('Backup key not saved')).toExist(),
     )
   })
 })
