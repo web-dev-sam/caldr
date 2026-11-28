@@ -5,6 +5,7 @@ import {
   change,
   click,
   expect,
+  expectIgnored,
   focusLeave,
   given,
   keydown,
@@ -281,6 +282,7 @@ describe('view', () => {
       pointerDown(role('button', { name: 'Cancel rename' }), {
         pointerType: 'touch',
       }),
+      expectIgnored(),
       expect(label('Name of Work')).toExist(),
       click(role('button', { name: 'Cancel rename' })),
       Command.expectExact(
