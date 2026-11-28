@@ -97,9 +97,12 @@ describe('view', () => {
     scene(
       { update, view },
       given(empty),
-      expect(role('heading', { name: 'Types' })).toExist(),
-      expect(text('No types yet.')).toExist(),
-      expect(label('New type name')).toHaveAttr('placeholder', 'New type'),
+      expect(role('heading', { name: 'Calendars' })).toExist(),
+      expect(text('No calendars yet.')).toExist(),
+      expect(label('New calendar name')).toHaveAttr(
+        'placeholder',
+        'New calendar',
+      ),
     )
   })
 

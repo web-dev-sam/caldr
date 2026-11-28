@@ -111,7 +111,7 @@ export const topBarView = (
           className: isRoomy ? 'hidden' : '',
           attributes: [
             h.Id(drawerButtonId),
-            h.AriaLabel('Types'),
+            h.AriaLabel('Calendars'),
             h.AriaExpanded(Drawer.guards.Open(model.drawer)),
             h.AriaControls(typesDrawerId),
           ],

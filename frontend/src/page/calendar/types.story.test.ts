@@ -382,7 +382,10 @@ describe('update', () => {
       given(
         modifyFields(renamingWork(' '), {
           renaming: () =>
-            Renaming.Failed({ id: work.id, reason: 'Give the type a name.' }),
+            Renaming.Failed({
+              id: work.id,
+              reason: 'Give the calendar a name.',
+            }),
         }),
       ),
       message(Message.LeftRenameField()),
