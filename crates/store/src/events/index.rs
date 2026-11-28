@@ -10,12 +10,17 @@ use jiff::tz::TimeZone;
 
 use super::read::{parse_when, read_series_field};
 use super::{COMPLETABLE, DELETED_AT, END, REPEAT, WHEN, events_map, map_at};
+use crate::latest::Latest;
 use crate::{Store, StoreError};
 
 /// What the index keeps of an event: its timing fields (`when`, `repeat`, `end`, whether it is
 /// completable, the overrides' cancelled flags and moves, the completions), resolved once.
 pub(crate) struct Indexed {
     pub(super) schedule: Schedule,
+    /// A key of the event holds concurrent values. A merge's patches follow Automerge's pick, so
+    /// one that changes a value it does not pick (inside a time it does not show, say) names no
+    /// change: such events are indexed again after every merge.
+    pub(crate) conflicted: bool,
 }
 
 impl Indexed {
@@ -37,6 +42,7 @@ impl Indexed {
 /// indexing from about 210 ms to 50 ms (release build).
 pub(crate) fn build_index(
     doc: &AutoCommit,
+    latest: Latest<'_>,
     zones: &dyn Zones,
 ) -> Result<HashMap<EventId, Indexed>, StoreError> {
     let Some(events) = events_map(doc)? else {
@@ -49,17 +55,24 @@ pub(crate) fn build_index(
                 return None;
             };
             let id = EventId::parse(&item.key).ok()?;
-            Some((id, index_entry(doc, &item.id(), zones)?))
+            Some((id, index_entry(doc, latest, &item.id(), zones)?))
         })
         .collect();
     Ok(index)
 }
 
-fn index_entry(doc: &AutoCommit, event: &ObjId, zones: &dyn Zones) -> Option<Indexed> {
+fn index_entry(
+    doc: &AutoCommit,
+    latest: Latest<'_>,
+    event: &ObjId,
+    zones: &dyn Zones,
+) -> Option<Indexed> {
     let (mut when, mut repeat, mut end, mut completable) = (None, None, None, false);
     let (mut overrides, mut completions) = (BTreeMap::new(), BTreeMap::new());
-    for field in doc.map_range(event, ..) {
-        match (field.key.as_ref(), &field.value) {
+    let mut conflicted = false;
+    for field in latest.fields(doc, event) {
+        conflicted |= field.conflicted();
+        match (field.key(), field.value()) {
             (DELETED_AT, _) => return None,
             (WHEN, ValueRef::Object(ObjType::Map)) => when = Some(field.id()),
             (REPEAT, ValueRef::Scalar(ScalarValueRef::Str(text))) => {
@@ -71,14 +84,14 @@ fn index_entry(doc: &AutoCommit, event: &ObjId, zones: &dyn Zones) -> Option<Ind
             (COMPLETABLE, ValueRef::Scalar(ScalarValueRef::Boolean(value))) => {
                 completable = *value;
             }
-            _ => read_series_field(doc, &field, false, &mut overrides, &mut completions),
+            _ => read_series_field(doc, latest, &field, false, &mut overrides, &mut completions),
         }
     }
     let repeat = repeat.unwrap_or_default();
     let (end, completable) = settle_series(&repeat, end.unwrap_or_default(), completable);
     repeat.check(end).ok()?;
     let schedule = Schedule::new(
-        parse_when(doc, &when?)?,
+        parse_when(doc, latest, &when?)?,
         repeat,
         end,
         completable,
@@ -86,13 +99,16 @@ fn index_entry(doc: &AutoCommit, event: &ObjId, zones: &dyn Zones) -> Option<Ind
         completions,
         zones,
     )?;
-    Some(Indexed { schedule })
+    Some(Indexed {
+        schedule,
+        conflicted,
+    })
 }
 
 impl Store {
     pub(crate) fn reindex(&mut self, events: &ObjId, id: EventId) -> Result<(), StoreError> {
         let entry = map_at(&self.doc, events, &id.to_string())?
-            .and_then(|event| index_entry(&self.doc, &event, self.zones.as_ref()));
+            .and_then(|event| index_entry(&self.doc, self.latest(), &event, self.zones.as_ref()));
         match entry {
             Some(indexed) => self.index.insert(id, indexed),
             None => self.index.remove(&id),

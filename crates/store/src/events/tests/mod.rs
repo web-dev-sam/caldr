@@ -1,8 +1,6 @@
-use std::collections::HashMap;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use automerge::ActorId;
 use caldr_core::{
     ByWeekday, DayRange, End, EventError, EventInput, EventPatch, Freq, GridView, LatLon, Override,
     PastPlace, Place, Reminder, ReminderSetting, Repeat, Rule, TimeZoneName, Title, TypeId,

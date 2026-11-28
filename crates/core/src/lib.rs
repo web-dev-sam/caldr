@@ -4,6 +4,7 @@
 mod event;
 mod event_type;
 mod grid;
+mod latest;
 mod place;
 mod reminder;
 mod repeat;
@@ -20,6 +21,7 @@ pub use grid::{
     AllDayBar, DayRange, Draft, DraftBlock, FoundOccurrence, GridView, Occurrence, TimeGrid,
     TimedBlock, Window,
 };
+pub use latest::{EDIT_CLOCK_MARGIN, counted_edit_time, latest_edit};
 pub use place::{
     LatLon, MapsChoice, PastPlace, Place, PlaceSource, PlaceSuggestion, merge_places, wants_search,
 };

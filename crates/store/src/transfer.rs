@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::events::{
     EVENTS, TYPE_ID, events_map, map_at, read_event, read_string, write_new_event, write_override,
 };
+use crate::latest::Latest;
 use crate::{NAME, Store, StoreError};
 
 /// The `UID` an event was imported under.
@@ -277,6 +278,7 @@ impl Store {
         let Some(events) = events_map(&self.doc)? else {
             return Ok(None);
         };
+        let latest = self.latest();
         let mut counts: HashMap<TypeId, usize> = HashMap::new();
         for imported in &calendar.events {
             let Some(id) = known.get(&imported.uid) else {
@@ -285,8 +287,8 @@ impl Store {
             let Some(map) = map_at(&self.doc, &events, &id.to_string())? else {
                 continue;
             };
-            if let Some(type_id) =
-                read_string(&self.doc, &map, TYPE_ID)?.and_then(|text| TypeId::parse(&text).ok())
+            if let Some(type_id) = read_string(&self.doc, latest, &map, TYPE_ID)?
+                .and_then(|text| TypeId::parse(&text).ok())
             {
                 *counts.entry(type_id).or_default() += 1;
             }
@@ -318,6 +320,7 @@ impl Store {
         }
         let mut by_type: HashMap<TypeId, Vec<(Event, Option<String>)>> = HashMap::new();
         if let Some(events) = events_map(&self.doc)? {
+            let latest = self.latest();
             for item in self.doc.map_range(&events, ..) {
                 let ValueRef::Object(ObjType::Map) = item.value else {
                     continue;
@@ -326,13 +329,13 @@ impl Store {
                     continue;
                 };
                 // An event this build cannot read does not show in the calendar either.
-                let Ok(event) = read_event(&self.doc, &events, id) else {
+                let Ok(event) = read_event(&self.doc, latest, &events, id) else {
                     continue;
                 };
                 if event.deleted_at.is_some() || type_id.is_some_and(|only| event.type_id != only) {
                     continue;
                 }
-                let uid = read_string(&self.doc, &item.id(), ICS_UID)?;
+                let uid = read_string(&self.doc, latest, &item.id(), ICS_UID)?;
                 by_type.entry(event.type_id).or_default().push((event, uid));
             }
         }
@@ -375,6 +378,7 @@ impl Store {
         let Some(events) = events_map(&self.doc)? else {
             return Ok(HashMap::new());
         };
+        let latest = self.latest();
         let mut uids = HashMap::new();
         for item in self.doc.map_range(&events, ..) {
             let ValueRef::Object(ObjType::Map) = item.value else {
@@ -383,11 +387,12 @@ impl Store {
             let Ok(id) = EventId::parse(&item.key) else {
                 continue;
             };
-            if read_string(&self.doc, &item.id(), TYPE_ID)?.is_some_and(|kind| gone.contains(&kind))
+            if read_string(&self.doc, latest, &item.id(), TYPE_ID)?
+                .is_some_and(|kind| gone.contains(&kind))
             {
                 continue;
             }
-            if let Some(uid) = read_string(&self.doc, &item.id(), ICS_UID)? {
+            if let Some(uid) = read_string(&self.doc, latest, &item.id(), ICS_UID)? {
                 uids.insert(uid, id);
             }
         }
@@ -409,7 +414,7 @@ impl Store {
             Some(id) => Some(*id),
             None => match caldr_event_id(&imported.uid) {
                 Some(id) => map_at(&self.doc, &events, &id.to_string())?
-                    .map(|event| read_string(&self.doc, &event, TYPE_ID))
+                    .map(|event| read_string(&self.doc, self.latest(), &event, TYPE_ID))
                     .transpose()?
                     .filter(|kind| !kind.as_ref().is_some_and(|kind| gone.contains(kind)))
                     .map(|_| id),
@@ -427,7 +432,7 @@ impl Store {
             known.insert(imported.uid.clone(), id);
             return Ok(Upsert::Added);
         };
-        let event = match read_event(&self.doc, &events, id) {
+        let event = match read_event(&self.doc, self.latest(), &events, id) {
             Ok(event) => event,
             Err(StoreError::InvalidEvent { .. }) => return Ok(Upsert::Unreadable),
             Err(error) => return Err(error),
@@ -437,7 +442,8 @@ impl Store {
         }
         let map =
             map_at(&self.doc, &events, &id.to_string())?.ok_or(StoreError::NoSuchEvent { id })?;
-        if read_string(&self.doc, &map, ICS_SEEN)?.as_deref() == Some(seen.as_str()) {
+        if read_string(&self.doc, self.latest(), &map, ICS_SEEN)?.as_deref() == Some(seen.as_str())
+        {
             return Ok(Upsert::Unchanged);
         }
         let change = differences(&event, imported);
@@ -449,10 +455,11 @@ impl Store {
                 Err(reason) => return Ok(Upsert::Refused(reason.to_string())),
             }
         }
-        let moved = read_event(&self.doc, &events, id)?;
+        let moved = read_event(&self.doc, self.latest(), &events, id)?;
         let overrides = changed_overrides(&moved, imported);
+        let latest = Latest::new(&self.times, (self.clock)());
         for (key, changed) in &overrides {
-            write_override(&mut self.doc, &map, *key, changed)?;
+            write_override(&mut self.doc, latest, &map, *key, changed)?;
         }
         self.doc.put(&map, ICS_SEEN, seen)?;
         self.reindex(&events, id)?;

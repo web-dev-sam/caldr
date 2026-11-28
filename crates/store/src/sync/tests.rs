@@ -212,7 +212,13 @@ fn adoption_keeps_each_device_s_types_and_events_once() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        read_string(&joining.doc, &run_map, "from_a_newer_build").unwrap(),
+        read_string(
+            &joining.doc,
+            joining.latest(),
+            &run_map,
+            "from_a_newer_build"
+        )
+        .unwrap(),
         Some("kept".to_owned())
     );
     assert_eq!(joining.document_id().unwrap(), shown.document_id().unwrap());
@@ -555,7 +561,7 @@ fn adoption_combines_the_check_offs_of_an_event_both_devices_imported() {
     let kept = map_at(&joining.doc, &events, &theirs.id.to_string())
         .unwrap()
         .unwrap();
-    let completed = |key: &str| read_string(&joining.doc, &kept, key).unwrap();
+    let completed = |key: &str| read_string(&joining.doc, joining.latest(), &kept, key).unwrap();
     assert_eq!(
         completed("completed/2026-11-02T09:00:00").as_deref(),
         Some("2026-11-02T10:00:00Z"),

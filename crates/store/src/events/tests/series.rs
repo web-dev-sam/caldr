@@ -23,14 +23,7 @@ fn week(store: &Store, day: Date) -> Vec<(DateTime, String, bool)> {
 
 /// A second device holding a copy of `store`'s document; the two merge by actor id.
 fn elsewhere(store: &mut Store, folder: &std::path::Path) -> Store {
-    store.doc.set_actor(ActorId::from([0xFF; 16]));
-    Store {
-        path: folder.join("elsewhere.automerge"),
-        doc: store.doc.fork().with_actor(ActorId::from([0x00; 16])),
-        zones: Box::new(TestZones),
-        index: build_index(&store.doc, &TestZones).unwrap(),
-        saved_heads: Vec::new(),
-    }
+    crate::tests::elsewhere(store, folder.join("elsewhere.automerge"))
 }
 
 #[test]

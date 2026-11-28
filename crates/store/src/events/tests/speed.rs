@@ -37,7 +37,7 @@ fn ten_thousand_events_open_and_answer_a_week_quickly() {
     let reopened = open(&path);
     let opened = opening.elapsed();
     let indexing = Instant::now();
-    let index = build_index(&reopened.doc, &TestZones).unwrap();
+    let index = build_index(&reopened.doc, reopened.latest(), &TestZones).unwrap();
     let indexed = indexing.elapsed();
     let week = week_of(date(2025, 6, 12));
     let asking = Instant::now();
@@ -69,6 +69,76 @@ fn ten_thousand_events_open_and_answer_a_week_quickly() {
     assert!(
         tallied < Duration::from_secs(2),
         "past places took {tallied:?}"
+    );
+}
+
+/// 10 000 events added each in a change of its own, as the app adds them, and every event of one
+/// week renamed on two devices apart: open the merged file (reading every change's time) and ask
+/// for that week, each title of which reads its latest edit.
+#[test]
+fn ten_thousand_dated_changes_open_and_answer_a_conflicted_week_quickly() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("caldr.automerge");
+    let mut store = open(&path);
+    let work = store.add_type(TypeName::parse("Work").unwrap()).unwrap();
+    let events = store.map_at_root(EVENTS).unwrap();
+    let first = date(2024, 1, 1).at(8, 0, 0, 0);
+    for number in 0..10_000_u32 {
+        let start = first
+            .checked_add(jiff::Span::new().hours(i64::from(number) * 7 / 2))
+            .unwrap();
+        let new = input(work.id, &format!("Event {number}"), at(start, 30));
+        let id = EventId::new(Uuid::from_u128(u128::from(number) + 1));
+        write_new_event(&mut store.doc, &events, id, &new).unwrap();
+        store.commit();
+    }
+    store.save().unwrap();
+    let mut store = open(&path);
+    let week = week_of(date(2025, 6, 12));
+    let in_week: Vec<EventId> = store
+        .occurrences(week, &home(), NOW)
+        .unwrap()
+        .into_iter()
+        .map(|found| found.event_id)
+        .collect();
+    let mut other = crate::tests::elsewhere(&mut store, folder.path().join("other.automerge"));
+    other.clock = || "2026-11-28T12:05:00Z".parse().unwrap();
+    for (device, title) in [(&mut store, "Here"), (&mut other, "There")] {
+        for id in &in_week {
+            let (_, event) = device.event_map(*id).unwrap();
+            device.doc.put(&event, TITLE, title).unwrap();
+        }
+        device.commit();
+    }
+    store.doc.merge(&mut other.doc).unwrap();
+    store.save().unwrap();
+
+    let opening = Instant::now();
+    let reopened = open(&path);
+    let opened = opening.elapsed();
+    let asking = Instant::now();
+    let found = reopened.occurrences(week, &home(), NOW).unwrap();
+    let asked = asking.elapsed();
+    println!(
+        "10k dated changes, {} conflicted in the week: open {opened:?}, week query {asked:?}",
+        found.len()
+    );
+    assert_eq!(reopened.index.len(), 10_000);
+    assert!(
+        (40..=60).contains(&found.len()),
+        "{} events in the week",
+        found.len()
+    );
+    assert!(
+        found
+            .iter()
+            .all(|occurrence| occurrence.title.as_str() == "There")
+    );
+    // Generous for a debug build on a busy machine.
+    assert!(opened < Duration::from_secs(10), "open took {opened:?}");
+    assert!(
+        asked < Duration::from_millis(200),
+        "week query took {asked:?}"
     );
 }
 

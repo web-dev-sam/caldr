@@ -29,14 +29,7 @@ fn two_devices(folder: &Path, description: &str) -> (Store, Store, EventId) {
     );
     new.description = description.to_owned();
     let added = store.add_event(new).unwrap();
-    store.doc.set_actor(ActorId::from([0xFF; 16]));
-    let elsewhere = Store {
-        path: folder.join("elsewhere.automerge"),
-        doc: store.doc.fork().with_actor(ActorId::from([0x00; 16])),
-        zones: Box::new(TestZones),
-        index: HashMap::new(),
-        saved_heads: Vec::new(),
-    };
+    let elsewhere = crate::tests::elsewhere(&mut store, folder.join("elsewhere.automerge"));
     (store, elsewhere, added.id)
 }
 

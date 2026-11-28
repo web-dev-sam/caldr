@@ -15,6 +15,7 @@
 mod delete_type;
 mod device;
 mod events;
+mod latest;
 mod sync;
 mod transfer;
 pub use device::{Device, DeviceError, DeviceKeys, DeviceSettings, KEY_LEN, PairedDevice};
@@ -26,24 +27,24 @@ pub use transfer::{
     CalendarFile, FileError, ImportSummary, TypeExport, UnreadableCalendar, read_calendar_file,
 };
 
-use automerge::transaction::Transactable;
+use automerge::transaction::{CommitOptions, Transactable};
 use automerge::{
-    AutoCommit, AutomergeError, ChangeHash, ObjId, ObjType, ROOT, ReadDoc, ScalarValue, Value,
+    AutoCommit, AutomergeError, ChangeHash, ObjId, ObjType, ROOT, ReadDoc, ScalarValue,
+    ScalarValueRef, Value, ValueRef,
 };
-use autosurgeon::{
-    Hydrate, HydrateError, MaybeMissing, Reconcile, ReconcileError, hydrate_prop, reconcile_prop,
-};
+use autosurgeon::{Reconcile, ReconcileError, reconcile_prop};
 use caldr_core::{
     Color, EventError, EventId, Reminder, Type, TypeId, TypeName, Zones, sort_for_display,
 };
 use jiff::Timestamp;
+use latest::{EditTimes, Latest};
 use uuid::Uuid;
 
 /// The root key holding every type, keyed by id.
 const TYPES: &str = "types";
 const NAME: &str = "name";
 const COLOR: &str = "color";
-/// Minutes before, as a number; absent for a type whose events have no reminder by default.
+/// Minutes before, as a number; absent or null for a type whose events have no reminder by default.
 const DEFAULT_REMINDER: &str = "default_reminder";
 /// The type a fresh document starts with (see [`Store::add_first_type`]).
 pub const FIRST_TYPE: &str = "Personal";
@@ -59,8 +60,6 @@ pub enum StoreError {
         path: PathBuf,
         source: Box<AutomergeError>,
     },
-    #[error("the document's types do not have the expected shape: {0}")]
-    Shape(#[from] HydrateError),
     #[error("cannot record the change in the document: {0}")]
     Change(#[from] ReconcileError),
     #[error("the document refused the change: {0}")]
@@ -97,16 +96,16 @@ impl From<AutomergeError> for StoreError {
     }
 }
 
-/// One type's own fields as stored. Hydrating it reads only these keys, so whatever a type holds later
-/// is not read to list types.
-#[derive(Hydrate)]
+/// One type's own fields as they show. Reading it reads only its own map, so whatever a type holds
+/// later is not read to list types.
 struct StoredType {
-    name: String,
-    color: String,
-    #[autosurgeon(hydrate = "hydrate_minutes")]
+    name: Option<String>,
+    color: Option<String>,
+    /// Minutes, or `None` for none or a value this build cannot read (a shape a newer build wrote),
+    /// which stays as it is in the document.
     default_reminder: Option<u32>,
-    /// Set while the type is deleted (see [`Store::delete_type`]): it is not listed.
-    deleted_at: MaybeMissing<String>,
+    /// Whether the type is deleted (see [`Store::delete_type`]): it is not listed.
+    deleted: bool,
 }
 
 /// A new type's fields as first written: it has no default reminder yet.
@@ -116,31 +115,30 @@ struct NewType {
     color: String,
 }
 
-/// A whole number of minutes, or `None` for no value or one this build cannot read (a shape a newer
-/// build wrote), which stays as it is in the document.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the signature autosurgeon's `hydrate` attribute calls"
-)]
-fn hydrate_minutes<D: autosurgeon::ReadDoc>(
-    doc: &D,
-    obj: &ObjId,
-    prop: autosurgeon::Prop<'_>,
-) -> Result<Option<u32>, HydrateError> {
-    Ok(match doc.get(obj, &prop)? {
-        Some((Value::Scalar(scalar), _)) => match *scalar.as_ref() {
-            ScalarValue::Uint(minutes) => u32::try_from(minutes).ok(),
-            ScalarValue::Int(minutes) => u32::try_from(minutes).ok(),
-            _ => None,
-        },
-        _ => None,
-    })
-}
-
-/// Only a type's colour, for picking the next type's colour without reading names.
-#[derive(Hydrate)]
-struct StoredColor {
-    color: MaybeMissing<String>,
+/// Type `kind`'s fields in one pass, each its latest edit.
+fn read_type(doc: &AutoCommit, latest: Latest<'_>, kind: &ObjId) -> StoredType {
+    let mut stored = StoredType {
+        name: None,
+        color: None,
+        default_reminder: None,
+        deleted: false,
+    };
+    for field in latest.fields(doc, kind) {
+        match (field.key(), field.value()) {
+            (NAME, ValueRef::Scalar(ScalarValueRef::Str(name))) => {
+                stored.name = Some(name.to_string());
+            }
+            (COLOR, ValueRef::Scalar(ScalarValueRef::Str(color))) => {
+                stored.color = Some(color.to_string());
+            }
+            (DEFAULT_REMINDER, ValueRef::Scalar(minutes)) => {
+                stored.default_reminder = events::whole_number(minutes);
+            }
+            (events::DELETED_AT, _) => stored.deleted = true,
+            _ => {}
+        }
+    }
+    stored
 }
 
 /// What [`Store::update_type`] changes; a field left `None` is not written.
@@ -155,6 +153,11 @@ pub struct TypeChange {
 pub struct Store {
     path: PathBuf,
     doc: AutoCommit,
+    /// When each change was made, for the latest edit to win a conflict.
+    times: EditTimes,
+    /// The clock changes are dated by and edit times are judged against; the system's own except
+    /// in tests.
+    clock: fn() -> Timestamp,
     /// Resolves event zones for the index.
     zones: Box<dyn Zones + Send>,
     index: HashMap<EventId, events::Indexed>,
@@ -182,11 +185,15 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => AutoCommit::new(),
             Err(source) => return Err(StoreError::Read { path, source }),
         };
-        let index = events::build_index(&doc, &zones)?;
+        let clock: fn() -> Timestamp = Timestamp::now;
+        let times = EditTimes::of(&mut doc);
+        let index = events::build_index(&doc, Latest::new(&times, clock()), &zones)?;
         let saved_heads = doc.get_heads();
         let mut store = Self {
             path,
             doc,
+            times,
+            clock,
             zones: Box::new(zones),
             index,
             saved_heads,
@@ -197,19 +204,25 @@ impl Store {
     }
 
     pub fn list_types(&self) -> Result<Vec<Type>, StoreError> {
-        let stored: MaybeMissing<HashMap<String, StoredType>> =
-            hydrate_prop(&self.doc, ROOT, TYPES)?;
-        let stored = match stored {
-            MaybeMissing::Present(stored) => stored,
-            MaybeMissing::Missing => HashMap::new(),
+        let Some(types) = self.types_map()? else {
+            return Ok(Vec::new());
         };
-        let mut types = stored
-            .iter()
-            .filter(|(_, stored)| matches!(stored.deleted_at, MaybeMissing::Missing))
-            .map(|(key, stored)| type_from(key, stored))
-            .collect::<Result<Vec<_>, _>>()?;
-        sort_for_display(&mut types);
-        Ok(types)
+        let latest = self.latest();
+        let mut listed = Vec::new();
+        for item in self.doc.map_range(&types, ..) {
+            let ValueRef::Object(ObjType::Map) = item.value else {
+                return Err(StoreError::InvalidType {
+                    key: item.key.into_owned(),
+                    reason: "not a map".to_owned(),
+                });
+            };
+            let stored = read_type(&self.doc, latest, &item.id());
+            if !stored.deleted {
+                listed.push(type_from(&item.key, &stored)?);
+            }
+        }
+        sort_for_display(&mut listed);
+        Ok(listed)
     }
 
     /// Adds a type under a fresh id, in the palette colour fewest types use, and saves the document.
@@ -260,18 +273,17 @@ impl Store {
 
     /// Adds a type as [`Store::add_type`] does, without saving.
     fn insert_type(&mut self, name: TypeName) -> Result<Type, StoreError> {
-        let stored: MaybeMissing<HashMap<String, StoredColor>> =
-            hydrate_prop(&self.doc, ROOT, TYPES)?;
-        let in_use = match stored {
-            MaybeMissing::Present(stored) => stored
-                .into_values()
-                .filter_map(|stored| match stored.color {
-                    MaybeMissing::Present(color) => Color::from_name(&color),
-                    MaybeMissing::Missing => None,
-                })
-                .collect(),
-            MaybeMissing::Missing => Vec::new(),
-        };
+        let mut in_use = Vec::new();
+        if let Some(types) = self.types_map()? {
+            let latest = self.latest();
+            for item in self.doc.map_range(&types, ..) {
+                if matches!(item.value, ValueRef::Object(ObjType::Map))
+                    && let Some(color) = events::read_string(&self.doc, latest, &item.id(), COLOR)?
+                {
+                    in_use.extend(Color::from_name(&color));
+                }
+            }
+        }
         let color = Color::least_used(in_use);
         let id = TypeId::new(Uuid::new_v4());
         let types = self.map_at_root(TYPES)?;
@@ -296,32 +308,28 @@ impl Store {
     /// another type) on another device merges instead of being overwritten, then saves the document.
     pub fn update_type(&mut self, id: TypeId, change: TypeChange) -> Result<Type, StoreError> {
         let key = id.to_string();
-        let (types, kind) = self.type_map(id, &key)?;
+        let (_, kind) = self.type_map(id, &key)?;
+        let latest = Latest::new(&self.times, (self.clock)());
+        let doc = &mut self.doc;
         if let Some(name) = change.name {
-            reconcile_prop(&mut self.doc, &kind, NAME, name.as_str())?;
+            events::put_changed(doc, latest, &kind, NAME, name.as_str())?;
         }
         if let Some(color) = change.color {
-            reconcile_prop(&mut self.doc, &kind, COLOR, color.name())?;
+            events::put_changed(doc, latest, &kind, COLOR, color.name())?;
         }
         match change.default_reminder {
             Some(Some(reminder)) => {
-                let minutes = u64::from(reminder.minutes_before());
-                let current = self.doc.get(&kind, DEFAULT_REMINDER)?;
-                let same = matches!(
-                    &current,
-                    Some((Value::Scalar(scalar), _)) if **scalar == ScalarValue::Uint(minutes)
-                );
-                if !same {
-                    self.doc.put(&kind, DEFAULT_REMINDER, minutes)?;
-                }
+                let minutes = reminder.minutes_before();
+                events::put_number_changed(doc, latest, &kind, DEFAULT_REMINDER, minutes)?;
             }
-            Some(None) if self.doc.get(&kind, DEFAULT_REMINDER)?.is_some() => {
-                self.doc.delete(&kind, DEFAULT_REMINDER)?;
+            // Cleared to null rather than deleted: a delete would lose to a default set on another
+            // device at any time, a value loses only to a later edit.
+            Some(None) if events::read_number(doc, latest, &kind, DEFAULT_REMINDER)?.is_some() => {
+                doc.put(&kind, DEFAULT_REMINDER, ScalarValue::Null)?;
             }
             Some(None) | None => {}
         }
-        let stored: StoredType = hydrate_prop(&self.doc, &types, key.as_str())?;
-        let updated = type_from(&key, &stored)?;
+        let updated = type_from(&key, &read_type(doc, latest, &kind))?;
         self.save()?;
         Ok(updated)
     }
@@ -353,8 +361,27 @@ impl Store {
         }
     }
 
+    /// How every key reads now: its latest edit, judged by this device's clock.
+    fn latest(&self) -> Latest<'_> {
+        Latest::new(&self.times, (self.clock)())
+    }
+
+    /// Commits the changes made since the last commit as one Automerge change, dated by the clock.
+    /// Every path that ends a change goes through here: Automerge left alone dates it 0, no time.
+    /// With nothing to commit it does nothing: Automerge would open a transaction to drop it.
+    fn commit(&mut self) {
+        if self.doc.pending_ops() == 0 {
+            return;
+        }
+        let at = (self.clock)().as_millisecond();
+        if let Some(hash) = self.doc.commit_with(CommitOptions::default().with_time(at)) {
+            self.times.insert(hash, at);
+        }
+    }
+
     /// Writes the whole document beside the file, then renames it over: a crash never leaves half a file.
     fn save(&mut self) -> Result<(), StoreError> {
+        self.commit();
         let bytes = self.doc.save();
         let partial = self.path.with_extension("partial");
         write_synced(&partial, &bytes)
@@ -369,6 +396,7 @@ impl Store {
 
     /// Saves when the document changed since it was last read or written.
     fn save_if_changed(&mut self) -> Result<(), StoreError> {
+        self.commit();
         if self.doc.get_heads() == self.saved_heads {
             return Ok(());
         }
@@ -382,9 +410,14 @@ fn type_from(key: &str, stored: &StoredType) -> Result<Type, StoreError> {
         reason,
     };
     let id = TypeId::parse(key).map_err(|error| invalid(error.to_string()))?;
-    let name = TypeName::parse(&stored.name).map_err(|error| invalid(error.to_string()))?;
+    let name = stored.name.as_deref().unwrap_or_default();
+    let name = TypeName::parse(name).map_err(|error| invalid(error.to_string()))?;
     // A colour a newer build added reads as slate here, and is left as it is in the document.
-    let color = Color::from_name(&stored.color).unwrap_or(Color::Slate);
+    let color = stored
+        .color
+        .as_deref()
+        .and_then(Color::from_name)
+        .unwrap_or(Color::Slate);
     let default_reminder = stored
         .default_reminder
         .and_then(|minutes| Reminder::new(minutes).ok());

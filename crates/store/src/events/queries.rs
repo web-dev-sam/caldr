@@ -29,6 +29,7 @@ impl Store {
             return Ok(Vec::new());
         };
         let window = range.window(home);
+        let latest = self.latest();
         let mut found = Vec::new();
         for (id, indexed) in &self.index {
             let slots = indexed
@@ -37,7 +38,7 @@ impl Store {
             if slots.is_empty() {
                 continue;
             }
-            let event = read_event(&self.doc, &events, *id)?;
+            let event = read_event(&self.doc, latest, &events, *id)?;
             found.extend(slots.iter().map(|slot| Occurrence::new(&event, slot, home)));
         }
         Ok(found)
@@ -58,10 +59,11 @@ impl Store {
         let Some(object) = map_at(&self.doc, &events, &id.to_string())? else {
             return Ok(FoundOccurrence::Gone);
         };
-        if deleted_at(&self.doc, &object).is_some() {
+        let latest = self.latest();
+        if deleted_at(&self.doc, latest, &object).is_some() {
             return Ok(FoundOccurrence::Deleted);
         }
-        let event = read_event(&self.doc, &events, id)?;
+        let event = read_event(&self.doc, latest, &events, id)?;
         let found = event
             .schedule(self.zones.as_ref())
             .and_then(|schedule| schedule.occurrence(key, now, self.zones.as_ref(), home));
@@ -87,6 +89,7 @@ impl Store {
             return Ok(Vec::new());
         };
         let (first, last) = occurrence_range(from, until);
+        let latest = self.latest();
         let Some(range) = days_around(first, last, home) else {
             return Ok(Vec::new());
         };
@@ -110,7 +113,7 @@ impl Store {
             if slots.is_empty() {
                 continue;
             }
-            let event = read_event(&self.doc, &events, *id)?;
+            let event = read_event(&self.doc, latest, &events, *id)?;
             found.extend(slots.into_iter().map(|(slot, start)| {
                 let shown = Occurrence::new(&event, &slot, home);
                 ReminderOccurrence {
@@ -141,6 +144,7 @@ impl Store {
         let Some(events) = events_map(&self.doc)? else {
             return Ok(Vec::new());
         };
+        let latest = self.latest();
         let mut places: HashMap<String, Tally> = HashMap::new();
         for item in self.doc.map_range(&events, ..) {
             let Some(indexed) = EventId::parse(&item.key)
@@ -149,7 +153,8 @@ impl Store {
             else {
                 continue;
             };
-            let Some(Place { label, lat_lon }) = read_location(&self.doc, &item.id())? else {
+            let Some(Place { label, lat_lon }) = read_location(&self.doc, latest, &item.id())?
+            else {
                 continue;
             };
             let start = indexed.start();

@@ -44,7 +44,7 @@ impl Store {
             .and_then(|types| map_at(&self.doc, &types, &id.to_string()).transpose())
             .transpose()?
             .ok_or(StoreError::NoSuchType { id })?;
-        let Some(stamp) = read_string(&self.doc, &kind, DELETED_AT)? else {
+        let Some(stamp) = read_string(&self.doc, self.latest(), &kind, DELETED_AT)? else {
             return Ok(());
         };
         let events = self.events_of(id, Some(&stamp))?;
@@ -68,9 +68,10 @@ impl Store {
             return Ok(());
         };
         let mut purged = Vec::new();
+        let latest = self.latest();
         for item in self.doc.map_range(&types, ..) {
             if matches!(item.value, ValueRef::Object(ObjType::Map))
-                && read_string(&self.doc, &item.id(), DELETED_AT)?
+                && read_string(&self.doc, latest, &item.id(), DELETED_AT)?
                     .and_then(|at| at.parse::<Timestamp>().ok())
                     .is_some_and(|at| at < cutoff)
             {
@@ -120,14 +121,16 @@ impl Store {
             return Ok(Vec::new());
         };
         let type_key = id.to_string();
+        let latest = self.latest();
         let mut found = Vec::new();
         for item in self.doc.map_range(&events, ..) {
             if !matches!(item.value, ValueRef::Object(ObjType::Map)) {
                 continue;
             }
             let event = item.id();
-            if read_string(&self.doc, &event, TYPE_ID)?.as_deref() == Some(type_key.as_str())
-                && read_string(&self.doc, &event, DELETED_AT)?.as_deref() == deleted
+            if read_string(&self.doc, latest, &event, TYPE_ID)?.as_deref()
+                == Some(type_key.as_str())
+                && read_string(&self.doc, latest, &event, DELETED_AT)?.as_deref() == deleted
                 && let Ok(event_id) = EventId::parse(&item.key)
             {
                 found.push((event_id, event));

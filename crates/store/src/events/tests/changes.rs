@@ -252,14 +252,8 @@ fn an_update_writes_only_what_changed_and_merges_with_another_device() {
             at(date(2026, 11, 26).at(12, 0, 0, 0), 60),
         ))
         .unwrap();
-    store.doc.set_actor(ActorId::from([0xFF; 16]));
-    let mut elsewhere = Store {
-        path: folder.path().join("elsewhere.automerge"),
-        doc: store.doc.fork().with_actor(ActorId::from([0x00; 16])),
-        zones: Box::new(TestZones),
-        index: HashMap::new(),
-        saved_heads: Vec::new(),
-    };
+    let mut elsewhere =
+        crate::tests::elsewhere(&mut store, folder.path().join("elsewhere.automerge"));
     elsewhere
         .update_event(
             added.id,

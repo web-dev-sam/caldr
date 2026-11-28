@@ -25,6 +25,7 @@ use crate::{Store, StoreError, TYPES};
 impl Store {
     /// The document's heads: the latest changes it holds.
     pub fn heads(&mut self) -> Vec<ChangeHash> {
+        self.commit();
         self.doc.get_heads()
     }
 
@@ -47,6 +48,7 @@ impl Store {
     /// The next sync message for the peer `peer` tracks; `None` when it has everything or an
     /// answer to the last message is still due.
     pub fn sync_message(&mut self, peer: &mut State) -> Option<Message> {
+        self.commit();
         self.doc.sync().generate_sync_message(peer)
     }
 
@@ -59,6 +61,7 @@ impl Store {
         peer: &mut State,
         message: Message,
     ) -> Result<bool, StoreError> {
+        self.commit();
         let before = self.doc.get_heads();
         let roots = roots(&self.doc)?;
         // Records patches while the message applies, so the diff below names what it touched
@@ -73,9 +76,10 @@ impl Store {
         };
         self.doc.reset_diff_cursor();
         if changed {
+            self.times.add_since(&mut self.doc, &before);
             if let Err(error) = self.accept_merge(&roots, &patches) {
                 self.doc = self.document_at(&before)?;
-                self.index = build_index(&self.doc, self.zones.as_ref())?;
+                self.index = build_index(&self.doc, self.latest(), self.zones.as_ref())?;
                 return Err(error);
             }
             self.save()?;
@@ -99,6 +103,7 @@ impl Store {
 
     /// Whether the peer `peer` tracks holds exactly the changes this document holds.
     pub fn is_in_sync_with(&mut self, peer: &State) -> bool {
+        self.commit();
         let mut ours = self.doc.get_heads();
         ours.sort_unstable();
         peer.their_heads.as_ref().is_some_and(|theirs| {
@@ -126,19 +131,20 @@ impl Store {
             None => self.index.keys().copied().collect(),
         };
         for id in check {
-            read_event(&self.doc, &events, id)?;
+            read_event(&self.doc, self.latest(), &events, id)?;
         }
         Ok(())
     }
 
-    /// Indexes again each event `patches` touched and returns them; everything, and `None`, when
-    /// the `events` map itself was created.
+    /// Indexes again each event `patches` touched, and each holding concurrent values (see
+    /// [`crate::events::Indexed::conflicted`]), and returns them; everything, and `None`, when the
+    /// `events` map itself was created.
     fn reindex_patched(&mut self, patches: &[Patch]) -> Result<Option<Vec<EventId>>, StoreError> {
         let mut touched = BTreeSet::new();
         for patch in patches {
             match patch.path.as_slice() {
                 [] if map_key(&patch.action) == Some(EVENTS) => {
-                    self.index = build_index(&self.doc, self.zones.as_ref())?;
+                    self.index = build_index(&self.doc, self.latest(), self.zones.as_ref())?;
                     return Ok(None);
                 }
                 [(_, Prop::Map(root))] if root == EVENTS => {
@@ -153,10 +159,17 @@ impl Store {
         let Some(events) = events_map(&self.doc)? else {
             return Ok(Some(Vec::new()));
         };
-        let touched: Vec<EventId> = touched
+        let mut touched: BTreeSet<EventId> = touched
             .iter()
             .filter_map(|key| EventId::parse(key).ok())
             .collect();
+        touched.extend(
+            self.index
+                .iter()
+                .filter(|(_, indexed)| indexed.conflicted)
+                .map(|(id, _)| *id),
+        );
+        let touched: Vec<EventId> = touched.into_iter().collect();
         for id in &touched {
             self.reindex(&events, *id)?;
         }

@@ -1,6 +1,6 @@
 //! Events: a flat `events` map of id → event at the document's root, so changing an event's type
-//! rewrites one field. Every field is a scalar or a map (the last writer wins per field) except
-//! `description`, an Automerge text that merges character by character.
+//! rewrites one field. Every field is a scalar or a map (the latest edit wins per field, see
+//! [`crate::latest`]) except `description`, an Automerge text that merges character by character.
 //!
 //! A series keeps its `repeat` and `end` as one value each (JSON text): a rule merged part by part
 //! from two devices would be a rule nobody set. Each override field and each check-off is a key of
@@ -29,10 +29,11 @@ use uuid::Uuid;
 
 pub(crate) use index::{Indexed, build_index};
 use read::deleted_at;
-pub(crate) use read::{read_event, read_string};
+pub(crate) use read::{read_event, read_number, read_string, whole_number};
+pub(crate) use write::{put_changed, put_number_changed, write_new_event, write_override};
 use write::{remove_override, write_change};
-pub(crate) use write::{write_new_event, write_override};
 
+use crate::latest::Latest;
 use crate::{Store, StoreError};
 
 /// The root key holding every event, keyed by id.
@@ -85,9 +86,9 @@ impl Store {
     /// too.
     pub fn update_event(&mut self, id: EventId, change: EventChange) -> Result<Event, StoreError> {
         let (events, _) = self.event_map(id)?;
-        let event = read_event(&self.doc, &events, id)?;
+        let event = read_event(&self.doc, self.latest(), &events, id)?;
         self.apply(id, edit_series(&event, change)?)?;
-        let updated = read_event(&self.doc, &events, id)?;
+        let updated = read_event(&self.doc, self.latest(), &events, id)?;
         self.save()?;
         Ok(updated)
     }
@@ -104,7 +105,7 @@ impl Store {
         home: &TimeZone,
     ) -> Result<(), StoreError> {
         let (events, _) = self.event_map(id)?;
-        let event = read_event(&self.doc, &events, id)?;
+        let event = read_event(&self.doc, self.latest(), &events, id)?;
         let new_id = EventId::new(Uuid::new_v4());
         let edit = edit_scope(
             &event,
@@ -130,7 +131,7 @@ impl Store {
         home: &TimeZone,
     ) -> Result<(), StoreError> {
         let (events, _) = self.event_map(id)?;
-        let event = read_event(&self.doc, &events, id)?;
+        let event = read_event(&self.doc, self.latest(), &events, id)?;
         let edit = delete_scope(&event, key, scope, at, self.zones.as_ref(), home)?;
         self.apply(id, edit)?;
         self.save()
@@ -203,13 +204,14 @@ impl Store {
             self.require_type(new.type_id)?;
         }
         let (events, event) = self.event_map(id)?;
+        let latest = Latest::new(&self.times, (self.clock)());
         let doc = &mut self.doc;
-        write_change(doc, &event, change)?;
+        write_change(doc, latest, &event, change)?;
         for key in removed_overrides {
             remove_override(doc, &event, key)?;
         }
         for (key, changed) in &overrides {
-            write_override(doc, &event, *key, changed)?;
+            write_override(doc, latest, &event, *key, changed)?;
         }
         for key in removed_completions {
             delete_key(doc, &event, &completion_field(key))?;
@@ -221,7 +223,7 @@ impl Store {
         // deleted too: "this and following" must not bring its occurrences back.
         if let Some((new_id, new)) = &split_off {
             write_new_event(doc, &events, *new_id, new)?;
-            if let Some(at) = deleted_at(doc, &event) {
+            if let Some(at) = deleted_at(doc, latest, &event) {
                 let split = map_at(doc, &events, &new_id.to_string())?
                     .ok_or(StoreError::NoSuchEvent { id: *new_id })?;
                 doc.put(&split, DELETED_AT, at.to_string())?;
@@ -265,12 +267,12 @@ impl Store {
         let Ok(cutoff) = now.checked_sub(PURGE_AFTER) else {
             return Ok(());
         };
-        let doc = &self.doc;
+        let (doc, latest) = (&self.doc, self.latest());
         let purged: Vec<String> = doc
             .map_range(&events, ..)
             .filter(|item| {
                 matches!(item.value, ValueRef::Object(ObjType::Map))
-                    && deleted_at(doc, &item.id()).is_some_and(|at| at < cutoff)
+                    && deleted_at(doc, latest, &item.id()).is_some_and(|at| at < cutoff)
             })
             .map(|item| item.key.into_owned())
             .collect();

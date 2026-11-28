@@ -23,8 +23,36 @@ impl Zones for TestZones {
     }
 }
 
+/// The clock every test store reads unless a test sets its own (2026-11-28 12:00 UTC): edits made
+/// apart in a test then carry equal times, and conflicts fall to Automerge's pick, the higher actor
+/// id.
+pub(crate) fn test_clock() -> Timestamp {
+    Timestamp::constant(1_795_867_200, 0)
+}
+
 pub(crate) fn open(path: impl Into<PathBuf>) -> Store {
-    Store::open(path, TestZones, Timestamp::UNIX_EPOCH).unwrap()
+    let mut store = Store::open(path, TestZones, Timestamp::UNIX_EPOCH).unwrap();
+    store.clock = test_clock;
+    store
+}
+
+/// A second device holding a copy of `store`'s document, with the same clock. `store` takes the
+/// higher actor id, so Automerge picks its value when the two conflict at equal times.
+pub(crate) fn elsewhere(store: &mut Store, path: PathBuf) -> Store {
+    store.commit();
+    store.doc.set_actor(ActorId::from([0xFF; 16]));
+    let mut doc = store.doc.fork().with_actor(ActorId::from([0x00; 16]));
+    let times = EditTimes::of(&mut doc);
+    let index = events::build_index(&doc, Latest::new(&times, test_clock()), &TestZones).unwrap();
+    Store {
+        path,
+        doc,
+        times,
+        clock: store.clock,
+        zones: Box::new(TestZones),
+        index,
+        saved_heads: Vec::new(),
+    }
 }
 
 fn name(text: &str) -> TypeName {
@@ -268,11 +296,18 @@ fn a_default_reminder_is_set_kept_and_cleared() {
     let mut store = open(&path);
     let work = store.add_type(name("Work")).unwrap();
     assert_eq!(work.default_reminder, None);
-    let has_key = |store: &Store| {
+    let stored = |store: &Store| {
         let (_, kind) = store.type_map(work.id, &work.id.to_string()).unwrap();
-        store.doc.get(&kind, DEFAULT_REMINDER).unwrap().is_some()
+        match store.doc.get(&kind, DEFAULT_REMINDER).unwrap() {
+            Some((Value::Scalar(value), _)) => Some(value.into_owned()),
+            _ => None,
+        }
     };
-    assert!(!has_key(&store), "a new type writes no default reminder");
+    assert_eq!(
+        stored(&store),
+        None,
+        "a new type writes no default reminder"
+    );
     let fifteen = Reminder::new(15).unwrap();
     let set = store
         .update_type(
@@ -309,5 +344,8 @@ fn a_default_reminder_is_set_kept_and_cleared() {
         )
         .unwrap();
     assert_eq!(cleared.default_reminder, None);
-    assert!(!has_key(&open(&path)), "clearing removes the key");
+    let reopened = open(&path);
+    assert_eq!(reopened.list_types().unwrap()[0].default_reminder, None);
+    // A null rather than no key, so a clear later than a default set elsewhere wins over it.
+    assert_eq!(stored(&reopened), Some(ScalarValue::Null));
 }
