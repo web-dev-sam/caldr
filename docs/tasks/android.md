@@ -40,7 +40,43 @@ is done when `just check` and `just android-test` pass. `just android-check` sta
 
 ## Status
 
-Nothing done yet.
+Finished 2026-11-28. Every slice done, reviewed, with `just check`, `just check-head` and `just android-test`
+(23 steps files) green:
+
+|Slice|Commits|Proof|
+|---|---|---|
+|0. Emulator harness|`75483c1`|`just emulator`, `just android-shot`, `just android-test`, `scripts/android-drive`|
+|1. Phone layout|`7a5b3d4`|touchscreen on the emulator, sheet clear of the keyboard, hours grow with the text; Back tests|
+|2. Touch|`0fa925e`|one steps file per gesture; long-press draft opens on release; native haptic tick (`expect-tick`)|
+|3. System|`e3be3ec`, `7004572`|notification question, exact alarms, `just emulator-reboot-check`, zone change while running; picker import/export, `geo:`|
+|4. Sync|`619d2c5`, `0191887`|`just sync-emulator-check`: about 0.1 s emulator to desktop, 0.17 s back; local-network refusal from Rust|
+|5. Start-up and smoothness|`5790f55`|`ANDROID_SERIAL=emulator-5584 just startup-time`, `just android-nav-timing`|
+
+Proxy figures on the `caldr` AVD (x86_64 under KVM, Ryzen 9 3900X, SwiftShader software GPU, animations off),
+two runs each:
+
+|Measure|Run 1|Run 2|
+|---|---|---|
+|Cold start, release APK, empty calendar, median|289 ms (5 runs)|258 ms (10 runs)|
+|Week switch, cached, key press to paint, median / max (n=60)|21.2 / 40.7 ms|22.2 / 43.0 ms|
+|Month switch, first (not cached)|58.6 ms|74.9 ms|
+|gfxinfo janky frames over the presses|70 %|62 %|
+
+Limits: start-up ends at the activity's first frame, not the painted calendar. Switching is timed from the
+dev APK's `nav-timing` log (debug Rust, development frontend), key presses only, not swipes. The janky share
+measures SwiftShader more than caldr (p50 frame about 30 ms). An x86_64 emulator is not an arm64 phone.
+
+Where the run differed from the slice text:
+
+- The emulator boots with `-no-snapshot`, `-feature Minigbm` (screencap and uninstall crashed without it) and a
+  virtio multi-touch device (headless, the WebView otherwise reports `pointer: none`).
+- Slice 4 pairs by handing the desktop's QR link to a debug-only `scan` start extra, which runs the scanner's
+  own path after the camera; the camera poster was not tried (fixed at boot, 5-minute secrets, ML Kit download).
+- Slice 2's haptic check reads Android's `performHapticFeedback` entries: `navigator.vibrate` is blocked by
+  Chrome until the first tap, so caldr no longer uses it and `VIBRATE` is gone.
+- The emulator died mid-run three times: omp ends an agent's leftover processes by its `OMP_BASH_SESSION`
+  variable, and QEMU's own SIGHUP handler defeats `nohup`. `scripts/emulator` now starts it without that
+  variable; three full `just android-test` runs then passed 23/23 on one emulator process.
 
 ## Slices
 
