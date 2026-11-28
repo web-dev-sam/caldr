@@ -53,15 +53,19 @@ Written 2026-11-28 from a conversation with the owner. Ready: the owner approved
   `just sync-check`). Records: `2026-11-28-backups-live-in-a-crate-of-their-own-on-age`,
   `2026-11-28-the-backup-key-is-shown-as-bip39-words-of-the-age`,
   `2026-11-28-backup-files-are-named-by-their-utc-minute-and-rot`.
-- For slice 2, from the reviews:
-  - A paired device can replace the backup key or the backup device in the synced calendar. Owner's
-    decision pending: the backup device remembers the key it last used and asks before using a new one.
-  - Read a picked file's size (`MAX_BACKUP_SIZE`) before reading it; lock the store before the device
-    when calling `start_from`.
-  - The "key made, not saved" reminder state is not stored yet.
+- Slice 2 done: `1a9f525` (two reviews, blockers fixed; `just check`, `just check-head`, full
+  `just android-test` 24/24 before the last review round, `backup-key-made-on-phone.steps` after it).
+  The backup device asks before using a key changed elsewhere (orchestrator's call, owner may revisit).
+  Records: `2026-11-28-the-backup-device-asks-before-using-a-backup-key-c`,
+  `2026-11-28-a-backup-device-without-a-folder-says-so-in-the-ca`. Shots: `/tmp/bk/`.
+- For slice 3: clear `backup_device_without_folder` once the phone has a folder.
+- Open for the owner:
+  - A changed or unsaved key shows only on the Backups page and the Settings row; backups stop quietly.
+  - "Make a new key" replaces the key on every device with one tap.
+  - Android Back during a restore leaves the page rather than stepping back.
   - The pairing snapshot on the device showing the code runs inside the other side's 10 s handshake; a
     hung backup folder could time pairing out.
-- Slices 2 to 4 remain.
+- Slices 3 and 4 remain.
 
 ## Slices
 
