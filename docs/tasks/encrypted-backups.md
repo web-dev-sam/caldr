@@ -58,14 +58,18 @@ Written 2026-11-28 from a conversation with the owner. Ready: the owner approved
   The backup device asks before using a key changed elsewhere (orchestrator's call, owner may revisit).
   Records: `2026-11-28-the-backup-device-asks-before-using-a-backup-key-c`,
   `2026-11-28-a-backup-device-without-a-folder-says-so-in-the-ca`. Shots: `/tmp/bk/`.
-- For slice 3: clear `backup_device_without_folder` once the phone has a folder.
+- Slice 3 done: `9952ac9` (review without blockers, its notes applied; `just check`, `just check-head`,
+  full `just android-test` 25/25). Record `2026-11-28-a-phone-backs-up-to-a-folder-tree-it-was-granted-t`.
+  A reinstall forgets the folder with `device.json`, so it asks "Choose a folder…"; "Choose the folder
+  again…" is for a folder that can no longer be reached. A provider that can't rename makes every write
+  fail (logged, not shown). Shots: `/tmp/bf/shots/`.
 - Open for the owner:
   - A changed or unsaved key shows only on the Backups page and the Settings row; backups stop quietly.
   - "Make a new key" replaces the key on every device with one tap.
   - Android Back during a restore leaves the page rather than stepping back.
   - The pairing snapshot on the device showing the code runs inside the other side's 10 s handshake; a
     hung backup folder could time pairing out.
-- Slices 3 and 4 remain.
+- Slice 4 remains.
 
 ## Slices
 
