@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by hand, outside what `tauri android init` generates: restore it after a re-init.
+     The debug APK (com.webry.caldr.dev) is labelled apart from the installed caldr beside it. -->
+<resources>
+    <string name="app_name">"caldr dev"</string>
+    <string name="main_activity_title">"caldr dev"</string>
+</resources>

@@ -6,7 +6,7 @@
 #   launch would hand over to) is stopped and the new one started in the tray.
 # - phone: the release APK, signed with the debug keystore, installed over the phone's caldr (its data
 #   stays) on the phone adb reaches (USB, or wireless debugging), never an emulator; ANDROID_SERIAL
-#   picks one of several.
+#   picks one of several. The dev build (`com.webry.caldr.dev`) is removed from the phone.
 #
 # Both use caldr's own app id (`com.webry.caldr`), its calendar and its pairing; `just dev` and
 # `just android-dev` run as `com.webry.caldr.dev` beside it, with data of their own.
@@ -102,6 +102,12 @@ install_phone() {
     fi
     rm -f "$log"
     echo "Installed caldr on the phone ($abi)"
+    # The dev build (`just android-dev`, the phone checks) sits beside it as a second "caldr"; the one
+    # installed for everyday use replaces it. Its calendar is the dev app's own, never this one's.
+    if "$adb" shell pm path "$package" >/dev/null 2>&1; then
+        "$adb" uninstall "$package" >/dev/null
+        echo "Removed the dev build ($package) and its calendar from the phone"
+    fi
 }
 
 status=0
