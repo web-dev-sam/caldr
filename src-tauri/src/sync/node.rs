@@ -381,13 +381,18 @@ impl Node {
         }
     }
 
-    /// Notes when each paired device was last in sync with this one.
+    /// Notes when each paired device was last in sync with this one; logs what became of the
+    /// copies of the backups.
     async fn follow_engine(self) {
         let mut events = self.inner.engine.subscribe();
         loop {
             let peer = match events.recv().await {
                 Ok(SyncEvent::InSync { peer }) => peer,
                 Ok(SyncEvent::Merged { .. }) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                    continue;
+                }
+                Ok(event) => {
+                    log_copy(&event);
                     continue;
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
@@ -439,5 +444,26 @@ impl Drop for Stopping {
     fn drop(&mut self) {
         lock(&self.0.inner.links).close();
         self.0.flush_last_synced();
+    }
+}
+
+/// What became of a copy of a backup, for the log. A name another device sent shows quoted, its
+/// control characters escaped.
+fn log_copy(event: &SyncEvent) {
+    match event {
+        SyncEvent::CopyKept { peer, name } => {
+            eprintln!(
+                "caldr backup: kept a copy of {name} from {}",
+                peer.device_id()
+            );
+        }
+        SyncEvent::CopyRefused { peer, name, why } => eprintln!(
+            "caldr backup: refused a copy {name:?} from {}: {why}",
+            peer.device_id()
+        ),
+        SyncEvent::CopyFailed { peer, why } => {
+            eprintln!("caldr backup: copies with {}: {why}", peer.device_id());
+        }
+        SyncEvent::Merged { .. } | SyncEvent::InSync { .. } => {}
     }
 }

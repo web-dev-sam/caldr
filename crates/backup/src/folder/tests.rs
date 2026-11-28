@@ -320,3 +320,20 @@ fn a_place_of_its_own_rotates_by_name() {
     assert_eq!(kept[KEPT_BACKUPS - 1].made_at, days_later(2));
     assert_eq!(folder.shown(), "Documents/caldr");
 }
+
+/// A directory never puts a new file over one of the same name, and leaves no partial file.
+#[test]
+fn a_directory_never_writes_over_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let place = Directory(dir.path().to_path_buf());
+    place.write_whole("caldr-x.age", SEALED).unwrap();
+    let refused = place.write_whole("caldr-x.age", b"other").unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(dir.path().join("caldr-x.age")).unwrap(), SEALED);
+    let mut left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["caldr-x.age"]);
+}

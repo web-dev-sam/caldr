@@ -5,7 +5,8 @@
 //!
 //! Events for the frontend: [`CALENDAR_CHANGED`] (no payload) after the document changed through
 //! sync, joining included: refetch types and the visible range; [`SYNC_STATUS`] with a
-//! [`SyncStatus`] whenever it changes.
+//! [`SyncStatus`] whenever it changes; [`BACKUPS_CHANGED`] (no payload) when a copy of a backup
+//! was kept here.
 
 #[cfg(target_os = "android")]
 mod android;
@@ -15,7 +16,7 @@ mod net;
 mod node;
 mod status;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use caldr_backup::Step;
 use caldr_sync::{Engine, Identity, Invitation, PAIRING_LIFETIME, PairingCode, SyncEvent};
@@ -41,6 +42,8 @@ pub(crate) use status::{PairingOffer, SyncStatus};
 pub(crate) const CALENDAR_CHANGED: &str = "calendar-changed";
 /// Sync's status changed; the payload is the new [`SyncStatus`].
 pub(crate) const SYNC_STATUS: &str = "sync-status";
+/// A copy of the backup device's backup was kept here: the backups page asks for its status again.
+pub(crate) const BACKUPS_CHANGED: &str = "backups-changed";
 
 /// Sync, or why it is off: `device.json` does not read, so this device's keys are not known.
 pub(crate) struct SyncState(Result<Node, String>);
@@ -75,6 +78,8 @@ pub(crate) fn start(
     // The backup device's snapshot, right before a pairing changes the calendar.
     let snapshots = backups.clone();
     engine.before_pairing(move |store| snapshots.snapshot(store, Step::Pairing));
+    // Copies of the backups: sent from the backup device, kept here when this device keeps them.
+    engine.keep_copies_in(Arc::new(backups.clone()));
     shared.attach_sync(engine.clone());
     let node = Node::new(engine.clone(), device.shared(), Config::app(), name);
     tauri::async_runtime::spawn(node.clone().run());
@@ -92,6 +97,7 @@ pub(crate) fn start(
         },
     ));
     tauri::async_runtime::spawn(forward_status(app.clone(), node.clone()));
+    tauri::async_runtime::spawn(forward_copies(engine.subscribe(), app.clone()));
     #[cfg(target_os = "android")]
     android::start(app, &node);
     SyncState(Ok(node))
@@ -138,7 +144,12 @@ async fn follow_merges(
 ) {
     loop {
         match events.recv().await {
-            Ok(SyncEvent::InSync { .. }) => continue,
+            Ok(
+                SyncEvent::InSync { .. }
+                | SyncEvent::CopyKept { .. }
+                | SyncEvent::CopyRefused { .. }
+                | SyncEvent::CopyFailed { .. },
+            ) => continue,
             Ok(SyncEvent::Merged { .. }) | Err(RecvError::Lagged(_)) => {}
             Err(RecvError::Closed) => return,
         }
@@ -148,6 +159,21 @@ async fn follow_merges(
         ) {}
         shared.merged();
         tell();
+    }
+}
+
+/// Tells the window each time a copy of a backup was kept here.
+async fn forward_copies(mut events: broadcast::Receiver<SyncEvent>, app: AppHandle) {
+    loop {
+        match events.recv().await {
+            Ok(SyncEvent::CopyKept { .. }) | Err(RecvError::Lagged(_)) => {
+                if let Err(error) = app.emit(BACKUPS_CHANGED, ()) {
+                    eprintln!("caldr sync: couldn't tell the window: {error}");
+                }
+            }
+            Ok(_) => {}
+            Err(RecvError::Closed) => return,
+        }
     }
 }
 

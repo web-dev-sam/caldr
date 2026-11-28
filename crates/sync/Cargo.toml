@@ -19,6 +19,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The backup folder copies are kept in, with its rules for names, age files and rotation.
+caldr-backup.workspace = true
 caldr-core.workspace = true
 jiff.workspace = true
 tempfile.workspace = true

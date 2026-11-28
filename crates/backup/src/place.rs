@@ -26,7 +26,8 @@ pub trait Place: Send + Sync {
     fn read_start(&self, id: &str, len: usize) -> io::Result<Vec<u8>>;
 
     /// Writes `bytes` as the new file `name`, whole or not at all: under another name first, then
-    /// renamed, so a file under `name` is never half written. Makes the folder when it can.
+    /// renamed, so a file under `name` is never half written; never over a file of that name.
+    /// Makes the folder when it can.
     fn write_whole(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
 
     fn remove(&self, id: &str) -> io::Result<()>;
@@ -73,9 +74,11 @@ impl Place for Directory {
     }
 
     fn read_start(&self, id: &str, len: usize) -> io::Result<Vec<u8>> {
-        let mut start = Vec::with_capacity(len);
-        File::open(self.path_of(id))?
-            .take(u64::try_from(len).unwrap_or(u64::MAX))
+        let file = File::open(self.path_of(id))?;
+        // As much room as the file needs, never `len` itself: that is a backup's largest size.
+        let size = file.metadata().map_or(0, |metadata| metadata.len());
+        let mut start = Vec::with_capacity(usize::try_from(size).unwrap_or(len).min(len));
+        file.take(u64::try_from(len).unwrap_or(u64::MAX))
             .read_to_end(&mut start)?;
         Ok(start)
     }
@@ -84,10 +87,9 @@ impl Place for Directory {
         fs::create_dir_all(&self.0)?;
         let target = self.0.join(name);
         let partial = self.0.join(format!("{name}.partial"));
-        let written = write_synced(&partial, bytes).and_then(|()| fs::rename(&partial, &target));
-        if written.is_err() {
-            let _ = fs::remove_file(&partial);
-        }
+        let written = write_synced(&partial, bytes).and_then(|()| place_new(&partial, &target));
+        // After a hard link the partial file is a second name for the backup; otherwise a leftover.
+        let _ = fs::remove_file(&partial);
         written
     }
 
@@ -97,6 +99,18 @@ impl Place for Directory {
 
     fn shown(&self) -> String {
         self.0.display().to_string()
+    }
+}
+
+/// Gives the file `partial` the name `target`, never over a file: a hard link fails where the
+/// name is taken, on every file system and whatever its rules for case and Unicode. A file system
+/// without hard links (FAT) gets a rename once no file is seen under the name.
+fn place_new(partial: &Path, target: &Path) -> io::Result<()> {
+    match fs::hard_link(partial, target) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists && !target.exists() => {
+            fs::rename(partial, target)
+        }
+        linked => linked,
     }
 }
 

@@ -27,14 +27,17 @@ import {
   RestoreBackup,
   SaveBackupKey,
   SetBackupDevice,
+  SetKeepCopies,
   UseNewBackupKey,
 } from './command'
 import {
   backingUp,
   deviceChanged,
+  keepingCopies,
   keyChanged,
   newKey,
   noKey,
+  notKeepingCopies,
   notSaved,
   now,
   onPhone,
@@ -337,12 +340,17 @@ describe('view', () => {
           ...phoneAlone,
           backupDevice: {
             id: 'cc'.repeat(32),
-            name: 'a device no longer paired',
+            name: null,
             thisDevice: false,
             canBackUp: true,
           },
         }),
       ),
+      expect(
+        text(
+          'The backup device is no longer paired with this one: choose another below.',
+        ),
+      ).toExist(),
       expect(role('radio', { name: 'Pixel 8 (this device)' })).toExist(),
     )
   })
@@ -366,6 +374,112 @@ describe('view', () => {
         }),
       ),
       expect(role('alert')).toHaveText("Couldn't use that folder"),
+    )
+  })
+
+  test('a device that is not the backup device keeps copies: the switch saves, then the page says whose and when', () => {
+    const name = 'Keep copies of the backups'
+    scene(
+      { update, view: sceneView },
+      given(showing(notKeepingCopies)),
+      expect(role('switch', { name })).toHaveAttr('aria-checked', 'false'),
+      expect(text('Folder: ')).toExist(),
+      click(role('switch', { name })),
+      Command.expectExact(SetKeepCopies({ request: 1, isOn: true })),
+      expect(role('switch', { name })).toHaveAttr('aria-checked', 'true'),
+      expect(role('switch', { name })).toHaveAttr('aria-readonly', 'true'),
+      Command.resolve(
+        SetKeepCopies,
+        Message.SucceededSetKeepCopies({
+          request: 1,
+          status: keepingCopies,
+          now,
+        }),
+      ),
+      expect(role('switch', { name })).toHaveAttr('aria-checked', 'true'),
+      expect(
+        text("Keeping copies of Pixel 8's backups. Last copy 3 h ago."),
+      ).toExist(),
+      expect(role('button', { name: 'Change…' })).toExist(),
+    )
+  })
+
+  test('turning copies off that Rust refuses puts the switch back and says why', () => {
+    const name = 'Keep copies of the backups'
+    scene(
+      { update, view: sceneView },
+      given(showing({ ...keepingCopies, lastCopy: null })),
+      expect(
+        text("Keeping copies of Pixel 8's backups. No copy yet."),
+      ).toExist(),
+      click(role('switch', { name })),
+      Command.resolve(
+        SetKeepCopies,
+        Message.FailedSetKeepCopies({
+          request: 1,
+          reason: "Couldn't save the setting",
+        }),
+      ),
+      expect(role('switch', { name })).toHaveAttr('aria-checked', 'true'),
+      expect(role('alert')).toHaveText("Couldn't save the setting"),
+    )
+  })
+
+  test('a phone keeping copies asks for a folder for them', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing({ ...onPhone, keepsCopies: true })),
+      expect(
+        text('Choose a folder for the copies: none are kept until then.'),
+      ).toExist(),
+      click(role('button', { name: 'Choose a folder…' })),
+      Command.expectExact(ChooseBackupFolder({ request: 1 })),
+      Command.resolve(
+        ChooseBackupFolder,
+        Message.SucceededChooseBackupFolder({
+          request: 1,
+          status: {
+            ...onPhone,
+            keepsCopies: true,
+            folder: { kind: 'chosen', name: 'Documents/caldr' },
+          },
+          now,
+        }),
+      ),
+      expect(text("Keeping copies of Desk's backups. No copy yet.")).toExist(),
+      expect(text('Documents/caldr')).toExist(),
+    )
+  })
+
+  test('the backup device itself has no switch for copies', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      expect(
+        role('switch', { name: 'Keep copies of the backups' }),
+      ).not.toExist(),
+    )
+  })
+
+  test('copies from a backup device no longer paired say none arrive, in plain words', () => {
+    scene(
+      { update, view: sceneView },
+      given(
+        showing({
+          ...keepingCopies,
+          backupDevice: {
+            id: 'cc'.repeat(32),
+            name: null,
+            thisDevice: false,
+            canBackUp: true,
+          },
+        }),
+      ),
+      expect(
+        text(
+          'No copies arrive: the backup device is no longer paired with this one. Last copy 3 h ago.',
+        ),
+      ).toExist(),
     )
   })
 

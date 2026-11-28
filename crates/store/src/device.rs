@@ -95,6 +95,9 @@ struct DeviceFile {
     /// one and the calendar names another, the person is told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     backup_device_known: Option<String>,
+    /// This device keeps copies of the backups the backup device sends, in its backup folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    keeps_copies: bool,
     /// Whatever a newer build wrote, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -118,6 +121,7 @@ impl Default for DeviceFile {
             backup_folder: None,
             backup_key_used: None,
             backup_device_known: None,
+            keeps_copies: false,
             rest: Map::new(),
         }
     }
@@ -237,6 +241,16 @@ impl Device {
 
     pub fn set_backup_device_known(&mut self, device: &str) -> Result<(), DeviceError> {
         self.change(|file| file.backup_device_known = Some(device.to_owned()))
+    }
+
+    /// Whether this device keeps copies of the backup device's backups.
+    #[must_use]
+    pub fn keeps_copies(&self) -> bool {
+        self.file.keeps_copies
+    }
+
+    pub fn set_keeps_copies(&mut self, on: bool) -> Result<(), DeviceError> {
+        self.change(|file| file.keeps_copies = on)
     }
 
     /// Writes the changed state, then keeps it: a failed write leaves memory as the disk is.

@@ -4,10 +4,9 @@ import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft, ChevronRight } from 'lucide'
 
 import { type Choice, segmentedView } from '@/components/segmented'
+import { switchView } from '@/components/switch'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
-import { cn } from '@/lib/utils'
-import { Switch } from '@foldkit/ui'
 
 import {
   type BackupStatus,
@@ -15,6 +14,7 @@ import {
   type MapsChoice,
   type Settings,
 } from '../../backend'
+import { deviceNoun } from '../../domain/backupDevice'
 import { missingFolderLine } from '../../domain/backupFolder'
 import { Message } from './message'
 import { Change, MapsChange, type Model } from './model'
@@ -61,7 +61,7 @@ const backupsSummary = (status: BackupStatus): string => {
     return 'The backup key was changed on another device'
   }
   if (status.notice?.kind === 'deviceChanged') {
-    return `Backups moved to ${status.notice.device.name}`
+    return `Backups moved to ${deviceNoun(status.notice.device)}`
   }
   if (status.key === 'none') {
     return 'No backup key yet'
@@ -79,8 +79,8 @@ const backupsSummary = (status: BackupStatus): string => {
     )
   }
   return chosen.canBackUp
-    ? `Backing up on ${chosen.name}`
-    : `No backups: ${chosen.name} has no backup folder yet`
+    ? `Backing up on ${deviceNoun(chosen)}`
+    : `No backups: ${deviceNoun(chosen)} has no backup folder yet`
 }
 
 /** The way to the backups page, with their state under it. */
@@ -250,72 +250,26 @@ type SwitchRow = Readonly<{
   onToggle: (isOn: boolean) => Message
 }>
 
-/** A labelled switch; a refusal under it is also its description, read out when it is focused. */
+/** A labelled switch in the list; a refusal under it is also its description. */
 const switchRow = (
   { id, label, isKeptOn, change, onToggle }: SwitchRow,
   h: HtmlBuilder<Message>,
-): Html => {
-  const isChecked = Change.guards.Saving(change) ? change.isOn : isKeptOn
-  return h.li(
+): Html =>
+  h.li(
     [h.Class('px-3 py-2.5')],
     [
-      Switch.view(
+      switchView(
         {
           id,
-          isChecked,
-          onToggle,
+          label,
+          isChecked: Change.guards.Saving(change) ? change.isOn : isKeptOn,
           isReadOnly: Change.guards.Saving(change),
-          hasDescription: Change.guards.Failed(change),
-          toView: attributes =>
-            h.div(
-              [h.Class('flex flex-col gap-1')],
-              [
-                h.div(
-                  [
-                    h.Class(
-                      'flex items-center justify-between gap-4 pointer-coarse:min-h-12',
-                    ),
-                  ],
-                  [
-                    h.label(
-                      [...attributes.label, h.Class('text-sm select-none')],
-                      [label],
-                    ),
-                    h.button(
-                      [
-                        ...attributes.button,
-                        h.Class(
-                          "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-muted-foreground/30 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[checked]:bg-primary data-[readonly]:cursor-progress pointer-coarse:scale-125 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']",
-                        ),
-                      ],
-                      [
-                        h.span([
-                          h.Class(
-                            cn(
-                              'pointer-events-none size-4 rounded-full bg-primary-foreground shadow-sm transition-transform',
-                              isChecked ? 'translate-x-4.5' : 'translate-x-0.5',
-                            ),
-                          ),
-                        ]),
-                      ],
-                    ),
-                  ],
-                ),
-                Change.guards.Failed(change)
-                  ? h.p(
-                      [
-                        ...attributes.description,
-                        h.Role('alert'),
-                        h.Class('text-xs text-destructive'),
-                      ],
-                      [change.reason],
-                    )
-                  : h.empty,
-              ],
-            ),
+          onToggle,
+          maybeRefusal: Change.guards.Failed(change)
+            ? Option.some(change.reason)
+            : Option.none(),
         },
         h,
       ),
     ],
   )
-}

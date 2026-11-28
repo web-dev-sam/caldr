@@ -19,6 +19,12 @@
 #    over adb until the event is in it (crates/store/examples/sync_compare.rs, about 20 ms a look).
 #    The measure is from Enter on the desktop to the look that found it; the emulator's screen then
 #    has to show it too (`expect`, not timed: reading the screen takes a second).
+# 4. Copies: the desktop, still running (the emulator reaches it only at the port it knows), makes
+#    the backup key on its Backups page, so it is the backup device and backs up at once, into its
+#    own documents folder. The emulator, started again at its Backups page, turns "Keep copies of
+#    the backups" on and picks Documents/caldr dev with the folder picker; the desktop's backup must
+#    be there (`expect-file`) within the steps' 10 s, and the page says whose copies it keeps.
+#    Pictures of that page, light, then dark (night mode turned on while the steps wait).
 #
 # Under 2 s each way passes. Prints PASS or FAIL and the numbers; exits 1 on FAIL. Screenshots:
 # /tmp/caldr-overnight/sync-emulator-check-{qr,desktop,emulator}.png. Everything else goes in a work
@@ -112,6 +118,8 @@ desktop_box_top=$((98 + (phone_hour - 7) * 48 - 10))
 
 # 1. Pairing.
 start_display desktop
+mkdir -p "$work/desktop/docs"
+printf 'XDG_DOCUMENTS_DIR="%s"\n' "$work/desktop/docs" >"$work/desktop/config/user-dirs.dirs"
 start_app desktop /devices
 wait_until 20 grep -q 'listening on port' "$work/desktop/app.log" || fail "the desktop did not listen: $(tail -5 "$work/desktop/app.log")"
 desktop 'click 386 411' >/dev/null
@@ -169,10 +177,30 @@ desktop "wait 300; shot $shots/sync-emulator-check-desktop.png" >/dev/null
 ((down_ms < 2000)) || fail "\"Desktop check\" took $down_ms ms to reach the emulator (2000 at most)"
 paired || fail "the two calendars differ at the end: $(cat "$work/compare.txt")"
 
+# 4. Copies.
+desktop 'click 70 772; wait 800; click 600 255; wait 800; click 410 180' >/dev/null
+backups="$work/desktop/docs/caldr dev"
+wait_until 10 bash -c "find '$backups' -maxdepth 1 -name 'caldr-*.age' | grep -q ." ||
+    fail "the desktop made no backup within 10 s of making the key: $(grep 'caldr backup' "$work/desktop/app.log" | tail -3)"
+backup=$(find "$backups" -maxdepth 1 -name 'caldr-*.age' -printf '%f\n' | head -1)
+light=$shots/copies-emulator-light.png
+dark=$shots/copies-emulator-dark.png
+rm -f "$light" "$dark"
+(wait_until 120 test -s "$light" && emu shell cmd uimode night yes >/dev/null) &
+started=$(now_ms)
+# One run of steps: what they leave in Documents/caldr dev is deleted after them.
+emulator 'start /backups' 'reveal Keep copies of the backups' 'tap Keep copies of the backups' \
+    'expect Choose a folder for the copies: none are kept until then.' 'tap Choose a folder…' \
+    'tap USE THIS FOLDER' 'tap ALLOW' "expect-file Documents/caldr dev/$backup" \
+    "expect Keeping copies of $name's backups." 'expect Last copy' "shot $light" \
+    'wait 4000' "shot $dark"
+emu shell cmd uimode night no >/dev/null
+desktop "shot $shots/copies-desktop-backup-device.png" >/dev/null
 port=$(sed -n 's/.*listening on port \([0-9]*\).*/\1/p' "$work/desktop/app.log" | tail -1)
 echo "sync-emulator-check: PASS"
 echo "  pairing: the emulator, handed the desktop's QR code as scanned, asked for the local network (allowed) and held the desktop's calendar ${pairing_ms} ms after its start"
 echo "  the QR code's addresses (desktop on port $port): ${uri##*addr=}"
 echo "  emulator to desktop: \"Emulator check\" showed on the desktop's grid ${up_ms} ms after Enter on the emulator (sent over adb; looks ~65 ms apart)"
+echo "  copies: the desktop's backup $backup was in the emulator's Documents/caldr dev, and its page said so, $(($(now_ms) - started)) ms after caldr started at /backups (switch, folder picker and both pictures included)"
 echo "  desktop to emulator: \"Desktop check\" was in the emulator's calendar ${down_ms} ms after Enter on the desktop (looks ~20 ms apart), then on its screen"
-echo "  screenshots: $shots/sync-emulator-check-qr.png $shots/sync-emulator-check-desktop.png $shots/sync-emulator-check-emulator.png"
+echo "  screenshots: $shots/sync-emulator-check-qr.png $shots/sync-emulator-check-desktop.png $shots/sync-emulator-check-emulator.png $light $dark"

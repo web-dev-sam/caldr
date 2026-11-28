@@ -7,9 +7,11 @@
 //! The folder is the one chosen in this device's own settings, else `Documents/caldr` on the
 //! desktop (`Documents/caldr dev` for a debug build, which has a calendar of its own). A phone has no
 //! folder until one is picked with the system's folder picker (see `android`), and makes no backups
-//! until then, nor once that folder can no longer be reached.
+//! until then, nor once that folder can no longer be reached. A device that is not the backup
+//! device may keep copies of the backups there, which sync brings (see `copies`).
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use caldr_backup::{Folder, Step};
@@ -24,6 +26,7 @@ use crate::settings::DeviceState;
 #[cfg(target_os = "android")]
 mod android;
 pub(crate) mod commands;
+mod copies;
 pub(crate) mod restore;
 
 #[cfg(target_os = "android")]
@@ -31,6 +34,20 @@ pub(crate) use android::plugin;
 
 /// How often a running caldr asks whether a backup is due: a check is a folder listing.
 const CHECK_EVERY: Duration = Duration::from_hours(1);
+
+/// [`CHECK_EVERY`]; a debug build takes `CALDR_DEV_BACKUP_CHECK_SECS` instead, so a check after a
+/// test removed the last backup comes within seconds (`just copies-check`).
+fn check_every() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(secs) = std::env::var("CALDR_DEV_BACKUP_CHECK_SECS")
+        .ok()
+        .and_then(|secs| secs.parse::<u64>().ok())
+    {
+        // At least a second: zero would spin the check loop.
+        return Duration::from_secs(secs.max(1));
+    }
+    CHECK_EVERY
+}
 
 /// Back in the foreground (a phone's caldr after a while away), a backup may have come due.
 pub(crate) fn on_run_event(app: &AppHandle, event: &RunEvent) {
@@ -56,6 +73,8 @@ pub(crate) struct Backups {
     device: DeviceState,
     /// The folder when none was chosen: `Documents/caldr` on the desktop, none on a phone.
     default_folder: Option<PathBuf>,
+    /// The backup device the calendar named when last looked at (see `copies`).
+    backup_device: Arc<Mutex<Option<String>>>,
     /// The folder picker's and the granted folder's plugin.
     #[cfg(target_os = "android")]
     app: AppHandle,
@@ -88,6 +107,7 @@ impl Backups {
             shared,
             device,
             default_folder: default_folder(app),
+            backup_device: Arc::new(Mutex::new(None)),
             #[cfg(target_os = "android")]
             app: app.clone(),
         }
@@ -98,9 +118,10 @@ impl Backups {
     pub(crate) fn start(&self) {
         self.check();
         let backups = self.clone();
+        let every = check_every();
         tauri::async_runtime::spawn(async move {
             loop {
-                tokio::time::sleep(CHECK_EVERY).await;
+                tokio::time::sleep(every).await;
                 backups.check();
             }
         });
@@ -117,6 +138,7 @@ impl Backups {
     /// first backup after a key or a device was chosen shows at once. Also notes in the calendar
     /// whether this device, being the backup device, has no folder, so the others can say so.
     pub(crate) fn check_now(&self) {
+        self.follow_backup_device();
         // Asked once, holding no lock, for both the note and the backup.
         let folder = self.chosen_folder();
         self.note_folder(&folder);
@@ -125,7 +147,7 @@ impl Backups {
         };
         let store = self.shared.store();
         let now = Timestamp::now();
-        if let Err(error) = caldr_backup::back_up_if_due(
+        match caldr_backup::back_up_if_due(
             &store,
             &target.folder,
             &target.this_device,
@@ -133,7 +155,10 @@ impl Backups {
             &target.name,
             now,
         ) {
-            eprintln!("caldr backup: {error}");
+            // Each device keeping copies gets it.
+            Ok(Some(_)) => self.copies_changed(),
+            Ok(None) => {}
+            Err(error) => eprintln!("caldr backup: {error}"),
         }
     }
 
@@ -162,7 +187,10 @@ impl Backups {
     /// After a paired device's changes: one may have made this device the backup device.
     pub(crate) fn note_folder_soon(&self) {
         let backups = self.clone();
-        tauri::async_runtime::spawn_blocking(move || backups.note_folder(&backups.chosen_folder()));
+        tauri::async_runtime::spawn_blocking(move || {
+            backups.follow_backup_device();
+            backups.note_folder(&backups.chosen_folder());
+        });
     }
 
     /// What the calendar's note of a backup device without a folder should say now, when it
@@ -309,4 +337,8 @@ fn default_folder(app: &AppHandle) -> Option<PathBuf> {
 #[cfg(mobile)]
 fn default_folder(_: &AppHandle) -> Option<PathBuf> {
     None
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

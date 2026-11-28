@@ -22,6 +22,7 @@ use tokio::time::timeout;
 
 use crate::SyncError;
 use crate::channel::{Opener, Sealer};
+use crate::copies::{Copies, CopyRefusal, SharedCopies};
 use crate::handshakes::{
     Join, Opened, Purpose, accept_pairing, accept_session, join_pairing, open_session, read_prelude,
 };
@@ -46,6 +47,16 @@ pub enum SyncEvent {
     Merged { peer: PublicKey },
     /// This device and `peer` now hold the same document.
     InSync { peer: PublicKey },
+    /// A copy of the backup `name` from `peer`, the backup device, was kept.
+    CopyKept { peer: PublicKey, name: String },
+    /// A copy from `peer` was not kept; `name` as it came, empty when it did not read.
+    CopyRefused {
+        peer: PublicKey,
+        name: String,
+        why: CopyRefusal,
+    },
+    /// Saying what this device holds to `peer`, or sending it a copy, failed in the folder.
+    CopyFailed { peer: PublicKey, why: String },
 }
 
 /// Sync for one device; cheap to clone, every clone the same engine.
@@ -69,6 +80,11 @@ struct Inner {
     connecting: Arc<Semaphore>,
     /// Runs on the store right before a pairing changes it (see [`Engine::before_pairing`]).
     before_pairing: OnceLock<PairingHook>,
+    /// The backup files, once the app gives them (see [`Engine::keep_copies_in`]).
+    copies: OnceLock<SharedCopies>,
+    /// Bumped when what this device holds of the backups, or whether it keeps copies, may have
+    /// changed: each session says it again, and on the backup device offers what is missing.
+    copies_changed: watch::Sender<()>,
 }
 
 type PairingHook = Box<dyn Fn(&mut Store) + Send + Sync>;
@@ -115,6 +131,8 @@ impl Engine {
                 events: broadcast::Sender::new(64),
                 connecting: Arc::new(Semaphore::new(MAX_CONNECTING)),
                 before_pairing: OnceLock::new(),
+                copies: OnceLock::new(),
+                copies_changed: watch::Sender::new(()),
             }),
         }
     }
@@ -135,6 +153,27 @@ impl Engine {
         if let Some(hook) = self.inner.before_pairing.get() {
             hook(store);
         }
+    }
+
+    /// Carries copies of the backups through `copies`, this device's backup files: sent from the
+    /// backup device, kept on a device that keeps copies (see `copies`). Set once; without it no
+    /// copy goes either way.
+    pub fn keep_copies_in(&self, copies: Arc<dyn Copies>) {
+        let _ = self.inner.copies.set(copies);
+    }
+
+    /// Call when this device made a backup, received a copy, or started or stopped keeping copies:
+    /// each session says what it holds and sends what the other lacks.
+    pub fn copies_changed(&self) {
+        self.inner.copies_changed.send_replace(());
+    }
+
+    pub(crate) fn copies(&self) -> Option<SharedCopies> {
+        self.inner.copies.get().cloned()
+    }
+
+    pub(crate) fn copies_watch(&self) -> watch::Receiver<()> {
+        self.inner.copies_changed.subscribe()
     }
 
     /// The socket addresses this device listens on, told to each device it meets so it can be reached
@@ -420,9 +459,7 @@ async fn receive_hello<R: FrameRead>(opener: &mut Opener<R>) -> Result<Hello, Sy
     let bytes = opener.receive().await?.ok_or(SyncError::Closed)?;
     match wire::decode(&bytes)? {
         Incoming::Hello(hello) => Ok(hello),
-        Incoming::Sync(_) => Err(SyncError::Protocol(
-            "a sync message before hello".to_owned(),
-        )),
+        _ => Err(SyncError::Protocol("a message before hello".to_owned())),
     }
 }
 

@@ -38,6 +38,11 @@ pub(crate) struct BackupStatus {
     folder: BackupFolder,
     /// When this device last made a backup, when it is the backup device.
     last_backup: Option<Timestamp>,
+    /// This device keeps copies of the backup device's backups, in its folder.
+    keeps_copies: bool,
+    /// When the newest backup this device holds a copy of was made, when it keeps copies and is
+    /// not the backup device.
+    last_copy: Option<Timestamp>,
 }
 
 /// This device's backup folder, as the page shows it.
@@ -69,7 +74,8 @@ pub(crate) enum KeyState {
 pub(crate) struct BackupDevice {
     /// Its sync public key in hex: what `set_backup_device` takes.
     id: String,
-    name: String,
+    /// None for the backup device when it is no longer paired with this one: its name is unknown.
+    name: Option<String>,
     this_device: bool,
     /// False for a device that has no folder to write to (a phone, so far): none are made.
     can_back_up: bool,
@@ -130,6 +136,10 @@ impl From<BackupError> for AppError {
                 failed(format!("Couldn't read the backup folder {folder}"))
             }
             BackupError::Write { file, .. } => failed(format!("Couldn't write the backup {file}")),
+            BackupError::ReadBackup { file, .. } => {
+                failed(format!("Couldn't read the backup {file}"))
+            }
+            BackupError::RefusedCopy(_) => failed("Refused a copy of a backup".to_owned()),
             BackupError::Rotate { file, .. } => {
                 failed(format!("Couldn't remove the old backup {file}"))
             }
@@ -168,6 +178,7 @@ impl Backups {
             FolderChoice::None | FolderChoice::Gone | FolderChoice::Unknown => None,
         };
         let device = self.device.lock();
+        let keeps_copies = device.keeps_copies();
         let this_device = device.keys().map(|keys| PublicKey(keys.public).to_string());
         let can_back_up = |id: &str, is_this: bool| {
             if is_this {
@@ -180,7 +191,7 @@ impl Backups {
         if let Some(id) = &this_device {
             devices.push(BackupDevice {
                 id: id.clone(),
-                name: device.name().unwrap_or_else(crate::sync::default_name),
+                name: Some(device.name().unwrap_or_else(crate::sync::default_name)),
                 this_device: true,
                 can_back_up: can_back_up(id, true),
             });
@@ -189,7 +200,7 @@ impl Backups {
             let key = PublicKey(paired.key);
             let id = key.to_string();
             BackupDevice {
-                name: crate::sync::shown_name(&paired.name, key),
+                name: Some(crate::sync::shown_name(&paired.name, key)),
                 can_back_up: can_back_up(&id, false),
                 id,
                 this_device: false,
@@ -202,7 +213,7 @@ impl Backups {
                 .cloned()
                 .unwrap_or_else(|| BackupDevice {
                     id: id.clone(),
-                    name: "a device no longer paired".to_owned(),
+                    name: None,
                     this_device: false,
                     can_back_up: can_back_up(id, false),
                 })
@@ -226,9 +237,10 @@ impl Backups {
             None
         };
         drop(device);
-        let last_backup = match reached {
-            Some(folder) if is_backup_device => last_backup(folder),
-            _ => None,
+        let (last_backup, last_copy) = match reached {
+            Some(folder) if is_backup_device => (last_backup(folder), None),
+            Some(folder) if keeps_copies => (None, last_backup(folder)),
+            _ => (None, None),
         };
         Ok(BackupStatus {
             key: match (&key, saved) {
@@ -249,6 +261,8 @@ impl Backups {
                 },
             },
             last_backup,
+            keeps_copies,
+            last_copy,
         })
     }
 }
@@ -425,6 +439,7 @@ pub(crate) async fn choose_backup_folder(
             })?;
             backups.device.lock().set_backup_folder(Some(folder))?;
             backups.check_now();
+            backups.copies_changed();
         }
         // The URI the folder picker granted, kept as the folder in this device's settings.
         #[cfg(target_os = "android")]
@@ -444,10 +459,28 @@ pub(crate) async fn choose_backup_folder(
                     super::android::release(&app, &previous);
                 }
                 backups.check_now();
+                backups.copies_changed();
             }
         }
         #[cfg(not(any(desktop, target_os = "android")))]
         let _ = app;
+        backups.status()
+    })
+    .await
+}
+
+/// This device keeps copies of the backup device's backups in its backup folder from now on, or
+/// stops: each device decides for itself. A phone keeps them once it has a folder.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_keep_copies(
+    backups: State<'_, Backups>,
+    on: bool,
+) -> Result<BackupStatus, AppError> {
+    let backups = backups.inner().clone();
+    on_worker(move || {
+        backups.device.lock().set_keeps_copies(on)?;
+        backups.copies_changed();
         backups.status()
     })
     .await

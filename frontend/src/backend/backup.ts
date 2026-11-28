@@ -1,5 +1,5 @@
 /** Encrypted backups: the backup key, the backup device and folder, and restoring a backup. */
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 
 import { commands } from '../generated/bindings'
 import {
@@ -9,13 +9,15 @@ import {
   RestoreModeSchema,
   RestoredSchema,
 } from '../generated/schemas'
-import { call } from './call'
+import { call, heard } from './call'
 
 /** The backups as the page shows them: the key's state (`none`, `notSaved`, `saved`), the device
  *  that makes them (`null` before the first key), the `devices` that can be chosen (this one first),
  *  a `notice` this device waits on the person for, this device's `folder` (none chosen yet, chosen,
- *  or gone: chosen on a phone that can no longer reach it), and
- *  `lastBackup`, an instant, when this device makes the backups and made one. */
+ *  or gone: chosen on a phone that can no longer reach it),
+ *  `lastBackup`, an instant, when this device makes the backups and made one, whether it
+ *  `keepsCopies` of the backup device's backups, and `lastCopy`, when the newest of those was
+ *  made. */
 export const BackupStatus = BackupStatusSchema
 export type BackupStatus = typeof BackupStatus.Type
 export type BackupDevice = BackupStatus['devices'][number]
@@ -65,6 +67,16 @@ export const setBackupDevice = (id: string) =>
  *  when cancelled). */
 export const chooseBackupFolder = call(BackupStatus, () =>
   commands.chooseBackupFolder(),
+)
+
+/** This device keeps copies of the backup device's backups, or stops; the status after. */
+export const setKeepCopies = (on: boolean) =>
+  call(BackupStatus, () => commands.setKeepCopies(on))
+
+/** Each time a copy of the backup device's backup was kept on this device. */
+export const backupsChanges: Stream.Stream<void> = heard(
+  'backups-changed',
+  () => Option.some(undefined),
 )
 
 /** The save dialog for a new key's file text; the name of the file written, or `null` when

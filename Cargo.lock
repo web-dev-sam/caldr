@@ -742,6 +742,7 @@ name = "caldr-sync"
 version = "0.1.0"
 dependencies = [
  "automerge",
+ "caldr-backup",
  "caldr-core",
  "caldr-store",
  "getrandom 0.3.4",

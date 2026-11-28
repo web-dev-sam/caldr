@@ -161,6 +161,11 @@ export const commands = {
 	 */
 	chooseBackupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("choose_backup_folder", undefined, options),
 	/**
+	 *  This device keeps copies of the backup device's backups in its backup folder from now on, or
+	 *  stops: each device decides for itself. A phone keeps them once it has a folder.
+	 */
+	setKeepCopies: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus_Serialize>("set_keep_copies", { on }, options),
+	/**
 	 *  Writes a new key's file text where the system's save dialog says, readable by its owner alone
 	 *  on the desktop. Answers the file's name, or `None` when the dialog was cancelled.
 	 */
@@ -250,10 +255,23 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  Making a backup key, choosing the backup device, or restoring was refused or failed. */
 { kind: "backup"; reason: BackupFailure };
 
-export type BackupDevice = {
+export type BackupDevice = BackupDevice_Serialize | BackupDevice_Deserialize;
+
+export type BackupDevice_Deserialize = {
 	/**  Its sync public key in hex: what `set_backup_device` takes. */
 	id: string,
-	name: string,
+	/**  None for the backup device when it is no longer paired with this one: its name is unknown. */
+	name?: string | null,
+	thisDevice: boolean,
+	/**  False for a device that has no folder to write to (a phone, so far): none are made. */
+	canBackUp: boolean,
+};
+
+export type BackupDevice_Serialize = {
+	/**  Its sync public key in hex: what `set_backup_device` takes. */
+	id: string,
+	/**  None for the backup device when it is no longer paired with this one: its name is unknown. */
+	name: string | null,
 	thisDevice: boolean,
 	/**  False for a device that has no folder to write to (a phone, so far): none are made. */
 	canBackUp: boolean,
@@ -291,14 +309,27 @@ export type BackupFolder =
 { kind: "gone" };
 
 /**  What the backup device waits on the person for. */
-export type BackupNotice = 
+export type BackupNotice = BackupNotice_Serialize | BackupNotice_Deserialize;
+
+/**  What the backup device waits on the person for. */
+export type BackupNotice_Deserialize = 
 /**
  *  The calendar's key is not the one this device backs up to: it stops until the person uses
  *  the new key (`use_new_backup_key`) or makes another.
  */
 { kind: "keyChanged" } | 
 /**  This device made the backups, and another device chose `device` instead. */
-{ kind: "deviceChanged"; device: BackupDevice };
+{ kind: "deviceChanged"; device: BackupDevice_Deserialize };
+
+/**  What the backup device waits on the person for. */
+export type BackupNotice_Serialize = 
+/**
+ *  The calendar's key is not the one this device backs up to: it stops until the person uses
+ *  the new key (`use_new_backup_key`) or makes another.
+ */
+{ kind: "keyChanged" } | 
+/**  This device made the backups, and another device chose `device` instead. */
+{ kind: "deviceChanged"; device: BackupDevice_Serialize };
 
 /**  What a backup file holds, before restoring it. */
 export type BackupPreview = BackupPreview_Serialize | BackupPreview_Deserialize;
@@ -332,15 +363,22 @@ export type BackupStatus_Deserialize = {
 	/**  The backup key's public half, for "I saved it" to name the key it was shown. */
 	publicKey?: string | null,
 	/**  The device the calendar names to make the backups; `null` before the first key. */
-	backupDevice?: BackupDevice | null,
+	backupDevice?: BackupDevice_Deserialize | null,
 	/**  The devices that can be chosen: this one first, then the paired ones. */
-	devices: BackupDevice[],
+	devices: BackupDevice_Deserialize[],
 	/**  Something changed on another device that this one, the backup device, waits on. */
-	notice?: BackupNotice | null,
+	notice?: BackupNotice_Deserialize | null,
 	/**  The folder this device writes backups to. */
 	folder: BackupFolder,
 	/**  When this device last made a backup, when it is the backup device. */
 	lastBackup?: string | null,
+	/**  This device keeps copies of the backup device's backups, in its folder. */
+	keepsCopies: boolean,
+	/**
+	 *  When the newest backup this device holds a copy of was made, when it keeps copies and is
+	 *  not the backup device.
+	 */
+	lastCopy?: string | null,
 };
 
 /**  What the backups page shows. */
@@ -349,15 +387,22 @@ export type BackupStatus_Serialize = {
 	/**  The backup key's public half, for "I saved it" to name the key it was shown. */
 	publicKey: string | null,
 	/**  The device the calendar names to make the backups; `null` before the first key. */
-	backupDevice: BackupDevice | null,
+	backupDevice: BackupDevice_Serialize | null,
 	/**  The devices that can be chosen: this one first, then the paired ones. */
-	devices: BackupDevice[],
+	devices: BackupDevice_Serialize[],
 	/**  Something changed on another device that this one, the backup device, waits on. */
-	notice: BackupNotice | null,
+	notice: BackupNotice_Serialize | null,
 	/**  The folder this device writes backups to. */
 	folder: BackupFolder,
 	/**  When this device last made a backup, when it is the backup device. */
 	lastBackup: string | null,
+	/**  This device keeps copies of the backup device's backups, in its folder. */
+	keepsCopies: boolean,
+	/**
+	 *  When the newest backup this device holds a copy of was made, when it keeps copies and is
+	 *  not the backup device.
+	 */
+	lastCopy: string | null,
 };
 
 /**

@@ -72,6 +72,23 @@ fn the_backup_key_and_device_agreed_to_survive_reopening() {
     assert!(reopened.settings().close_to_tray);
 }
 
+/// Keeping copies starts off (a file from before it opens as it did), and survives reopening and
+/// another setting's change.
+#[test]
+fn keeping_copies_survives_reopening() {
+    let (_dir, path) = folder();
+    fs::write(&path, r#"{"version":1,"close_to_tray":false}"#).unwrap();
+    let mut device = Device::open(&path);
+    assert!(!device.keeps_copies());
+    device.set_keeps_copies(true).unwrap();
+    device.set_close_to_tray(true).unwrap();
+    let mut reopened = Device::open(&path);
+    assert!(reopened.keeps_copies());
+    reopened.set_keeps_copies(false).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written.get("keeps_copies"), None, "off is left out");
+}
+
 #[test]
 fn when_reminders_were_shown_up_to_survives_reopening_and_a_setting_change() {
     let (_dir, path) = folder();

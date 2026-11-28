@@ -29,17 +29,21 @@ export const SecretWords = Schema.Redacted(
     }),
 })
 
-/** A change to the backups on its way to Rust (the device, the folder, a notice answered, "I saved
- *  it"), numbered `request`: one at a time. While a device choice is saved it shows as chosen; one
- *  made meanwhile waits in `maybeNextDeviceId` and goes when the answer comes. A refusal shows
- *  until the next. */
+/** What a change being saved shows as asked meanwhile: nothing (a notice answered, the folder, "I
+ *  saved it"), a device chosen (one chosen meanwhile waits in `maybeNextId` and goes when the
+ *  answer comes), or keeping copies turned on or off. */
+export const Asked = defineTaggedUnion({
+  Nothing: {},
+  Device: { id: Schema.String, maybeNextId: Schema.Option(Schema.String) },
+  KeepCopies: { isOn: Schema.Boolean },
+})
+export type Asked = typeof Asked.Type
+
+/** A change to the backups on its way to Rust, numbered `request`: one at a time, shown as
+ *  `asked` while it is saved. A refusal shows until the next. */
 export const Change = defineTaggedUnion({
   Idle: {},
-  Saving: {
-    request: Schema.Number,
-    maybeDeviceId: Schema.Option(Schema.String),
-    maybeNextDeviceId: Schema.Option(Schema.String),
-  },
+  Saving: { request: Schema.Number, asked: Asked },
   Failed: { reason: Schema.String },
 })
 export type Change = typeof Change.Type

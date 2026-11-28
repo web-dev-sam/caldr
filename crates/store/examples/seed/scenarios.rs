@@ -6,7 +6,7 @@ use caldr_core::{
 };
 use std::fmt::Write as _;
 
-use caldr_store::{Device, DeviceKeys, KEY_LEN, read_calendar_file};
+use caldr_store::{Device, DeviceKeys, KEY_LEN, PairedDevice, read_calendar_file};
 use jiff::SignedDuration;
 use jiff::civil::{Date, Time, date};
 
@@ -306,16 +306,60 @@ pub fn backup_key_changed(seed: &mut Seed) -> Result<()> {
         secret: [1; KEY_LEN],
         public: [2; KEY_LEN],
     })?;
-    let this_device = keys.public.iter().fold(String::new(), |mut hex, byte| {
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    });
+    let this_device = hex(&keys.public);
     device.set_backup_key_used("age1 key used before")?;
     device.set_backup_device_known(&this_device)?;
     seed.store.set_backup_key(NEW_BACKUP_KEY)?;
     seed.store.mark_backup_key_saved(NEW_BACKUP_KEY)?;
     seed.store.set_backup_device(&this_device)?;
     Ok(())
+}
+
+/// `week` on a device paired with "Desk", the backup device, keeping copies of its backups in
+/// `<data folder>/Documents/caldr`; the newest copy came two hours ago. Made-up keys, as above:
+/// Desk is never reached.
+pub fn keeping_copies(seed: &mut Seed) -> Result<()> {
+    week(seed)?;
+    let mut device = Device::open(&seed.device);
+    device.keys_or_insert(&DeviceKeys {
+        secret: [1; KEY_LEN],
+        public: [2; KEY_LEN],
+    })?;
+    let desk = [3; KEY_LEN];
+    device.remember_paired(PairedDevice {
+        key: desk,
+        name: "Desk".to_owned(),
+        addresses: Vec::new(),
+    })?;
+    let data = seed
+        .device
+        .parent()
+        .and_then(std::path::Path::parent)
+        .ok_or("the data folder has no parent")?;
+    let folder = std::path::absolute(data.join("Documents").join("caldr"))?;
+    std::fs::create_dir_all(&folder)?;
+    for hours in [26, 2] {
+        let at = seed
+            .now
+            .checked_sub(SignedDuration::from_hours(hours))?
+            .to_zoned(jiff::tz::TimeZone::UTC);
+        let name = format!("caldr-{}Z-Desk.age", at.strftime("%Y-%m-%d-%H%M"));
+        std::fs::write(folder.join(name), b"age-encryption.org/v1\n")?;
+    }
+    device.set_backup_folder(Some(folder))?;
+    device.set_keeps_copies(true)?;
+    seed.store.set_backup_key(NEW_BACKUP_KEY)?;
+    seed.store.mark_backup_key_saved(NEW_BACKUP_KEY)?;
+    seed.store.set_backup_device(&hex(&desk))?;
+    Ok(())
+}
+
+/// A sync public key as the calendar names a device: lower-case hex.
+fn hex(key: &[u8; KEY_LEN]) -> String {
+    key.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }
 
 /// "Dentist" `minutes` from now cut to the whole minute (`minutes - 1` to `minutes` away), with its

@@ -260,11 +260,25 @@ impl Folder {
     ) -> Result<String, BackupError> {
         let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
         let target = self.unused(name)?;
+        self.write_rotating(&target, at, sealed, keep, rotated)?;
+        Ok(target)
+    }
+
+    /// Writes `sealed` as `target`, then deletes the oldest of the files `rotated` counts beyond
+    /// `keep`; call it holding [`WRITING`].
+    fn write_rotating(
+        &self,
+        target: &str,
+        at: Timestamp,
+        sealed: &[u8],
+        keep: usize,
+        rotated: impl Fn(Kind) -> bool,
+    ) -> Result<(), BackupError> {
         let shown_file = |name: &str| format!("{}/{name}", self.shown());
         self.place
-            .write_whole(&target, sealed)
+            .write_whole(target, sealed)
             .map_err(|source| BackupError::Write {
-                file: shown_file(&target),
+                file: shown_file(target),
                 source,
             })?;
         // The file just written is never deleted, and files dated past the clock (made while a
@@ -287,12 +301,12 @@ impl Folder {
                 _ => {}
             }
         }
-        Ok(target)
+        Ok(())
     }
 
-    /// `name`, or with `-2`, `-3`… before its extension when the folder has a file by that name.
-    fn unused(&self, name: &str) -> Result<String, BackupError> {
-        let taken: HashSet<String> = self
+    /// The names of every file in the folder, caldr's or not.
+    fn names(&self) -> Result<HashSet<String>, BackupError> {
+        Ok(self
             .place
             .entries()
             .map_err(|source| BackupError::ReadFolder {
@@ -301,7 +315,12 @@ impl Folder {
             })?
             .into_iter()
             .map(|entry| entry.name)
-            .collect();
+            .collect())
+    }
+
+    /// `name`, or with `-2`, `-3`… before its extension when the folder has a file by that name.
+    fn unused(&self, name: &str) -> Result<String, BackupError> {
+        let taken = self.names()?;
         if !taken.contains(name) {
             return Ok(name.to_owned());
         }
@@ -334,6 +353,10 @@ fn file_name(before: &str, device: &str, at: Timestamp) -> String {
         format!("{PREFIX}{before}{stamp}Z-{name}{EXTENSION}")
     }
 }
+
+mod copies;
+
+pub use copies::CopyRefusal;
 
 #[cfg(test)]
 mod tests;

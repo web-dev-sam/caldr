@@ -57,6 +57,11 @@ export const Message = defineMessageUnion({
   ClickedChooseFolder: {},
   SucceededChooseBackupFolder: changed,
   FailedChooseBackupFolder: refused,
+  ToggledKeepCopies: { isOn: Schema.Boolean },
+  SucceededSetKeepCopies: changed,
+  FailedSetKeepCopies: refused,
+  /** A copy of a backup was kept here: the status is asked for again. */
+  ChangedBackups: {},
 
   ClickedChooseBackupFile: {},
   SucceededChooseBackupFile: {

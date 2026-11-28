@@ -45,9 +45,8 @@ async fn pairing_keeps_both_devices_data_once() {
     assert_eq!(laptop.paired_names(), ["desk"]);
     // The desk merged what the laptop brought (its own data, copied in when it adopted).
     loop {
-        match events.recv().await.unwrap() {
-            SyncEvent::Merged { peer } => break assert_eq!(peer, laptop.key()),
-            SyncEvent::InSync { .. } => {}
+        if let SyncEvent::Merged { peer } = events.recv().await.unwrap() {
+            break assert_eq!(peer, laptop.key());
         }
     }
     running.stop().await;

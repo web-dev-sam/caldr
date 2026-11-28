@@ -266,16 +266,29 @@ class BackupFolderPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** The file `id` renamed to `name`; answers its `id` now. */
+  /**
+   * The file `id` renamed to `name`; answers its `id` and `name` now: a provider may give another
+   * name than asked (`… (1).age` beside a file named alike), which the caller then refuses.
+   */
   @Command
   fun rename(invoke: Invoke) {
     val args = invoke.parseArgs(RenameArgs::class.java)
     work(invoke) {
       val renamed = DocumentsContract.renameDocument(resolver, Uri.parse(args.id), args.name)
+      val name =
+        renamed?.let { document ->
+          resolver.query(document, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { row ->
+            if (row.moveToFirst()) row.getString(0) else null
+          }
+        }
       if (renamed == null) {
         invoke.reject("Couldn't rename a file in the backup folder")
       } else {
-        answer(invoke, renamed)
+        // A name that can't be read counts as another one: the caller removes the file.
+        val answer = JSObject()
+        answer.put("id", renamed.toString())
+        answer.put("name", name ?: "")
+        invoke.resolve(answer)
       }
     }
   }

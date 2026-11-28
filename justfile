@@ -215,6 +215,12 @@ emulator-reboot-check:
 sync-check:
     scripts/sync-check
 
+# Copies of the backups with two debug apps on this computer (own displays, data and documents
+# folders): A makes the backups, B keeps copies; each new backup and one made while B was away land
+# in B's folder byte for byte, and an event made during a 64 MiB copy shows on B within 2 s.
+copies-check:
+    scripts/copies-check
+
 # The desktop debug app (virtual display, own data folder) and the `caldr` emulator, paired through the
 # desktop's QR code handed to the emulator as scanned (the local network allowed): an event made on
 # either shows on the other within 2 s, both measured. PASS or FAIL with the numbers.

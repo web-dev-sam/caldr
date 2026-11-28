@@ -3,13 +3,14 @@ import { Subscription } from 'foldkit'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Calendar, Devices, Transfer } from './page'
+import { Backups, Calendar, Devices, Transfer } from './page'
 import { AppRoute } from './route'
 
 // SUBSCRIPTION
 
-/** The calendar's keyboard shortcuts, while the calendar is the page shown; what another device
- *  changed, files dropped on the window and sync's status, on every page. */
+/** The calendar's keyboard shortcuts, while the calendar is the page shown; copies of backups kept
+ *  here, while the backups page is; what another device changed, files dropped on the window and
+ *  sync's status, on every page. */
 export const subscriptions = Subscription.aggregate(
   Subscription.lift(Calendar.subscriptions)<Model, Message>({
     read: model => Option.some(model.calendar),
@@ -30,5 +31,10 @@ export const subscriptions = Subscription.aggregate(
   Subscription.lift(Devices.subscriptions)<Model, Message>({
     read: model => Option.some(model.devices),
     toParentMessage: message => Message.GotDevicesMessage({ message }),
+  }),
+  Subscription.lift(Backups.subscriptions)<Model, Message>({
+    read: model => Option.some(model.backups),
+    when: ({ route }) => AppRoute.guards.Backups(route),
+    toParentMessage: message => Message.GotBackupsMessage({ message }),
   }),
 )

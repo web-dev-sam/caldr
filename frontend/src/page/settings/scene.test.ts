@@ -197,6 +197,8 @@ describe('view', () => {
       notice: null,
       folder: { kind: 'none' },
       lastBackup: null,
+      keepsCopies: false,
+      lastCopy: null,
     } as const
     scene(
       { update, view: sceneView },

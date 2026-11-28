@@ -54,6 +54,8 @@ changed). Never write your own seeder or input script; extend `just seed` or `sc
   - `import`: the synthetic Google export imported.
   - `reminder`: one event a few minutes ahead with a reminder (`just reminder-check`).
   - `reminder-later`: the same five to six minutes ahead (`just emulator-reboot-check`).
+  - `keeping-copies`: `week` on a device keeping copies of Desk's backups, the newest two hours old
+    (desktop only: at `/backups`, the Copies section with a copy present).
   An existing folder is used as is; the app saves into it, so a second shot continues where one ended.
 - Route: `/week/2026-11-23`, `/day/…`, `/month/2026-11`, `/import`, `/settings` (default `/`, today's
   week). Debug builds only read it (`CALDR_DEV_ROUTE`).

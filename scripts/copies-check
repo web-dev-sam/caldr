@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Copies of the backups between two debug apps on this computer: `scripts/copies-check` (`just
+# copies-check`). As in scripts/sync-check, each instance has its own 1200x800 virtual display, session
+# bus and data folder (scripts/xvfb-app), and its own documents folder (user-dirs.dirs in its config),
+# so the backups go to `$work/<a|b>/docs/caldr dev`, never this computer's. Both check for a due
+# backup every 2 s instead of hourly (debug builds' CALDR_DEV_BACKUP_CHECK_SECS); a backup is made
+# here by moving the newest out of A's folder, as if a day had passed.
+#
+# 1. Pairing: A (the `week` seed) shows a code, B (empty) types it.
+# 2. A makes the backup key on its Backups page: it is the backup device and backs up at once.
+# 3. B turns "Keep copies of the backups" on: A's backup reaches B's folder, byte for byte.
+# 4. A makes another backup while both run: it reaches B. Timed from the file in A's folder to the
+#    file in B's (both looked at every 100 ms).
+# 5. B stopped; A makes another; B started again: it gets the one it lacks.
+# 6. A large copy (64 MiB, the age header then random bytes, dated a day back so A's next backup is
+#    due) goes to B with A's next backup, and an event made on A meanwhile must show on B's grid
+#    within 2 s (scripts/drive's `watch`, as in sync-check) before the large copy is whole in B's
+#    folder.
+# 7. Every backup A made, and the large one, is in B's folder byte for byte, and the calendars agree.
+#
+# Prints PASS or FAIL and the numbers; exits 1 on FAIL. The work folder is removed on PASS and kept,
+# its path printed, on FAIL.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+work=$(mktemp -d /tmp/caldr-copies-check.XXXXXX)
+declare -A display app_pid
+
+fail() {
+    echo "copies-check: FAIL: $*"
+    exit 1
+}
+
+# wait_until, start_display, start_app, stop_app.
+source scripts/xvfb-app
+
+cleanup() {
+    local status=$?
+    stop_app a
+    stop_app b
+    jobs -p | xargs -r kill 2>/dev/null || true
+    if ((status == 0)); then
+        rm -rf "$work"
+    else
+        echo "  (work folder: $work)"
+    fi
+}
+trap cleanup EXIT
+
+export CALDR_DEV_BACKUP_CHECK_SECS=2
+
+APP_BUILD_LOG="$work/build.log" scripts/app-build
+cargo build --quiet -p caldr-store --example sync_compare --example seed
+cargo run --quiet -p caldr-store --example seed -- week "$work/a/data"
+cargo run --quiet -p caldr-store --example seed -- empty "$work/b/data"
+
+drive() {
+    DISPLAY="${display[$1]}" python3 scripts/drive -e "$2"
+}
+
+compare() {
+    cargo run --quiet -p caldr-store --example sync_compare -- "$work/a/data" "$work/b/data" "$@"
+}
+
+compare_quietly() {
+    compare >"$work/compare.txt" 2>&1
+}
+
+now_ms() {
+    date +%s%3N
+}
+
+for name in a b; do
+    start_display "$name"
+    mkdir -p "$work/$name/docs"
+    printf 'XDG_DOCUMENTS_DIR="%s"\n' "$work/$name/docs" >"$work/$name/config/user-dirs.dirs"
+done
+folder_a="$work/a/docs/caldr dev"
+folder_b="$work/b/docs/caldr dev"
+aside="$work/a/aside"
+mkdir -p "$aside"
+
+# The backups in folder `$1` by name, oldest first (names say when, to the minute).
+backups() {
+    find "$1" -maxdepth 1 -name 'caldr-*.age' -printf '%f\n' 2>/dev/null | sort
+}
+
+newest() {
+    backups "$1" | grep -v -- '-big\.age$' | tail -1
+}
+
+# Until the UTC minute is past the one in the backup name `$1`: a backup made in the same minute as
+# one moved away would take its name.
+next_minute() {
+    local stamp=${1:6:15}
+    while [[ $(date -u +%Y-%m-%d-%H%M) == "$stamp" ]]; do sleep 0.5; done
+}
+
+# A's next backup, once the newest is moved away: it waits at most 10 s for the new file.
+next_backup() {
+    local moved
+    moved=$(newest "$folder_a")
+    next_minute "$moved"
+    mv "$folder_a/$moved" "$aside/"
+    wait_until 10 bash -c "find '$folder_a' -maxdepth 1 -name 'caldr-*.age' ! -name '*-big.age' | grep -q ." ||
+        fail "A made no backup within 10 s after its newest was moved away"
+    newest "$folder_a"
+}
+
+# Whether B kept the copy `$1` (its log says so) and holds A's bytes for it (from A's folder or the
+# backups moved aside).
+same_in_b() {
+    local name=$1 original=$folder_a/$1
+    [[ -f $original ]] || original=$aside/$1
+    cmp -s "$original" "$folder_b/$name"
+}
+
+kept_in_b() {
+    grep -q "kept a copy of $1 " "$work/b/app.log"
+}
+
+# 1. Pairing.
+start_app a /devices
+start_app b /devices
+drive a 'click 386 411' >/dev/null
+wait_until 10 grep -q 'showing the pairing code' "$work/a/app.log" || fail "A shows no pairing code"
+code=$(sed -n 's/.*showing the pairing code \([0-9 ]*\)$/\1/p' "$work/a/app.log" | tail -1)
+drive b "click 423 570; type $code; key Return" >/dev/null
+wait_until 30 compare_quietly || fail "B did not take A's calendar within 30 s: $(cat "$work/compare.txt")"
+
+# 2. A makes the backup key, and with it its first backup.
+stop_app a
+start_app a /backups
+drive a 'click 410 180' >/dev/null
+wait_until 10 bash -c "[[ -n \$(find '$folder_a' -maxdepth 1 -name 'caldr-*.age') ]]" ||
+    fail "A made no backup within 10 s of making the key: $(tail -5 "$work/a/app.log")"
+first=$(newest "$folder_a")
+drive a "shot $work/a-key.png" >/dev/null
+
+# 3. B keeps copies.
+stop_app b
+start_app b /backups
+drive b "wait 1500; shot $work/b-backups.png" >/dev/null
+switched=$(now_ms)
+drive b 'click 853 434' >/dev/null
+wait_until 15 same_in_b "$first" || fail "A's backup $first was not in B's folder, the same, within 15 s of keeping copies: $(grep 'caldr backup' "$work/b/app.log" | tail -3)"
+first_ms=$(($(now_ms) - switched))
+drive b "wait 500; shot $work/b-copies.png" >/dev/null
+
+# 4. A new backup while both run.
+second=$(next_backup)
+made=$(now_ms)
+wait_until 15 same_in_b "$second" || fail "A's new backup $second was not in B's folder, the same, within 15 s: $(grep 'caldr backup' "$work/b/app.log" | tail -3)"
+push_ms=$(($(now_ms) - made))
+
+# 5. B away while A makes another; B back gets it. Both on next week for step 6.
+week=/week/$(date -d 'next monday' +%F)
+stop_app b
+stop_app a
+start_app a "$week"
+drive a 'wait 500' >/dev/null
+third=$(next_backup)
+back=$(now_ms)
+start_app b "$week"
+wait_until 30 same_in_b "$third" || fail "B, started again, did not get $third within 30 s: $(grep 'caldr' "$work/b/app.log" | tail -5)"
+reconnect_ms=$(($(now_ms) - back))
+
+# 6. A large copy on its way, and an event made on A meanwhile. B watches Wednesday's column, where A
+# makes the event; A's draft is typed first, Enter held back until the copy goes.
+big="caldr-$(date -u -d '25 hours ago' +%Y-%m-%d-%H%M)Z-big.age"
+{
+    printf 'age-encryption.org/v1\n'
+    head -c $((64 * 1024 * 1024 - 22)) /dev/urandom
+} >"$folder_a/$big"
+big_size=$(stat -c %s "$folder_a/$big")
+# The minute past the last backup's first, so A's next one comes within seconds of the watch.
+next_minute "$third"
+DISPLAY="${display[b]}" python3 scripts/drive -e 'watch 556 90 126 700 20000' >"$work/watch.txt" 2>&1 &
+watcher=$!
+wait_until 30 grep -q '^watching' "$work/watch.txt" || fail "B's watch did not start: $(cat "$work/watch.txt")"
+drive a 'click 620 300; type Made during a copy' >/dev/null
+(wait_until 300 kept_in_b "$big" && now_ms >"$work/big-kept") &
+fourth=$(next_backup)
+sent=$(now_ms)
+drive a 'time; key Return' >"$work/made.txt"
+watched=0
+wait "$watcher" || watched=$?
+made=$(sed -n 's/^time //p' "$work/made.txt")
+changed=$(sed -n 's/^changed //p' "$work/watch.txt")
+((watched == 0)) && [[ -n $made && -n $changed ]] || fail "the event made on A did not show on B within 20 s: $(cat "$work/watch.txt")"
+((changed >= made)) || fail "B's grid changed before Enter on A ($((made - changed)) ms early)"
+live_ms=$((changed - made))
+wait_until 300 test -s "$work/big-kept" || fail "the large copy was not kept on B within 300 s: $(grep 'caldr backup' "$work/b/app.log" | tail -3)"
+big_kept=$(<"$work/big-kept")
+((big_kept > changed)) || fail "the large copy was whole on B $((changed - big_kept)) ms before the event showed: it did not overlap"
+big_ms=$((big_kept - sent))
+wait_until 15 same_in_b "$fourth" || fail "A's backup $fourth did not follow the large copy to B"
+drive a "shot $work/live-a.png" >/dev/null
+drive b "shot $work/live-b.png" >/dev/null
+((live_ms < 2000)) || fail "the event made during the copy took $live_ms ms to show on B (2000 at most)"
+
+# 7. Everything A made is in B's folder, byte for byte; the calendars agree.
+for name in "$first" "$second" "$third" "$fourth" "$big"; do
+    same_in_b "$name" || fail "B's copy of $name differs from A's"
+done
+wait_until 30 compare_quietly || fail "the calendars differ: $(cat "$work/compare.txt")"
+grep -q 'Made during a copy' "$work/compare.txt" || fail "the calendars agree but lack the event made during the copy"
+refused=$(grep -c 'refused a copy' "$work/b/app.log" || true)
+
+# B's calendar, settings and copies (the large one left out) for `just shot` of the copy state:
+# its device.json names the copied folder as its backup folder.
+stop_app b
+kept=/tmp/caldr-overnight/copies-check-b
+rm -rf "$kept"
+mkdir -p "$kept"
+cp -r "$work/b/data" "$kept/data"
+cp -r "$folder_b" "$kept/copies"
+rm -f "$kept/copies/$big"
+device_json=$(find "$kept/data" -name device.json | head -1)
+jq --arg folder "$kept/copies" '.backup_folder = $folder' "$device_json" >"$device_json.new"
+mv "$device_json.new" "$device_json"
+
+echo "copies-check: PASS"
+echo "  keeping copies: B's switch to A's first backup in B's folder, the same bytes: ${first_ms} ms"
+echo "  a new backup while both run: in A's folder to in B's, the same bytes: ${push_ms} ms (looks 100 ms apart)"
+echo "  B away: started again, it had the backup made meanwhile after ${reconnect_ms} ms"
+echo "  during a copy of $((big_size / 1024 / 1024)) MiB: an event made on A showed on B after ${live_ms} ms (Enter on A to B's grid looking different; looks ~65 ms apart); the copy was whole $((big_kept - changed)) ms later, ${big_ms} ms after A's next backup started it"
+echo "  B's folder: $(backups "$folder_b" | paste -sd' ')"
+echo "  copies refused on B: $refused"

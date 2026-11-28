@@ -71,6 +71,7 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::backup::commands::keep_backup_device,
         crate::backup::commands::set_backup_device,
         crate::backup::commands::choose_backup_folder,
+        crate::backup::commands::set_keep_copies,
         crate::backup::commands::save_backup_key,
         crate::backup::restore::choose_backup_file,
         crate::backup::restore::read_key_file,

@@ -17,11 +17,14 @@ import {
   MakeBackupKey,
   ReadKeyFile,
   SetBackupDevice,
+  SetKeepCopies,
 } from './command'
 import {
   backingUp,
+  keepingCopies,
   newKey,
   noKey,
+  notKeepingCopies,
   notSaved,
   now,
   pixel,
@@ -30,6 +33,7 @@ import {
 } from './fixture'
 import { Message, OutMessage } from './message'
 import {
+  Asked,
   Change,
   Copy,
   KeyStep,
@@ -182,8 +186,7 @@ describe('update', () => {
   test('a status overtaken by a newer request is dropped, and leaves the change saving', () => {
     const saving = Change.Saving({
       request: 2,
-      maybeDeviceId: Option.some(pixel.id),
-      maybeNextDeviceId: Option.none(),
+      asked: Asked.Device({ id: pixel.id, maybeNextId: Option.none() }),
     })
     story(
       update,
@@ -210,8 +213,7 @@ describe('update', () => {
         statusRequest: 1,
         change: Change.Saving({
           request: 1,
-          maybeDeviceId: Option.some(pixel.id),
-          maybeNextDeviceId: Option.none(),
+          asked: Asked.Device({ id: pixel.id, maybeNextId: Option.none() }),
         }),
       }),
       message(Message.SelectedBackupDevice({ id: 'cc' })),
@@ -240,13 +242,64 @@ describe('update', () => {
         ...showing(backingUp),
         change: Change.Saving({
           request: 1,
-          maybeDeviceId: Option.none(),
-          maybeNextDeviceId: Option.none(),
+          asked: Asked.Nothing(),
         }),
       }),
       message(Message.SelectedBackupDevice({ id: pixel.id })),
       message(Message.ClickedMakeKey()),
       Command.expectNone(),
+    )
+  })
+
+  test('keeping copies turned on shows as asked while saved, then as Rust keeps it', () => {
+    story(
+      update,
+      given(showing(notKeepingCopies)),
+      message(Message.ToggledKeepCopies({ isOn: true })),
+      model(model => {
+        expect(model.change).toEqual(
+          Change.Saving({
+            request: 1,
+            asked: Asked.KeepCopies({ isOn: true }),
+          }),
+        )
+      }),
+      Command.expectExact(SetKeepCopies({ request: 1, isOn: true })),
+      Command.resolve(
+        SetKeepCopies,
+        Message.SucceededSetKeepCopies({
+          request: 1,
+          status: keepingCopies,
+          now,
+        }),
+      ),
+      model(model => {
+        expect(model.change).toEqual(Change.Idle())
+        expect(model.status).toEqual(
+          StatusData.Success({ data: keepingCopies }),
+        )
+      }),
+    )
+  })
+
+  test('a copy kept here asks for the status again', () => {
+    const later = { ...keepingCopies, lastCopy: '2026-11-28T11:59:00Z' }
+    story(
+      update,
+      given(showing(keepingCopies)),
+      message(Message.ChangedBackups()),
+      Command.expectExact(LoadBackupStatus({ request: 1 })),
+      Command.resolve(
+        LoadBackupStatus,
+        Message.SettledLoadBackupStatus({
+          request: 1,
+          result: Result.succeed(later),
+          now,
+        }),
+      ),
+      model(model => {
+        expect(model.status).toEqual(StatusData.Success({ data: later }))
+      }),
     )
   })
 

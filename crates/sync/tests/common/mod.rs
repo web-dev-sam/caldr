@@ -8,6 +8,8 @@
     reason = "test helpers: each test file uses a different part, and a failure is a test failure"
 )]
 
+pub mod copies;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 

@@ -16,15 +16,17 @@ use std::sync::{Arc, Mutex};
 
 use automerge::sync::State;
 use caldr_store::{PairedDevice, Store};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
+use tokio::time::Instant;
 
 use crate::SyncError;
 use crate::channel::{Opener, Sealer};
+use crate::copies::{Done, Receiving, Sending, Theirs};
 use crate::engine::{Engine, SyncEvent, blocking, lock};
 use crate::handshakes::Opened;
 use crate::identity::PublicKey;
 use crate::transport::{FrameRead, FrameWrite};
-use crate::wire::{self, Incoming};
+use crate::wire::{self, Incoming, Taken};
 
 /// A session ready to run; see [`Session::run`].
 pub struct Session<R, W> {
@@ -53,6 +55,10 @@ struct Context {
     progress: Arc<Mutex<Progress>>,
     /// Told by the reader after each message: the writer may owe an answer.
     answer: Arc<Notify>,
+    /// What the other device last said about copies of the backups.
+    theirs: Arc<Mutex<Theirs>>,
+    /// How much of a copy arrived, for the writer to tell the other device.
+    owed: Arc<Mutex<Option<Taken>>>,
 }
 
 impl<R: FrameRead, W: FrameWrite> Session<R, W> {
@@ -92,6 +98,8 @@ impl<R: FrameRead, W: FrameWrite> Session<R, W> {
                 in_sync: false,
             })),
             answer: Arc::new(Notify::new()),
+            theirs: Arc::new(Mutex::new(Theirs::default())),
+            owed: Arc::new(Mutex::new(None)),
         };
         tokio::select! {
             read = read(context.clone(), self.opener) => read,
@@ -100,11 +108,42 @@ impl<R: FrameRead, W: FrameWrite> Session<R, W> {
     }
 }
 
-/// Merges each message as it arrives, until the other side closes.
+/// Merges each message as it arrives, until the other side closes; takes copies of the backups
+/// (see `copies`) between them.
 async fn read<R: FrameRead>(context: Context, mut opener: Opener<R>) -> Result<(), SyncError> {
+    let acked = {
+        let (owed, answer) = (context.owed.clone(), context.answer.clone());
+        Arc::new(move |taken: Taken| {
+            *lock(&owed) = Some(taken);
+            answer.notify_one();
+        })
+    };
+    let mut receiving = Receiving::new(context.engine.clone(), context.peer, acked);
     while let Some(bytes) = opener.receive().await? {
-        let Incoming::Sync(message) = blocking(move || wire::decode(&bytes)).await?? else {
-            return Err(SyncError::Protocol("a second hello".to_owned()));
+        let message = match blocking(move || wire::decode(&bytes)).await?? {
+            Incoming::Sync(message) => message,
+            Incoming::Held(held) => {
+                lock(&context.theirs).hear(held);
+                context.answer.notify_one();
+                continue;
+            }
+            Incoming::Taken(taken) => {
+                lock(&context.theirs).taken = Some(taken);
+                context.answer.notify_one();
+                continue;
+            }
+            Incoming::Part(part) => {
+                if let Some(taken) = receiving.part(part).await? {
+                    *lock(&context.owed) = Some(taken);
+                    context.answer.notify_one();
+                }
+                continue;
+            }
+            Incoming::BadCopy(why) => {
+                receiving.unreadable(why);
+                continue;
+            }
+            Incoming::Hello(_) => return Err(SyncError::Protocol("a second hello".to_owned())),
         };
         let now = context.clone();
         let became_in_sync = context
@@ -134,13 +173,26 @@ async fn read<R: FrameRead>(context: Context, mut opener: Opener<R>) -> Result<(
     Ok(())
 }
 
-/// Sends what the sync state calls for, then waits for the document to change or a message to
-/// arrive, until the other device is unpaired.
+/// Sends how much of a copy arrived, what the sync state calls for, then what this device holds of
+/// the backups and a part of a copy the other lacks, each only while no sync message waits; then
+/// waits for the document or the backups to change or a message to arrive, until the other device
+/// is unpaired.
 async fn write<W: FrameWrite>(context: Context, mut sealer: Sealer<W>) -> Result<(), SyncError> {
     let mut wake = context.engine.changes();
+    let mut copies_wake = context.engine.copies_watch();
+    // At first, then whenever the backups changed: `changed` below marks the change as seen.
+    let mut backups_changed = true;
+    let mut sending = Sending::new(context.engine.clone(), context.peer);
+    // What the tasks started for copies (listing and reading the folder) answer.
+    let (done, mut answers) = mpsc::unbounded_channel();
+    let mut answered: Option<Done> = None;
     loop {
         if !context.engine.is_paired(context.peer) {
             return Err(SyncError::UnknownDevice(context.peer));
+        }
+        let owed = lock(&context.owed).take();
+        if let Some(taken) = owed {
+            sealer.send(&wire::taken(&taken)).await?;
         }
         wake.borrow_and_update();
         let now = context.clone();
@@ -160,12 +212,55 @@ async fn write<W: FrameWrite>(context: Context, mut sealer: Sealer<W>) -> Result
             sealer.send(&wire::sync(message)).await?;
             continue;
         }
+        if let Some(answer) = answered.take().or_else(|| answers.try_recv().ok()) {
+            match answer {
+                Done::Planned(plan) => {
+                    if let Some(say) = sending.follow(plan?) {
+                        sealer.send(&wire::held(&say)?).await?;
+                    }
+                }
+                Done::Read { name, read } => {
+                    sending.loaded(name, read);
+                }
+            }
+            continue;
+        }
+        if !sending.planning() {
+            // What the other device holds matters to the backup device alone.
+            let theirs_changed =
+                std::mem::take(&mut lock(&context.theirs).changed) && sending.backing_up();
+            let copies_changed =
+                std::mem::take(&mut backups_changed) || copies_wake.has_changed().unwrap_or(false);
+            if copies_changed || theirs_changed {
+                copies_wake.borrow_and_update();
+                let theirs = lock(&context.theirs).held.clone();
+                sending.start_plan(theirs, copies_changed, &done);
+            }
+        }
+        let taken = lock(&context.theirs).taken.take();
+        if let Some(taken) = taken {
+            sending.heard(&taken);
+        }
+        if let Some(part) = sending.next_part(&done) {
+            sealer.send(&part).await?;
+            continue;
+        }
+        // A copy waiting on the other device is looked at again once it would count as stalled.
+        let stalls_at = sending.stalls_at();
         tokio::select! {
             () = context.answer.notified() => {}
+            () = tokio::time::sleep_until(stalls_at.unwrap_or_else(Instant::now)), if stalls_at.is_some() => {}
+            answer = answers.recv() => answered = answer,
             woken = wake.changed() => {
                 if woken.is_err() {
                     return Ok(());
                 }
+            }
+            woken = copies_wake.changed() => {
+                if woken.is_err() {
+                    return Ok(());
+                }
+                backups_changed = true;
             }
         }
     }

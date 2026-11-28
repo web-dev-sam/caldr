@@ -17,7 +17,7 @@ use crate::transport::{FrameRead, FrameWrite, MAX_FRAME};
 /// Noise's authentication tag on each message.
 const TAG: usize = 16;
 /// The bytes of a message one Noise message carries.
-const PART: usize = MAX_FRAME - TAG - 1;
+pub(crate) const PART: usize = MAX_FRAME - TAG - 1;
 const MORE: u8 = 0;
 const LAST: u8 = 1;
 /// The largest message accepted: a whole 10 000-event document sent at once is a quarter of a

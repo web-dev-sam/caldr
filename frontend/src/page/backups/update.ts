@@ -14,12 +14,14 @@ import {
   MakeBackupKey,
   SaveBackupKey,
   SetBackupDevice,
+  SetKeepCopies,
   UseNewBackupKey,
   headingId,
   wordsHeadingId,
 } from './command'
 import { Message, type OutMessage } from './message'
 import {
+  Asked,
   Change,
   Copy,
   type Model,
@@ -63,11 +65,12 @@ export const opened = (model: Model): UpdateReturn => load(left(model))
 
 // UPDATE
 
-/** Sends a change to the backups, the only one in flight; another waits for nothing and is let go. */
+/** Sends a change to the backups, the only one in flight, shown as `asked` while it is saved;
+ *  another waits for nothing and is let go. */
 const startChange = (
   model: Model,
   toCommand: (request: number) => Command.Command<Message>,
-  maybeDeviceId: Option.Option<string> = Option.none(),
+  asked: Asked = Asked.Nothing(),
 ): UpdateReturn => {
   if (Change.guards.Saving(model.change)) {
     return { model }
@@ -76,12 +79,7 @@ const startChange = (
   return {
     model: modifyFields(model, {
       statusRequest: () => request,
-      change: () =>
-        Change.Saving({
-          request,
-          maybeDeviceId,
-          maybeNextDeviceId: Option.none(),
-        }),
+      change: () => Change.Saving({ request, asked }),
     }),
     commands: [toCommand(request)],
   }
@@ -115,7 +113,10 @@ const endChange = (
     return { model }
   }
   const ended = modifyFields(model, { change: () => after })
-  return Option.match(change.maybeNextDeviceId, {
+  const maybeNextId = Asked.guards.Device(change.asked)
+    ? change.asked.maybeNextId
+    : Option.none()
+  return Option.match(maybeNextId, {
     onNone: () => ({ model: ended }),
     onSome: id => chooseDevice(ended, id),
   })
@@ -125,7 +126,7 @@ const chooseDevice = (model: Model, id: string): UpdateReturn =>
   startChange(
     model,
     request => SetBackupDevice({ request, id }),
-    Option.some(id),
+    Asked.Device({ id, maybeNextId: Option.none() }),
   )
 
 const settleChange = (
@@ -308,20 +309,24 @@ export const update = (model: Model, message: Message) =>
 
       SelectedBackupDevice: ({ id }) => {
         const change = model.change
-        if (Change.guards.Saving(change)) {
-          return Option.isSome(change.maybeDeviceId)
-            ? {
-                model: modifyFields(model, {
-                  change: () =>
-                    Change.Saving({
-                      ...change,
-                      maybeNextDeviceId: Option.some(id),
-                    }),
-                }),
-              }
-            : { model }
+        if (!Change.guards.Saving(change)) {
+          return chooseDevice(model, id)
         }
-        return chooseDevice(model, id)
+        const asked = change.asked
+        return Asked.guards.Device(asked)
+          ? {
+              model: modifyFields(model, {
+                change: () =>
+                  Change.Saving({
+                    request: change.request,
+                    asked: Asked.Device({
+                      id: asked.id,
+                      maybeNextId: Option.some(id),
+                    }),
+                  }),
+              }),
+            }
+          : { model }
       },
       SucceededSetBackupDevice: answer => settleChange(model, answer),
       FailedSetBackupDevice: answer => refuseChange(model, answer),
@@ -330,6 +335,17 @@ export const update = (model: Model, message: Message) =>
         startChange(model, request => ChooseBackupFolder({ request })),
       SucceededChooseBackupFolder: answer => settleChange(model, answer),
       FailedChooseBackupFolder: answer => refuseChange(model, answer),
+
+      ToggledKeepCopies: ({ isOn }) =>
+        startChange(
+          model,
+          request => SetKeepCopies({ request, isOn }),
+          Asked.KeepCopies({ isOn }),
+        ),
+      SucceededSetKeepCopies: answer => settleChange(model, answer),
+      FailedSetKeepCopies: answer => refuseChange(model, answer),
+
+      ChangedBackups: () => load(model),
 
       CompletedFocus: () => ({ model }),
 

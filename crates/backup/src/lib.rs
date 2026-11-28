@@ -3,9 +3,10 @@
 //! A backup is the whole document (`caldr.automerge`, never `device.json`) locked with `age` to the
 //! backup key's public half, which the document itself holds ([`key`]). One device, the backup
 //! device the document names, makes them: as caldr opens when the last is over a day old, and a
-//! snapshot before each risky step ([`folder`]). Restoring needs the private half the person kept:
-//! [`OpenedBackup::bring_back`] for everyday mistakes, [`OpenedBackup::start_from`] after losing
-//! everything.
+//! snapshot before each risky step ([`folder`]). Devices that keep copies of them write those the
+//! backup device sends into their own folder ([`Folder::keep_copy`]). Restoring needs the private
+//! half the person kept: [`OpenedBackup::bring_back`] for everyday mistakes,
+//! [`OpenedBackup::start_from`] after losing everything.
 //!
 //! Error messages are plain sentences a person can be shown.
 #![forbid(unsafe_code)]
@@ -23,7 +24,8 @@ use caldr_store::{
 use jiff::Timestamp;
 
 pub use folder::{
-    BACKUP_EVERY, BackupFile, Folder, KEPT_BACKUPS, KEPT_SNAPSHOTS, Kind, Step, made_at,
+    BACKUP_EVERY, BackupFile, CopyRefusal, Folder, KEPT_BACKUPS, KEPT_SNAPSHOTS, Kind, Step,
+    made_at,
 };
 pub use key::{NewKey, PublicKey, SecretKey, WORDS};
 pub use place::{Entry, Place};
@@ -62,6 +64,11 @@ pub enum BackupError {
     Write { file: String, source: io::Error },
     #[error("Couldn't remove the old backup {file}: {source}")]
     Rotate { file: String, source: io::Error },
+    #[error("Couldn't read the backup {file}: {source}")]
+    ReadBackup { file: String, source: io::Error },
+    /// A copy the backup device sent, not kept.
+    #[error("Refused a copy of a backup: {0}")]
+    RefusedCopy(CopyRefusal),
     /// Boxed: a store error is large.
     #[error(transparent)]
     Store(Box<StoreError>),

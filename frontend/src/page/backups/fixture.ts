@@ -30,6 +30,8 @@ export const noKey: BackupStatus = {
   notice: null,
   folder: { kind: 'chosen', name: '/home/ana/Documents/caldr' },
   lastBackup: null,
+  keepsCopies: false,
+  lastCopy: null,
 }
 
 export const backingUp: BackupStatus = {
@@ -88,6 +90,17 @@ export const newKey = {
   fileText: Redacted.make('AGE-SECRET-KEY-1…'),
   publicKey: 'age1second',
 }
+
+/** The desk, keeping copies of the phone's backups; the newest came this morning. */
+export const keepingCopies: BackupStatus = {
+  ...deviceChanged,
+  notice: null,
+  keepsCopies: true,
+  lastCopy: '2026-11-28T09:00:00Z',
+}
+
+/** The desk, its backup device the phone, keeping no copies. */
+export const notKeepingCopies: BackupStatus = { ...deviceChanged, notice: null }
 
 export const showing = (status: BackupStatus): Model => ({
   status: StatusData.Success({ data: status }),

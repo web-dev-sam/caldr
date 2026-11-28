@@ -16,6 +16,7 @@ import {
   restoreBackup,
   saveBackupKey,
   setBackupDevice,
+  setKeepCopies,
   useNewBackupKey,
 } from '../../backend'
 import { Message } from './message'
@@ -176,6 +177,18 @@ export const ChooseBackupFolder = Command.define('ChooseBackupFolder', {
       chooseBackupFolder,
       Message.SucceededChooseBackupFolder,
       Message.FailedChooseBackupFolder,
+    ),
+})
+
+export const SetKeepCopies = Command.define('SetKeepCopies', {
+  args: { ...request, isOn: Schema.Boolean },
+  messages: [Message.SucceededSetKeepCopies, Message.FailedSetKeepCopies],
+  execute: ({ request, isOn }) =>
+    change(
+      request,
+      setKeepCopies(isOn),
+      Message.SucceededSetKeepCopies,
+      Message.FailedSetKeepCopies,
     ),
 })
 

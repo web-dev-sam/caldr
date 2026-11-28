@@ -1,20 +1,23 @@
-import { Array, Match, Option } from 'effect'
+import { Array, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
-import { ChevronLeft, FolderOpen } from 'lucide'
+import { ChevronLeft } from 'lucide'
 
 import { segmentedView } from '@/components/segmented'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
 
 import { type BackupStatus } from '../../backend'
+import { deviceNoun } from '../../domain/backupDevice'
 import { refusalClass, sectionHeadingClass } from './classes'
 import { headingId } from './command'
+import { copiesView } from './copiesView'
+import { folderView } from './folderView'
 import { keyView, wordsView } from './keyView'
 import { Message } from './message'
 import { Change, type Model, NewKey } from './model'
 import { restoreView } from './restoreView'
-import { deviceLine, isBackupDevice } from './state'
+import { chosenDeviceId, deviceLine, isBackupDevice } from './state'
 
 // VIEW
 
@@ -114,6 +117,7 @@ const statusView = (
         : h.empty,
       keyView(status, model.newKey, model.change, h),
       deviceView(status, model.change, h),
+      copiesView(status, model.change, model.maybeNow, h),
       restoreView(model.restore, h),
     ],
   )
@@ -158,14 +162,14 @@ const noticeView = (
           ],
         ]
       : [
-          `Backups are made on ${notice.device.name} now: another device chose it.`,
+          `Backups are made on ${deviceNoun(notice.device)} now: another device chose it.`,
           [
             button(
               {
                 onClick: Message.ClickedKeepBackupDevice(),
                 isDisabled: isSaving,
               },
-              `Keep backups on ${notice.device.name}`,
+              `Keep backups on ${deviceNoun(notice.device)}`,
               h,
             ),
             ...Option.match(thisDevice, {
@@ -210,8 +214,11 @@ const deviceView = (
     status.devices,
     device => device.id !== status.backupDevice?.id,
   )
-  // NOTE: a folder still to choose matters only on the backup device.
-  const showsFolder = status.folder.kind === 'chosen' || isBackupDevice(status)
+  // NOTE: a folder still to choose matters only on the backup device; a device keeping copies
+  // shows its folder with them.
+  const showsFolder =
+    isBackupDevice(status) ||
+    (status.folder.kind === 'chosen' && !status.keepsCopies)
   if (status.key === 'none' || (!hasChoice && !showsFolder)) {
     return h.empty
   }
@@ -248,68 +255,13 @@ const deviceChoiceView = (
           choices: Array.map(status.devices, device => ({
             value: device.id,
             label: device.thisDevice
-              ? `${device.name} (this device)`
-              : device.name,
+              ? `${deviceNoun(device)} (this device)`
+              : deviceNoun(device),
           })),
-          chosen: Change.guards.Saving(change)
-            ? Option.getOrElse(
-                Option.orElse(
-                  change.maybeNextDeviceId,
-                  () => change.maybeDeviceId,
-                ),
-                () => status.backupDevice?.id ?? '',
-              )
-            : (status.backupDevice?.id ?? ''),
+          chosen: chosenDeviceId(status, change),
           onChoose: id => Message.SelectedBackupDevice({ id }),
         },
         h,
       ),
     ],
   )
-
-/** The folder and the way to change it; none chosen, or one caldr can no longer reach, a button
- *  to choose it. The system's folder picker either way. */
-const folderView = (
-  folder: BackupStatus['folder'],
-  change: Change,
-  h: HtmlBuilder<Message>,
-): Html => {
-  const isDisabled = Change.guards.Saving(change)
-  if (folder.kind !== 'chosen') {
-    return button(
-      {
-        onClick: Message.ClickedChooseFolder(),
-        isDisabled,
-        className: 'self-start',
-      },
-      [
-        icon(h, FolderOpen),
-        Match.value(folder.kind).pipe(
-          Match.when('none', () => 'Choose a folder…'),
-          Match.when('gone', () => 'Choose the folder again…'),
-          Match.exhaustive,
-        ),
-      ],
-      h,
-    )
-  }
-  return h.div(
-    [h.Class('flex flex-wrap items-center gap-x-3 gap-y-2')],
-    [
-      h.p(
-        [h.Class('min-w-0 text-sm break-all')],
-        [h.span([h.Class('text-muted-foreground')], ['Folder: ']), folder.name],
-      ),
-      button(
-        {
-          onClick: Message.ClickedChooseFolder(),
-          variant: 'outline',
-          size: 'sm',
-          isDisabled,
-        },
-        [icon(h, FolderOpen), 'Change…'],
-        h,
-      ),
-    ],
-  )
-}

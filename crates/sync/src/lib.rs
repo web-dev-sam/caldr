@@ -5,9 +5,11 @@
 //! A device pairs once, by QR code or a typed code, and adopts the document of the device it joins
 //! with its own types and events copied in, so every paired device holds one document. From then on a
 //! session with a paired device syncs until both hold the same, then pushes each change as it happens.
+//! The backup device sends copies of its backups the same way to devices that keep them.
 #![forbid(unsafe_code)]
 
 mod channel;
+mod copies;
 mod engine;
 mod guard;
 mod handshakes;
@@ -23,6 +25,7 @@ use std::io;
 use caldr_store::{DeviceError, StoreError};
 
 pub use channel::FRAME_TIMEOUT;
+pub use copies::{COPY_STALL, Copies, CopyRefusal, MAX_COPIES, MORE_COPIES_EVERY};
 pub use engine::{Engine, HANDSHAKE_TIMEOUT, MAX_CONNECTING, SyncEvent};
 pub use handshakes::Join;
 pub use identity::{Identity, PublicKey};

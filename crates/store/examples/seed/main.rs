@@ -24,6 +24,8 @@
 //!   a reboot before the reminder).
 //! - `backup-key-changed`: `week` on the backup device, whose remembered backup key differs from the
 //!   calendar's: as after a key made on another device.
+//! - `keeping-copies`: `week` on a device keeping copies of the backups of "Desk", the backup
+//!   device, in `<data folder>/Documents/caldr`; the newest copy came two hours ago.
 
 mod scenarios;
 
@@ -39,8 +41,8 @@ use jiff::{Span, Timestamp};
 
 /// The app's bundle identifier: its data folder's name under `XDG_DATA_HOME`.
 const APP_FOLDER: &str = "com.webry.caldr";
-const SCENARIOS: &str =
-    "empty, week, series, busy, import, reminder, reminder-later, backup-key-changed";
+const SCENARIOS: &str = "empty, week, series, busy, import, reminder, reminder-later, \
+                         backup-key-changed, keeping-copies";
 
 type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 
@@ -77,6 +79,7 @@ fn run(scenario: &str, data: &Path) -> Result<()> {
         "reminder" => scenarios::reminder,
         "reminder-later" => scenarios::reminder_later,
         "backup-key-changed" => scenarios::backup_key_changed,
+        "keeping-copies" => scenarios::keeping_copies,
         other => return Err(format!("no scenario {other:?}; scenarios: {SCENARIOS}").into()),
     };
     let folder = data.join(APP_FOLDER);

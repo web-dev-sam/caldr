@@ -9,6 +9,7 @@ import {
   openBackup,
   restoreBackup,
   setBackupDevice,
+  setKeepCopies,
 } from './backup'
 
 const status = {
@@ -26,6 +27,8 @@ const status = {
   notice: { kind: 'keyChanged' },
   folder: { kind: 'chosen', name: '/home/ana/Documents/caldr' },
   lastBackup: '2026-11-28T09:00:00Z',
+  keepsCopies: false,
+  lastCopy: null,
 }
 
 afterEach(() => {
@@ -59,6 +62,7 @@ describe('backup backend', () => {
     expect(await Effect.runPromise(loadBackupStatus)).toEqual(status)
     expect((await Effect.runPromise(makeBackupKey)).words).toEqual(['abandon'])
     await Effect.runPromise(setBackupDevice('bb'))
+    await Effect.runPromise(setKeepCopies(true))
     expect(await Effect.runPromise(openBackup('/b.age', 'words'))).toEqual({
       madeAt: null,
       types: 1,
@@ -67,6 +71,7 @@ describe('backup backend', () => {
     })
     await Effect.runPromise(restoreBackup('/b.age', 'words', 'startFrom'))
     expect(sent).toContainEqual(['set_backup_device', { id: 'bb' }])
+    expect(sent).toContainEqual(['set_keep_copies', { on: true }])
     expect(sent).toContainEqual([
       'restore_backup',
       { path: '/b.age', key: 'words', mode: 'startFrom' },

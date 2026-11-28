@@ -58,7 +58,7 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 
 export const BackupDeviceSchema = Schema.Struct({
 	id: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
-	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
+	name: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
 	thisDevice: Schema.Boolean,
 	canBackUp: Schema.Boolean
 });
@@ -129,7 +129,9 @@ export const BackupStatusSchema = Schema.Struct({
 	devices: Schema.Array(Schema.suspend(() => BackupDeviceSchema)),
 	notice: Schema.NullOr(Schema.suspend(() => BackupNoticeSchema)),
 	folder: Schema.suspend(() => BackupFolderSchema),
-	lastBackup: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
+	lastBackup: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))),
+	keepsCopies: Schema.Boolean,
+	lastCopy: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
 });
 
 export const ByWeekdaySchema = Schema.Struct({

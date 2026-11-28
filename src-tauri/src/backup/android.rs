@@ -194,17 +194,26 @@ impl Place for Documents {
     }
 
     fn read_start(&self, id: &str, len: usize) -> io::Result<Vec<u8>> {
-        let mut start = Vec::with_capacity(len);
-        self.open(id, "r")?
-            .take(u64::try_from(len).unwrap_or(u64::MAX))
+        let file = self.open(id, "r")?;
+        // As much room as the file needs, never `len` itself: that is a backup's largest size.
+        let size = file.metadata().map_or(0, |metadata| metadata.len());
+        let mut start = Vec::with_capacity(usize::try_from(size).unwrap_or(len).min(len));
+        file.take(u64::try_from(len).unwrap_or(u64::MAX))
             .read_to_end(&mut start)?;
         Ok(start)
     }
 
     /// The storage framework has no atomic replace: the bytes go into `<name>.partial`, which is
     /// renamed once they are all written, and removed when anything fails. A name caldr does not
-    /// give never counts as a backup, so a partial file left by a crash is never one.
+    /// give never counts as a backup, so a partial file left by a crash is never one. A provider
+    /// that renames to another name than asked (`… (1).age` beside a file named alike) fails the
+    /// write, its file removed: rotation would never count it.
     fn write_whole(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        #[derive(Deserialize)]
+        struct Renamed {
+            id: String,
+            name: String,
+        }
         let partial = format!("{name}.partial");
         let created: Created = run(
             &self.app,
@@ -214,8 +223,8 @@ impl Place for Documents {
                 name: &partial,
             },
         )?;
-        let written = self.fill(&created.id, bytes).and_then(|()| {
-            run::<Created>(
+        let renamed = self.fill(&created.id, bytes).and_then(|()| {
+            run::<Renamed>(
                 &self.app,
                 "rename",
                 Rename {
@@ -223,11 +232,22 @@ impl Place for Documents {
                     name,
                 },
             )
-            .map(drop)
         });
-        if written.is_err()
-            && let Err(error) = self.remove(&created.id)
-        {
+        let (left, written) = match renamed {
+            Ok(renamed) if renamed.name == name => return Ok(()),
+            Ok(renamed) => (
+                renamed.id,
+                Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!(
+                        "the backup folder kept {name} as {:?}, beside a file named alike",
+                        renamed.name
+                    ),
+                )),
+            ),
+            Err(error) => (created.id, Err(error)),
+        };
+        if let Err(error) = self.remove(&left) {
             eprintln!("caldr backup: couldn't remove {partial}: {error}");
         }
         written
