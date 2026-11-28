@@ -2,8 +2,8 @@
 # caldr for everyday use, apart from the dev builds: `scripts/install [desktop | phone]` (default both).
 #
 # - desktop: the release build, `~/.local/bin/caldr`, with a launcher entry and icon. A start-at-login
-#   entry still pointing at a dev build is pointed at it. A caldr installed before and running is
-#   restarted in the tray, so the new one runs.
+#   entry still pointing at a dev build is pointed at it. A caldr running (from any path: the one a
+#   launch would hand over to) is stopped and the new one started in the tray.
 # - phone: the release APK, signed with the debug keystore, installed over the phone's caldr (its data
 #   stays) on the phone adb reaches (USB, or wireless debugging), never an emulator; ANDROID_SERIAL
 #   picks one of several.
@@ -33,8 +33,16 @@ install_desktop() {
     cargo tauri build --no-bundle >"$log" 2>&1 || { tail -30 "$log" >&2; rm -f "$log"; exit 1; }
     rm -f "$log"
 
-    local running=0
-    pgrep -u "$(id -u)" -f "^$bin( |$)" >/dev/null && running=1
+    # The caldr running now, wherever its binary lives: a launch hands over to whoever holds the
+    # single-instance name on this session's bus, so an older copy (another path, a dev build a
+    # start-at-login entry started) left running would keep answering instead of the new one.
+    local identifier pids
+    identifier=$(sed -n 's/^ *"identifier": *"\(.*\)".*/\1/p' src-tauri/tauri.conf.json)
+    pids=$({
+        busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+            GetConnectionUnixProcessID s "$identifier.SingleInstance" 2>/dev/null | awk '{ print $2 }'
+        pgrep -u "$(id -u)" -f "^$bin( |$)" || true
+    } | sort -u)
     install -Dm755 target/release/caldr "$bin"
     install -Dm644 src-tauri/icons/128x128.png "$data/icons/hicolor/128x128/apps/caldr.png"
     mkdir -p "$data/applications"
@@ -58,9 +66,15 @@ EOF
         echo "Start at login now starts $bin"
     fi
 
-    if ((running)); then
-        pkill -u "$(id -u)" -f "^$bin( |$)" || true
-        sleep 1
+    if [[ -n $pids ]]; then
+        local pid waited=0
+        for pid in $pids; do kill "$pid" 2>/dev/null || true; done
+        for pid in $pids; do
+            while kill -0 "$pid" 2>/dev/null; do
+                ((waited++ == 50)) && { kill -9 "$pid" 2>/dev/null || true; }
+                sleep 0.1
+            done
+        done
         setsid -f "$bin" --hidden >/dev/null 2>&1 </dev/null
         echo "Restarted caldr in the tray"
     fi
