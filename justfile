@@ -189,6 +189,11 @@ import-check file data="":
 nav-timing data="" rounds="15":
     scripts/nav-timing "{{ data }}" "{{ rounds }}"
 
+# `nav-timing` on the `caldr` emulator: the debug APK with a dev frontend, the `busy` seed, key presses through adb;
+# prints the `nav-timing` lines, their summary and `dumpsys gfxinfo`'s frame statistics. A proxy: x86_64, SwiftShader.
+android-nav-timing rounds="15":
+    scripts/android-nav-timing "{{ rounds }}"
+
 # Cold start of the release APK on the connected phone or emulator: TotalTime of `am start -W` per run, and the median.
 startup-time runs="5":
     scripts/startup-time "{{ runs }}"

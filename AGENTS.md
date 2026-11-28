@@ -26,7 +26,8 @@ network, with no server.
   `com.webry.caldr.dev` beside it, with a calendar and pairing of their own.
 - `just dev`, `just android-dev`, `just apk`, `just logcat`; `just reminder-check` proves a reminder fires on
   Linux with the window closed (stand-in tray and notification server, about two minutes); `just
-  startup-time` prints the release APK's cold start on the connected phone or emulator; `just
+  startup-time` prints the release APK's cold start on the connected phone or emulator (`ANDROID_SERIAL=emulator-5584`
+  picks the emulator); `just nav-timing` and `just android-nav-timing` time switching weeks (desktop, emulator); `just
   phone-reminder-check` proves a reminder fires on the phone (or the emulator) with caldr swiped away and the
   screen off, from an exact alarm; `just emulator-reboot-check` proves it comes back after `adb reboot`.
 - `just sync-check` proves sync with two debug apps here (pairing, live in under 2 s, offline edits merged);

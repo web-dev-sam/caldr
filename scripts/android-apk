@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
-# The debug APK for x86_64 alone (the `caldr` emulator's ABI), built only when it is out of date; prints
-# its path. Debug builds read a start route from the intent (src-tauri/src/dev_route.rs). A stamp beside
-# the APK records a hash of every source file git sees (tracked or untracked, not ignored) and the APK's
-# own time and size, so a second call with nothing changed returns at once, and an APK another command
-# rebuilt (`just apk`, the phone checks' arm64 build, which share its path) is rebuilt. The build's
-# output goes to the file in `$ANDROID_APK_LOG` if set.
+# The debug APK for x86_64 alone (the `caldr` emulator's ABI), built only when it is out of date:
+# `scripts/android-apk [dev]` prints its path. `dev` builds the frontend in development mode
+# (`import.meta.env.DEV`, which turns on the `nav-timing` log), as `scripts/app-build dev` does. Debug
+# builds read a start route from the intent (src-tauri/src/dev_route.rs). Each variant is copied out of
+# Gradle's output, which every debug build shares (`just apk`, the phone checks' arm64 build), to a
+# file of its own, with a stamp beside it recording a hash of every source file git sees (tracked or
+# untracked, not ignored) and the copy's time and size: a second call with nothing changed returns at
+# once, whichever variant was built in between. The build's output goes to the file in
+# `$ANDROID_APK_LOG` if set.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 source scripts/android-env
 
-apk=$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-stamp=$android/app/build/.caldr-x86_64-debug
+variant=${1:-release-frontend}
+[[ $variant == release-frontend || $variant == dev ]] || { echo "usage: android-apk [dev]" >&2; exit 2; }
+built=$android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+apk=$android/app/build/caldr-x86_64-debug-$variant.apk
+stamp=$apk.stamp
 
 # Examples (`just seed`) are no part of the app.
 sources() {
@@ -20,13 +26,18 @@ sources() {
 }
 apk_id() { stat -c '%Y %s' "$apk" 2>/dev/null || echo none; }
 
-wanted="x86_64 $(sources)"
+wanted="$(sources)"
 if ! [[ -f $stamp && -f $apk && $(<"$stamp") == "$wanted $(apk_id)" ]]; then
+    config=()
+    if [[ $variant == dev ]]; then
+        config=(--config '{"build":{"beforeBuildCommand":{"script":"NODE_ENV=development pnpm build --mode development","cwd":"../frontend"}}}')
+    fi
     log=${ANDROID_APK_LOG:-$(mktemp)}
-    echo "android-apk: building the debug APK for x86_64" >&2
+    echo "android-apk: building the debug APK for x86_64 ($variant)" >&2
     start=$SECONDS
-    cargo tauri android build --apk --debug --target x86_64 >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
+    cargo tauri android build --apk --debug --target x86_64 "${config[@]}" >"$log" 2>&1 || { tail -30 "$log" >&2; exit 1; }
     echo "android-apk: built in $((SECONDS - start)) s" >&2
+    cp "$built" "$apk"
     echo "$wanted $(apk_id)" >"$stamp"
 fi
 echo "$apk"

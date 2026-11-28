@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Dev only: `scripts/nav-timing` on the `caldr` emulator: how long a key press takes to paint the next
+# week, month or day in the debug APK built with a dev frontend (`scripts/android-apk dev`), from the
+# `busy` seed (50 events over the week of Monday 2026-11-23 and the next): `scripts/android-nav-timing
+# [rounds]`. The page logs a `nav-timing …` line per press (dev builds only), which the app prints to
+# logcat (`RustStdoutStderr`); this presses the keys (`input keyevent`, through scripts/android-drive),
+# prints those lines, their summary (scripts/nav-timing-summary) and the app window's frame statistics
+# over the presses (`dumpsys gfxinfo`: frames, janky frames, percentiles). Only key presses are timed:
+# the redraw, not a swipe's gesture. A proxy for the phone: x86_64 under KVM, software GPU (SwiftShader),
+# a debug build with a development frontend.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+source scripts/android-env
+source scripts/android-app
+
+rounds=${1:-15}
+[[ $rounds =~ ^[1-9][0-9]*$ ]] || { echo "usage: android-nav-timing [rounds]" >&2; exit 2; }
+monday=2026-11-23
+work=$(mktemp -d /tmp/caldr-android-nav-timing.XXXXXX)
+
+scripts/emulator >/dev/null
+apk=$(ANDROID_APK_LOG="$work/build.log" scripts/android-apk dev)
+seed_folder busy "$work/data" "$monday"
+fresh_install "$apk"
+put_calendar "$(calendar_folder "$work/data")"
+launch "/week/$monday" false
+
+# Each key, then a pause long enough for the neighbour behind it to arrive, as scripts/nav-timing: first →
+# and ← between the seeded week and the next, then a walk on and back through the weeks, the months (M)
+# and the days (D), and W back to the week. All but the view switches find their place cached. First a
+# tap on the week's title in the top bar (nothing to press there) gives the page focus, and one → and ←
+# load the neighbours; the log and the frame statistics start after them.
+keys() { for _ in $(seq "$1"); do printf 'key %s\nwait 400\n' "${@:2}"; done; }
+{
+    printf 'tap 237 125\nwait 1000\n'
+    printf 'key DPAD_RIGHT\nwait 400\nkey DPAD_LEFT\nwait 1000\n'
+} >"$work/focus.steps"
+{
+    keys "$rounds" DPAD_RIGHT DPAD_LEFT
+    keys "$rounds" DPAD_RIGHT
+    keys "$rounds" DPAD_LEFT
+    keys 1 M
+    keys 5 DPAD_RIGHT
+    keys 5 DPAD_LEFT
+    keys 1 D
+    keys 5 DPAD_RIGHT
+    keys 1 W
+    printf 'wait 1000\n'
+} >"$work/keys.steps"
+
+drive "$work/focus.steps" "$work" "$work/failed.png"
+emu logcat -c
+emu shell dumpsys gfxinfo "$package" reset >/dev/null
+drive "$work/keys.steps" "$work" "$work/failed.png"
+emu shell dumpsys gfxinfo "$package" | tr -d '\r' >"$work/gfxinfo"
+emu logcat -d -s RustStdoutStderr:I | tr -d '\r' | sed -n 's/.*RustStdoutStderr: *\(nav-timing .*\)/\1/p' >"$work/timings"
+emu shell am force-stop "$package"
+
+if ! [[ -s $work/timings ]]; then
+    echo "android-nav-timing: the app logged no timings ($work)" >&2
+    exit 1
+fi
+cat "$work/timings"
+echo
+scripts/nav-timing-summary <"$work/timings"
+echo
+# The process's first block: what was drawn since the reset, over every press.
+awk '/^(Total frames rendered|Janky frames|[0-9]+th percentile|Number Missed Vsync|Number Slow UI thread|Number Frame deadline missed):/ && !seen[$0 ~ /:/ ? substr($0, 1, index($0, ":")) : $0]++' \
+    "$work/gfxinfo"
+rm -rf "$work"

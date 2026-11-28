@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The summary of the app's `nav-timing <ms> <view> <date> cache hit|miss (frame <ms>, dom <ms>)` lines on
+# stdin (scripts/nav-timing, scripts/android-nav-timing): per view and cache outcome, the key press to
+# the paint, and the part of it from the start of the frame that rendered the new grid (the page's own
+# work; the rest is the wait for that frame).
+set -euo pipefail
+awk '
+    function sorted(list, values,    n, i, j, swap) {
+        n = split(substr(list, 2), values, " ")
+        for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++)
+            if (values[j] + 0 < values[i] + 0) { swap = values[i]; values[i] = values[j]; values[j] = swap }
+        return n
+    }
+    {
+        key = $3 " cache " $6
+        frame = $8; sub(",", "", frame)
+        totals[key] = totals[key] " " $2
+        works[key] = works[key] " " ($2 - frame)
+    }
+    END {
+        for (key in totals) {
+            n = sorted(totals[key], total)
+            sorted(works[key], work)
+            printf "%-16s n=%-3d key to paint: median %5.1f ms, max %5.1f ms; in its frame: median %5.1f ms, max %5.1f ms\n",
+                key, n, total[int((n + 1) / 2)], total[n], work[int((n + 1) / 2)], work[n]
+        }
+    }' | sort
