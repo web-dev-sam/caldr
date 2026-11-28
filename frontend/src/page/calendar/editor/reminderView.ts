@@ -16,7 +16,7 @@ import { countOf } from './repeat'
 // VIEW
 
 const modeChoices: ReadonlyArray<Choice<ReminderMode>> = [
-  { value: 'typeDefault', label: 'Type default' },
+  { value: 'typeDefault', label: 'Calendar default' },
   { value: 'none', label: 'None' },
   { value: 'before', label: 'Before' },
 ]
@@ -66,7 +66,7 @@ const typeDefaultView = (
 ): Html =>
   h.p(
     [h.AriaLive('polite'), h.Class('text-xs text-muted-foreground')],
-    [`Type default: ${describeDefault(maybeTypeDefault).toLowerCase()}`],
+    [`Calendar default: ${describeDefault(maybeTypeDefault).toLowerCase()}`],
   )
 
 /** "[10] [minutes] before the start", the amount as typed. */

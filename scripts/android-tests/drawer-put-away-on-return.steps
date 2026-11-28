@@ -2,9 +2,9 @@
 # shows the calendar, not the drawer still open over it with the page inert under it.
 # scenario: week
 # route: /day/2026-11-23
-tap Types
+tap Calendars
 tap Settings
 expect Open places in
 tap Calendar
-expect-no Close types
+expect-no Close calendars
 expect New event

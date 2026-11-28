@@ -36,11 +36,11 @@ describe('app', () => {
     scene(
       { update, view },
       given(at(AppRoute.Home())),
-      expect(role('heading', { name: 'Types' })).toExist(),
+      expect(role('heading', { name: 'Calendars' })).toExist(),
       expect(role('button', { name: 'Today' })).toExist(),
       expect(role('button', { name: 'New event' })).toExist(),
-      type(label('New type name'), 'Work'),
-      expect(label('New type name')).toHaveValue('Work'),
+      type(label('New calendar name'), 'Work'),
+      expect(label('New calendar name')).toHaveValue('Work'),
     )
   })
 
@@ -50,7 +50,7 @@ describe('app', () => {
       given(at(AppRoute.Home())),
       expect(
         within(
-          role('complementary', { name: 'Types' }),
+          role('complementary', { name: 'Calendars' }),
           role('link', { name: 'Settings' }),
         ),
       ).toHaveAttr('href', '/settings'),
@@ -63,7 +63,7 @@ describe('app', () => {
       given(at(AppRoute.Home())),
       expect(
         within(
-          role('complementary', { name: 'Types' }),
+          role('complementary', { name: 'Calendars' }),
           role('link', { name: 'Import and export' }),
         ),
       ).toHaveAttr('href', '/import'),
@@ -87,7 +87,7 @@ describe('app', () => {
       given(at(AppRoute.Home())),
       expect(
         within(
-          role('complementary', { name: 'Types' }),
+          role('complementary', { name: 'Calendars' }),
           role('link', { name: 'Devices' }),
         ),
       ).toHaveAttr('href', '/devices'),

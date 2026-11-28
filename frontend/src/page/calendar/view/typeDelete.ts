@@ -94,7 +94,7 @@ export const typeDeleteView = (
             ...(isRefused ? [h.AriaDescribedBy(refusalId(type.id))] : []),
           ],
         },
-        'Delete type…',
+        'Delete calendar…',
         h,
       ),
       isRefused && TypeDeleting.guards.Failed(typeDeleting)

@@ -3,7 +3,7 @@
 # emulator's image): a place with coordinates as a pin, one without as a search for its label.
 # scenario: week
 # route: /day/2026-11-23
-tap Types
+tap Calendars
 tap Settings
 tap Google Maps
 key BACK

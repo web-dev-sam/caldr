@@ -1,0 +1,13 @@
+# A finger on the X of a calendar being renamed cancels the rename and leaves it closed: the name button
+# that comes back under the finger doesn't take the tap and open the rename (and the keyboard) again.
+# scenario: week
+# route: /day/2026-11-23
+tap Calendars
+tap Rename Work
+expect Name of Work
+type Job
+tap Cancel rename
+expect Rename Work
+expect-no Name of Work
+wait 800
+expect-no Name of Work

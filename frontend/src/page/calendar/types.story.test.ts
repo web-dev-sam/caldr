@@ -167,11 +167,11 @@ describe('update', () => {
       message(Message.SubmittedNewType()),
       Command.resolve(
         AddType,
-        Message.FailedAddType({ reason: 'Give the type a name.' }),
+        Message.FailedAddType({ reason: 'Give the calendar a name.' }),
       ),
       model(model => {
         expect(model.adding).toEqual(
-          Adding.Failed({ reason: 'Give the type a name.' }),
+          Adding.Failed({ reason: 'Give the calendar a name.' }),
         )
       }),
       message(Message.UpdatedNewName({ value: 'W' })),
@@ -354,7 +354,7 @@ describe('update', () => {
         RenameType,
         Message.FailedRenameType({
           id: work.id,
-          reason: 'Give the type a name.',
+          reason: 'Give the calendar a name.',
         }),
       ),
       Command.expectExact(FocusRenameInput({ id: work.id })),
@@ -364,7 +364,7 @@ describe('update', () => {
           Editing.Name({ id: work.id, original: 'Work', value: ' ' }),
         )
         expect(model.renaming).toEqual(
-          Renaming.Failed({ id: work.id, reason: 'Give the type a name.' }),
+          Renaming.Failed({ id: work.id, reason: 'Give the calendar a name.' }),
         )
       }),
       message(Message.SubmittedRename()),
@@ -394,7 +394,7 @@ describe('update', () => {
       model(model => {
         expect(model.editing).toEqual(Editing.Nothing())
         expect(model.renaming).toEqual(
-          Renaming.Failed({ id: work.id, reason: 'Give the type a name.' }),
+          Renaming.Failed({ id: work.id, reason: 'Give the calendar a name.' }),
         )
       }),
     )
@@ -553,14 +553,14 @@ describe('update', () => {
         RecolorType,
         Message.FailedRecolorType({
           id: work.id,
-          reason: 'That type no longer exists.',
+          reason: 'That calendar no longer exists.',
         }),
       ),
       model(model => {
         expect(model.recoloring).toEqual(
           Recoloring.Failed({
             id: work.id,
-            reason: 'That type no longer exists.',
+            reason: 'That calendar no longer exists.',
           }),
         )
       }),
@@ -682,7 +682,7 @@ describe('update', () => {
           reminding: () =>
             Reminding.Failed({
               id: work.id,
-              reason: 'That type no longer exists.',
+              reason: 'That calendar no longer exists.',
             }),
         }),
       ),
@@ -752,14 +752,14 @@ describe('update', () => {
         Message.FailedSetTypeReminder({
           id: work.id,
           request: 1,
-          reason: 'That type no longer exists.',
+          reason: 'That calendar no longer exists.',
         }),
       ),
       model(model => {
         expect(model.reminding).toEqual(
           Reminding.Failed({
             id: work.id,
-            reason: 'That type no longer exists.',
+            reason: 'That calendar no longer exists.',
           }),
         )
       }),

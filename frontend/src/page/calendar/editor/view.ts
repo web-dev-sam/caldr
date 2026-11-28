@@ -364,12 +364,12 @@ const typesView = (
   h.fieldset(
     [h.Class('flex flex-col gap-1.5')],
     [
-      h.legend([h.Class(cn(inputLabelClass, 'mb-1.5'))], ['Type']),
+      h.legend([h.Class(cn(inputLabelClass, 'mb-1.5'))], ['Calendar']),
       Array.match(types, {
         onEmpty: () =>
           h.p(
             [h.Class('text-sm text-muted-foreground')],
-            ['No types yet: add one in the sidebar.'],
+            ['No calendars yet: add one in the sidebar.'],
           ),
         onNonEmpty: nonEmpty =>
           h.div(

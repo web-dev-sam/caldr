@@ -1,10 +1,10 @@
-# Back puts away the types drawer, and caldr stays on the day. The page under the open drawer is
+# Back puts away the calendars drawer, and caldr stays on the day. The page under the open drawer is
 # inert: out of the accessibility tree, as out of Tab's reach.
 # scenario: week
 # route: /day/2026-11-23
-tap Types
-expect Close types
+tap Calendars
+expect Close calendars
 expect-no Next day
 key BACK
-expect-no Close types
+expect-no Close calendars
 expect Design review, 14:00

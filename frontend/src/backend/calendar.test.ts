@@ -177,7 +177,7 @@ describe('calendar backend', () => {
     })
     await expect(
       Effect.runPromise(Effect.flip(addType('x'.repeat(81)))),
-    ).resolves.toBe('A type name has at most 80 characters.')
+    ).resolves.toBe('A calendar name has at most 80 characters.')
   })
 
   test('a type that is gone reads as a sentence', async () => {
@@ -186,7 +186,7 @@ describe('calendar backend', () => {
     })
     await expect(
       Effect.runPromise(Effect.flip(recolorType(work.id, 'red'))),
-    ).resolves.toBe('That type no longer exists.')
+    ).resolves.toBe('That calendar no longer exists.')
   })
 
   test('an answer of the wrong shape is a failure, not a model value', async () => {
@@ -365,7 +365,7 @@ describe('calendar backend', () => {
     }
     expect(sentences).toEqual([
       'Give the event a title.',
-      'Add a type first: every event belongs to one.',
+      'Add a calendar first: every event belongs to one.',
       'An all-day event lasts at least one day.',
       'An event lasts at most 366 days.',
       "This device doesn't know the time zone Mars/Olympus.",

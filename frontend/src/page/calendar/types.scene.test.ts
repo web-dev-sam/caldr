@@ -90,7 +90,7 @@ const empty = withTypes(TypesData.Success({ data: [] }))
 const loaded = withTypes(TypesData.Success({ data: [home, work] }))
 const narrow = modifyFields(loaded, { screen: () => Screen.Narrow() })
 
-const sidebar = role('complementary', { name: 'Types' })
+const sidebar = role('complementary', { name: 'Calendars' })
 
 describe('view', () => {
   test('an empty sidebar says so and offers the field to add one', () => {
@@ -149,8 +149,8 @@ describe('view', () => {
     scene(
       { update, view },
       given(empty),
-      type(label('New type name'), 'Work'),
-      submit(role('form', { name: 'Add a type' })),
+      type(label('New calendar name'), 'Work'),
+      submit(role('form', { name: 'Add a calendar' })),
       Command.expectExact(AddType({ name: 'Work' })),
       Command.resolve(AddType, Message.SucceededAddType()),
       Command.resolve(
@@ -158,7 +158,7 @@ describe('view', () => {
         Message.SettledListTypes({ result: Result.succeed([work]) }),
       ),
       expect(role('listitem')).toHaveText('Work'),
-      expect(label('New type name')).toHaveValue(''),
+      expect(label('New calendar name')).toHaveValue(''),
     )
   })
 
@@ -166,13 +166,13 @@ describe('view', () => {
     scene(
       { update, view },
       given(empty),
-      click(role('button', { name: 'Add type' })),
+      click(role('button', { name: 'Add calendar' })),
       Command.resolve(
         AddType,
-        Message.FailedAddType({ reason: 'Give the type a name.' }),
+        Message.FailedAddType({ reason: 'Give the calendar a name.' }),
       ),
-      expect(role('alert')).toHaveText('Give the type a name.'),
-      expect(label('New type name')).toHaveAttr('aria-invalid', 'true'),
+      expect(role('alert')).toHaveText('Give the calendar a name.'),
+      expect(label('New calendar name')).toHaveAttr('aria-invalid', 'true'),
     )
   })
 
@@ -216,11 +216,11 @@ describe('view', () => {
         RenameType,
         Message.FailedRenameType({
           id: work.id,
-          reason: 'Give the type a name.',
+          reason: 'Give the calendar a name.',
         }),
       ),
       Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
-      expect(role('alert')).toHaveText('Give the type a name.'),
+      expect(role('alert')).toHaveText('Give the calendar a name.'),
       expect(label('Name of Work')).toHaveValue(' '),
       expect(label('Name of Work')).toHaveAttr('aria-invalid', 'true'),
     )
@@ -243,10 +243,10 @@ describe('view', () => {
         RenameType,
         Message.FailedRenameType({
           id: work.id,
-          reason: 'Give the type a name.',
+          reason: 'Give the calendar a name.',
         }),
       ),
-      expect(role('alert')).toHaveText('Give the type a name.'),
+      expect(role('alert')).toHaveText('Give the calendar a name.'),
       expect(role('button', { name: 'Rename Work' })).toExist(),
     )
   })
@@ -259,6 +259,27 @@ describe('view', () => {
       Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
       type(label('Name of Work'), 'Job'),
       pointerDown(role('button', { name: 'Cancel rename' })),
+      Command.expectExact(
+        FocusTypeControl({ elementId: nameButtonId(work.id) }),
+      ),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      expect(label('Name of Work')).not.toExist(),
+      expect(role('button', { name: 'Rename Work' })).toExist(),
+    )
+  })
+
+  test('a finger on Cancel waits for the click, so the name button never lands under it', () => {
+    scene(
+      { update, view },
+      given(loaded),
+      click(role('button', { name: 'Rename Work' })),
+      Command.resolve(FocusRenameInput, Message.CompletedFocusRenameInput()),
+      type(label('Name of Work'), 'Job'),
+      pointerDown(role('button', { name: 'Cancel rename' }), {
+        pointerType: 'touch',
+      }),
+      expect(label('Name of Work')).toExist(),
+      click(role('button', { name: 'Cancel rename' })),
       Command.expectExact(
         FocusTypeControl({ elementId: nameButtonId(work.id) }),
       ),
@@ -336,10 +357,10 @@ describe('view', () => {
         RecolorType,
         Message.FailedRecolorType({
           id: work.id,
-          reason: 'That type no longer exists.',
+          reason: 'That calendar no longer exists.',
         }),
       ),
-      expect(role('alert')).toHaveText('That type no longer exists.'),
+      expect(role('alert')).toHaveText('That calendar no longer exists.'),
     )
   })
 
@@ -443,7 +464,7 @@ describe('view', () => {
   })
 
   test('on a narrow window the types open in a drawer and close with Escape, a tap beside it, or its button', () => {
-    const typesButton = role('button', { name: 'Types' })
+    const typesButton = role('button', { name: 'Calendars' })
     const openDrawer = [
       click(typesButton),
       Command.expectExact(FocusDrawerControl({ elementId: drawerCloseId })),
@@ -475,13 +496,13 @@ describe('view', () => {
       click(selector('#types-drawer-backdrop')),
       ...drawerClosed,
       ...openDrawer,
-      click(role('button', { name: 'Close types' })),
+      click(role('button', { name: 'Close calendars' })),
       ...drawerClosed,
     )
   })
 
   test('the open drawer leaves the rest of the page inert until it closes, and a window widened under it closes it', () => {
-    const typesButton = role('button', { name: 'Types' })
+    const typesButton = role('button', { name: 'Calendars' })
     const page = role('main')
     const editorSlot = selector('#editor-slot')
     const backdrop = selector('#types-drawer-backdrop')
@@ -532,7 +553,7 @@ describe('view', () => {
   })
 
   test('beside the open panel a medium window keeps the types in a drawer, until the window is wide', () => {
-    const typesButton = role('button', { name: 'Types' })
+    const typesButton = role('button', { name: 'Calendars' })
     const withPanel = modifyFields(loaded, {
       screen: () => Screen.Medium(),
       editor: editor =>
@@ -569,7 +590,7 @@ describe('view', () => {
 describe('deleting a type', () => {
   const openSettings = [
     click(role('button', { name: 'Colour and reminder of Work' })),
-    click(role('button', { name: 'Delete type…' })),
+    click(role('button', { name: 'Delete calendar…' })),
     Command.expectExact(CountTypeEvents({ id: work.id })),
     Command.resolve(
       CountTypeEvents,
@@ -587,7 +608,7 @@ describe('deleting a type', () => {
       click(role('button', { name: 'Cancel' })),
       Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
       expect(text('Delete Work and its 3 events?')).toBeAbsent(),
-      expect(role('button', { name: 'Delete type…' })).toExist(),
+      expect(role('button', { name: 'Delete calendar…' })).toExist(),
     )
   })
 
@@ -658,11 +679,11 @@ describe('deleting a type', () => {
         DeleteType,
         Message.FailedDeleteType({
           id: work.id,
-          reason: "The last type can't be deleted: every event needs one.",
+          reason: "The last calendar can't be deleted: every event needs one.",
         }),
       ),
       expect(role('alert')).toHaveText(
-        "The last type can't be deleted: every event needs one.",
+        "The last calendar can't be deleted: every event needs one.",
       ),
     )
   })

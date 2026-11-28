@@ -95,20 +95,21 @@ const describeFailure = (rejection: unknown): string =>
           invalidName: ({ reason }) =>
             Match.value(reason).pipe(
               Match.discriminatorsExhaustive('kind')({
-                empty: () => 'Give the type a name.',
+                empty: () => 'Give the calendar a name.',
                 tooLong: ({ max }) =>
-                  `A type name has at most ${max} characters.`,
+                  `A calendar name has at most ${max} characters.`,
               }),
             ),
           invalidReminder: ({ reason }) => describeReminderError(reason),
-          noSuchType: () => 'That type no longer exists.',
+          noSuchType: () => 'That calendar no longer exists.',
           lastType: () =>
-            "The last type can't be deleted: every event needs one.",
+            "The last calendar can't be deleted: every event needs one.",
           invalidEvent: ({ reason }) =>
             Match.value(reason).pipe(
               Match.discriminatorsExhaustive('kind')({
                 emptyTitle: () => 'Give the event a title.',
-                noType: () => 'Add a type first: every event belongs to one.',
+                noType: () =>
+                  'Add a calendar first: every event belongs to one.',
                 titleTooLong: ({ max }) =>
                   `A title has at most ${max} characters.`,
                 noDuration: () => 'An event lasts at least a minute.',

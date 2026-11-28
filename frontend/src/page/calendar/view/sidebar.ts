@@ -86,7 +86,7 @@ export const sidebarView = (
               h.Id(typesHeadingId),
               h.Class('px-2 pt-1 text-xs font-medium text-muted-foreground'),
             ],
-            ['Types'],
+            ['Calendars'],
           ),
           isDrawerOpen
             ? button(
@@ -94,7 +94,10 @@ export const sidebarView = (
                   onClick: Message.ClickedCloseDrawer(),
                   variant: 'ghost',
                   size: 'icon-sm',
-                  attributes: [h.Id(drawerCloseId), h.AriaLabel('Close types')],
+                  attributes: [
+                    h.Id(drawerCloseId),
+                    h.AriaLabel('Close calendars'),
+                  ],
                 },
                 icon(h, X),
                 h,
@@ -183,7 +186,10 @@ const typeListView = (
 ): Html =>
   Array.match(types, {
     onEmpty: () =>
-      h.p([h.Class('px-2 text-sm text-muted-foreground')], ['No types yet.']),
+      h.p(
+        [h.Class('px-2 text-sm text-muted-foreground')],
+        ['No calendars yet.'],
+      ),
     onNonEmpty: nonEmpty =>
       h.ul(
         [h.AriaLabelledBy(typesHeadingId), h.Class('flex flex-col')],
@@ -421,9 +427,12 @@ const renameFieldView = (
           size: 'icon-xs',
           attributes: [
             h.AriaLabel('Cancel rename'),
-            // NOTE: on pointerdown, before the field loses focus and leaving it would save.
-            h.OnPointerDown((_pointerType, button) =>
-              button === 0
+            // NOTE: a mouse cancels on pointerdown, before the field loses focus and leaving it would
+            // save (WebKit never focuses a clicked button). A finger waits for the click: the X takes
+            // focus inside the form, and cancelling on pointerdown swapped the name button in under
+            // the finger, which then took the click and opened the rename again.
+            h.OnPointerDown((pointerType, button) =>
+              pointerType === 'mouse' && button === 0
                 ? Option.some(Message.ClickedCancelRename())
                 : Option.none(),
             ),
@@ -489,7 +498,7 @@ const newTypeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const isRefused = Adding.guards.Failed(model.adding)
   return h.form(
     [
-      h.AriaLabel('Add a type'),
+      h.AriaLabel('Add a calendar'),
       h.Class('flex flex-col gap-1'),
       h.OnSubmit(Message.SubmittedNewType()),
     ],
@@ -500,11 +509,11 @@ const newTypeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
           input(
             {
               id: 'new-type-name',
-              label: 'New type name',
+              label: 'New calendar name',
               labelClass: 'sr-only',
               wrapperClass: 'min-w-0 flex-1',
               value: model.newName,
-              placeholder: 'New type',
+              placeholder: 'New calendar',
               isReadOnly: isSaving,
               isInvalid: isRefused,
               onInput: value => Message.UpdatedNewName({ value }),
@@ -522,7 +531,7 @@ const newTypeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
               variant: 'ghost',
               size: 'icon',
               isDisabled: isSaving,
-              attributes: [h.AriaLabel('Add type')],
+              attributes: [h.AriaLabel('Add calendar')],
             },
             icon(h, Plus),
             h,
