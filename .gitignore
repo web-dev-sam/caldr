@@ -14,3 +14,6 @@ dist
 # Foldkit source and its skills, made by `just foldkit-source`
 /frontend/repos/
 /.omp/skills/foldkit-*
+
+# Python bytecode from scripts/android-drive and design/icons/generate.py
+__pycache__/
