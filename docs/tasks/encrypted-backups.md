@@ -49,7 +49,19 @@ Written 2026-11-28 from a conversation with the owner. Ready: the owner approved
 
 ## Status
 
-Nothing done yet.
+- Slice 1 done: `a65fb30` (two security reviews, blockers fixed; `just check`, `just check-head`,
+  `just sync-check`). Records: `2026-11-28-backups-live-in-a-crate-of-their-own-on-age`,
+  `2026-11-28-the-backup-key-is-shown-as-bip39-words-of-the-age`,
+  `2026-11-28-backup-files-are-named-by-their-utc-minute-and-rot`.
+- For slice 2, from the reviews:
+  - A paired device can replace the backup key or the backup device in the synced calendar. Owner's
+    decision pending: the backup device remembers the key it last used and asks before using a new one.
+  - Read a picked file's size (`MAX_BACKUP_SIZE`) before reading it; lock the store before the device
+    when calling `start_from`.
+  - The "key made, not saved" reminder state is not stored yet.
+  - The pairing snapshot on the device showing the code runs inside the other side's 10 s handshake; a
+    hung backup folder could time pairing out.
+- Slices 2 to 4 remain.
 
 ## Slices
 
