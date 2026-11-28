@@ -126,7 +126,7 @@ emu shell cmd uimode night no >/dev/null
 started_at=$(now_ms)
 # `adb shell` hands one command line to the emulator's shell: the quotes keep the link's `&` in it.
 emu shell am start -W -n "$package/$activity" --es route /devices --es scan "'$uri'" >/dev/null
-emulator 'expect Allow caldr to find, connect to' 'tap Allow' 'expect-permission ACCESS_LOCAL_NETWORK granted' \
+emulator 'expect to find, connect to' 'tap Allow' 'expect-permission ACCESS_LOCAL_NETWORK granted' \
     "expect $name"
 wait_until 30 paired || fail "the emulator did not take the desktop's calendar within 30 s of its start: $(cat "$work/compare.txt" 2>/dev/null); the emulator's log: $(emu logcat -d -s RustStdoutStderr | grep 'caldr sync' | tail -5)"
 pairing_ms=$(($(now_ms) - started_at))
