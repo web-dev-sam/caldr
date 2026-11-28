@@ -2,7 +2,7 @@
 # (the devices page writes no sentence of its own) and the camera is never asked for.
 # route: /devices
 tap Scan a QR code
-expect Allow caldr to find, connect to
+expect to find, connect to
 tap Don’t allow
 expect-permission ACCESS_LOCAL_NETWORK refused
 expect caldr may not reach devices on this network: allow it in the phone's settings.

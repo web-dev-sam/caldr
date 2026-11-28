@@ -1,0 +1,7 @@
+{
+  "default": "caldr.png",
+  "bg_color": "#FFFFFF",
+  "android_fg": "caldr-foreground.png",
+  "android_fg_scale": 100,
+  "android_monochrome": "caldr-monochrome.png"
+}

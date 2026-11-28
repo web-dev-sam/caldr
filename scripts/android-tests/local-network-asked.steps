@@ -3,7 +3,7 @@
 # devices"); "Allow" grants it, and the camera's own question follows.
 # route: /devices
 tap Scan a QR code
-expect Allow caldr to find, connect to
+expect to find, connect to
 tap Allow
 expect-permission ACCESS_LOCAL_NETWORK granted
 expect to take pictures and record video

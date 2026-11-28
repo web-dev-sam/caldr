@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by `design/icons/generate.py app`, outside what `tauri android init` generates: restore it after a re-init (rerun the script).
+     The debug APK's adaptive icon: the dev tile under the dev foreground. -->
+<resources>
+  <color name="ic_launcher_background">#5B3FF0</color>
+</resources>
