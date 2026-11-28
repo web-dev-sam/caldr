@@ -7,7 +7,7 @@ import { icon } from '@/lib/icons'
 
 import { type BackupStatus } from '../../backend'
 import { refusalClass, sectionHeadingClass } from './classes'
-import { wordsHeadingId } from './command'
+import { confirmMakeKeyId, makeKeyButtonId, wordsHeadingId } from './command'
 import { Message } from './message'
 import { Change, Copy, NewKey, Save } from './model'
 
@@ -26,6 +26,7 @@ export const keyView = (
         onClick: Message.ClickedMakeKey(),
         isDisabled: isMaking || Change.guards.Saving(change),
         variant,
+        attributes: [h.Id(makeKeyButtonId)],
       },
       label,
       h,
@@ -65,13 +66,52 @@ export const keyView = (
         ['Backup key'],
       ),
       h.p([h.Class('text-sm')], [text]),
-      h.div([h.Class('flex flex-wrap gap-2')], actions),
+      NewKey.guards.Confirming(newKey)
+        ? confirmView(h)
+        : h.div([h.Class('flex flex-wrap gap-2')], actions),
       NewKey.guards.Failed(newKey)
         ? h.p([h.Role('alert'), h.Class(refusalClass)], [newKey.reason])
         : h.empty,
     ],
   )
 }
+
+/** "Make a new key" while a key exists asks first, in place of the key's buttons. */
+const confirmView = (h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [
+      h.Class(
+        'flex flex-col gap-3 rounded-md border border-border bg-muted/40 p-3',
+      ),
+    ],
+    [
+      h.p(
+        [
+          h.Id(confirmMakeKeyId),
+          h.Tabindex(-1),
+          h.Class('text-sm outline-none'),
+        ],
+        [
+          "A new key replaces the current one on every device. Your saved words won't open new backups.",
+        ],
+      ),
+      h.div(
+        [h.Class('flex flex-wrap gap-2')],
+        [
+          button(
+            { onClick: Message.ConfirmedMakeKey(), variant: 'default' },
+            'Make a new key',
+            h,
+          ),
+          button(
+            { onClick: Message.ClickedCancelMakeKey(), variant: 'outline' },
+            'Cancel',
+            h,
+          ),
+        ],
+      ),
+    ],
+  )
 
 /** A new key's 24 words, numbered, to write down or keep; Copy, Save as file, and "I saved it",
  *  after which they are gone. The numbers are left out of a selection. */

@@ -17,5 +17,7 @@ export const Model = Schema.Struct({
   transfer: Transfer.Model,
   /** Kept for as long as the app runs: the top bar shows sync on every page. */
   devices: Devices.Model,
+  /** Kept for as long as the app runs: a dismissed notice stays dismissed this session. */
+  backupNotice: Backups.Notice.Model,
 })
 export type Model = typeof Model.Type

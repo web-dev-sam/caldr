@@ -28,6 +28,8 @@ export const Message = defineMessageUnion({
   ClickedRetryLoadBackupStatus: {},
 
   ClickedMakeKey: {},
+  ConfirmedMakeKey: {},
+  ClickedCancelMakeKey: {},
   SucceededMakeBackupKey: {
     ...changed,
     words: SecretWords,

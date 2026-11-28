@@ -170,6 +170,39 @@ describe('view', () => {
     )
   })
 
+  test('"Make a new key" while a key exists asks first, in place; Cancel keeps the key', () => {
+    const asked =
+      "A new key replaces the current one on every device. Your saved words won't open new backups."
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      click(role('button', { name: 'Make a new key' })),
+      Command.expectExact(Focus({ elementId: 'confirm-new-backup-key' })),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(text(asked)).toExist(),
+      expect(role('dialog')).not.toExist(),
+      click(role('button', { name: 'Cancel' })),
+      Command.expectExact(Focus({ elementId: 'make-backup-key' })),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(text(asked)).not.toExist(),
+      click(role('button', { name: 'Make a new key' })),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      click(role('button', { name: 'Make a new key' })),
+      Command.expectExact(MakeBackupKey({ request: 1 })),
+      Command.resolve(
+        MakeBackupKey,
+        Message.SucceededMakeBackupKey({
+          request: 1,
+          status: notSaved,
+          now,
+          ...newKey,
+        }),
+      ),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(role('heading', { name: 'Your backup key' })).toExist(),
+    )
+  })
+
   test('a key that could not be made says why', () => {
     scene(
       { update, view: sceneView },
@@ -521,7 +554,7 @@ describe('restore', () => {
           name: `Backup of ${madeAtText(preview.madeAt ?? '')}`,
         }),
       ).toExist(),
-      expect(text('2 types, 14 events.')).toExist(),
+      expect(text('2 calendars, 14 events.')).toExist(),
       expect(role('button', { name: 'Start from this backup' })).not.toExist(),
       click(role('button', { name: "Bring back what's missing" })),
       expect(role('button', { name: 'Cancel' })).toBeDisabled(),
@@ -542,7 +575,9 @@ describe('restore', () => {
           now,
         }),
       ),
-      expect(role('status')).toHaveText('Brought back 0 types and 3 events.'),
+      expect(role('status')).toHaveText(
+        'Brought back 0 calendars and 3 events.',
+      ),
     )
   })
 

@@ -65,10 +65,13 @@ export const Save = defineTaggedUnion({
 })
 export type Save = typeof Save.Type
 
-/** A new key: being made, then its words shown until "I saved it" or the page is left; they live
- *  nowhere else. `publicKey` names the key "I saved it" marks. */
+/** A new key: asked about first while a key exists (it replaces that one), being made, then its
+ *  words shown until "I saved it" or the page is left; they live nowhere else. `publicKey` names
+ *  the key "I saved it" marks. */
 export const NewKey = defineTaggedUnion({
   Idle: {},
+  /** "Make a new key" pressed while a key exists: the page asks first, in place. */
+  Confirming: {},
   /** Numbered: the answer to an earlier make (another visit) is not this one's. */
   Making: { request: Schema.Number },
   Shown: {

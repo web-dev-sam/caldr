@@ -16,7 +16,9 @@ import {
   SetBackupDevice,
   SetKeepCopies,
   UseNewBackupKey,
+  confirmMakeKeyId,
   headingId,
+  makeKeyButtonId,
   wordsHeadingId,
 } from './command'
 import { Message, type OutMessage } from './message'
@@ -140,6 +142,24 @@ const refuseChange = (
   { request, reason }: { request: number; reason: string },
 ): UpdateReturn => endChange(model, request, Change.Failed({ reason }))
 
+/** Nothing else in flight: no key being made or shown, no change being saved. */
+const canMake = (model: Model): boolean =>
+  !NewKey.guards.Making(model.newKey) &&
+  !NewKey.guards.Shown(model.newKey) &&
+  !Change.guards.Saving(model.change)
+
+/** Asks Rust for a new key, as the latest status request. */
+const makeKey = (model: Model): UpdateReturn => {
+  const request = LatestRequest.next(model.statusRequest)
+  return {
+    model: modifyFields(model, {
+      statusRequest: () => request,
+      newKey: () => NewKey.Making({ request }),
+    }),
+    commands: [MakeBackupKey({ request })],
+  }
+}
+
 /** Whether `request` answers the make shown as being made now. */
 const isMakeAnswer = (newKey: NewKey, request: number): boolean =>
   NewKey.guards.Making(newKey) &&
@@ -182,22 +202,33 @@ export const update = (model: Model, message: Message) =>
         load(modifyFields(model, { status: () => StatusData.Loading() })),
 
       ClickedMakeKey: () => {
-        if (
-          NewKey.guards.Making(model.newKey) ||
-          NewKey.guards.Shown(model.newKey) ||
-          Change.guards.Saving(model.change)
-        ) {
+        if (!canMake(model)) {
           return { model }
         }
-        const request = LatestRequest.next(model.statusRequest)
-        return {
-          model: modifyFields(model, {
-            statusRequest: () => request,
-            newKey: () => NewKey.Making({ request }),
-          }),
-          commands: [MakeBackupKey({ request })],
-        }
+        const hasKey = Option.exists(
+          AsyncData.getData(model.status),
+          status => status.key !== 'none',
+        )
+        return hasKey
+          ? {
+              model: modifyFields(model, { newKey: () => NewKey.Confirming() }),
+              commands: [Focus({ elementId: confirmMakeKeyId })],
+            }
+          : makeKey(model)
       },
+
+      ConfirmedMakeKey: () =>
+        NewKey.guards.Confirming(model.newKey) && canMake(model)
+          ? makeKey(model)
+          : { model },
+
+      ClickedCancelMakeKey: () =>
+        NewKey.guards.Confirming(model.newKey)
+          ? {
+              model: modifyFields(model, { newKey: () => NewKey.Idle() }),
+              commands: [Focus({ elementId: makeKeyButtonId })],
+            }
+          : { model },
 
       // NOTE: the words land only on the page that asked for them, from the make it shows.
       SucceededMakeBackupKey: ({ words, fileText, publicKey, ...answer }) =>

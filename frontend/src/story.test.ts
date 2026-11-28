@@ -28,6 +28,7 @@ const at = (route: AppRoute): Model => ({
   backups: Backups.init().model,
   transfer: Transfer.init().model,
   devices: Devices.init().model,
+  backupNotice: Backups.Notice.init().model,
 })
 
 const url = (path: string) =>
@@ -205,6 +206,7 @@ describe('update', () => {
         settings: Settings.init().model,
         transfer: Transfer.init().model,
         devices: Devices.init().model,
+        backupNotice: Backups.Notice.init().model,
       }),
       message(
         calendarMessage(
@@ -289,6 +291,7 @@ describe('update', () => {
         backups: Backups.init().model,
         transfer: Transfer.init().model,
         devices: Devices.init().model,
+        backupNotice: Backups.Notice.init().model,
       }),
       message(
         calendarMessage(
@@ -346,6 +349,7 @@ describe('update', () => {
         backups: Backups.init().model,
         transfer: Transfer.init().model,
         devices: Devices.init().model,
+        backupNotice: Backups.Notice.init().model,
       }),
       message(Message.ChangedUrl({ url: url('/week/2026-02-30') })),
       Command.expectNone(),
@@ -410,6 +414,14 @@ describe('update', () => {
         [
           Settings.LoadBackupStatus,
           Settings.Message.SettledLoadBackupStatus({
+            result: Result.fail('no'),
+          }),
+        ],
+        // NOTE: what was done on the page may change the calendar's backup notice.
+        [
+          Backups.Notice.LoadNoticeStatus,
+          Backups.Notice.Message.SettledLoadNoticeStatus({
+            request: 2,
             result: Result.fail('no'),
           }),
         ],

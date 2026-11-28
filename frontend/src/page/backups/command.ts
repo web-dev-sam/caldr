@@ -26,6 +26,8 @@ import { Secret, SecretWords } from './model'
 
 export const headingId = 'backups-heading'
 export const wordsHeadingId = 'backup-words-heading'
+export const makeKeyButtonId = 'make-backup-key'
+export const confirmMakeKeyId = 'confirm-new-backup-key'
 export const keyInputId = 'restore-key'
 export const previewHeadingId = 'restore-preview'
 export const chooseBackupFileButtonId = 'choose-backup-file'

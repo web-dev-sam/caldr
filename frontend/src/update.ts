@@ -156,6 +156,22 @@ const foldBackups = Update.foldChild({
   }),
 })
 
+const foldBackupNotice = Update.foldChild({
+  update: Backups.Notice.update,
+  read: (model: Model) => Option.some(model.backupNotice),
+  write: (model, nextNotice) =>
+    modifyFields(model, { backupNotice: () => nextNotice }),
+  toParentMessage: message => Message.GotBackupNoticeMessage({ message }),
+})
+
+/** The backups page left: what was done there (a key saved or made) may change the notice. */
+const reloadBackupNotice = (model: Model): UpdateReturn =>
+  Update.foldChildInit(Backups.Notice.reload(model.backupNotice), {
+    toParentModel: backupNotice =>
+      modifyFields(model, { backupNotice: () => backupNotice }),
+    toParentMessage: message => Message.GotBackupNoticeMessage({ message }),
+  })
+
 const foldDevices = Update.foldChild({
   update: Devices.update,
   read: (model: Model) => Option.some(model.devices),
@@ -205,11 +221,12 @@ export const update = (model: Model, message: Message) =>
             : routed,
         }),
         // NOTE: a new key's words and a typed key leave with the page.
-        routed => ({
-          model: isLeavingBackups
-            ? modifyFields(routed, { backups: Backups.left })
-            : routed,
-        }),
+        routed =>
+          isLeavingBackups
+            ? reloadBackupNotice(
+                modifyFields(routed, { backups: Backups.left }),
+              )
+            : { model: routed },
         routed =>
           AppRoute.match<UpdateReturn>(nextRoute, {
             NotFound: () => ({ model: routed }),
@@ -229,6 +246,8 @@ export const update = (model: Model, message: Message) =>
     GotSettingsMessage: ({ message }) => foldSettings(model, message),
 
     GotBackupsMessage: ({ message }) => foldBackups(model, message),
+
+    GotBackupNoticeMessage: ({ message }) => foldBackupNotice(model, message),
 
     GotTransferMessage: ({ message }) => foldTransfer(model, message),
 

@@ -28,6 +28,7 @@ const at = (route: AppRoute): Model => ({
   backups: Backups.init().model,
   transfer: Transfer.init().model,
   devices: Devices.init().model,
+  backupNotice: Backups.Notice.init().model,
 })
 
 describe('app', () => {
@@ -184,6 +185,28 @@ describe('app', () => {
             ] as const,
         ),
       ),
+    )
+  })
+
+  test('a backup key not saved shows a line above the calendar that leads to the backups', () => {
+    const home = at(AppRoute.Home())
+    scene(
+      { update, view },
+      given({
+        ...home,
+        backupNotice: {
+          ...home.backupNotice,
+          maybeKind: Option.some('notSaved'),
+        },
+      }),
+      expect(
+        text("Save your backup key: without it backups can't be read."),
+      ).toExist(),
+      expect(role('link', { name: 'Open backups' })).toHaveAttr(
+        'href',
+        '/backups',
+      ),
+      expect(role('button', { name: 'New event' })).toExist(),
     )
   })
 })

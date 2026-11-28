@@ -31,15 +31,24 @@ export const init: Runtime.RoutingApplicationInit<Model, Message> = (
         ? transferInit
         : { model: transferInit.model },
       devices: Devices.init(),
+      backupNotice: Backups.Notice.init(),
     },
     {
-      toParentModel: ({ calendar, settings, backups, transfer, devices }) => ({
+      toParentModel: ({
+        calendar,
+        settings,
+        backups,
+        transfer,
+        devices,
+        backupNotice,
+      }) => ({
         route,
         calendar,
         settings,
         backups,
         transfer,
         devices,
+        backupNotice,
       }),
       folds: {
         calendar: {
@@ -56,6 +65,10 @@ export const init: Runtime.RoutingApplicationInit<Model, Message> = (
         },
         devices: {
           toParentMessage: message => Message.GotDevicesMessage({ message }),
+        },
+        backupNotice: {
+          toParentMessage: message =>
+            Message.GotBackupNoticeMessage({ message }),
         },
       },
     },

@@ -50,10 +50,10 @@ export const restoreView = (restore: Restore, h: HtmlBuilder<Message>): Html =>
                 [h.Role('status'), h.Class('text-sm')],
                 [
                   mode === 'startFrom'
-                    ? `The calendar now holds this backup: ${counted(types, 'type')}, ${counted(events, 'event')}.`
+                    ? `The calendar now holds this backup: ${counted(types, 'calendar')}, ${counted(events, 'event')}.`
                     : types + events === 0
                       ? 'Nothing was missing: the calendar has everything this backup holds.'
-                      : `Brought back ${counted(types, 'type')} and ${counted(events, 'event')}.`,
+                      : `Brought back ${counted(types, 'calendar')} and ${counted(events, 'event')}.`,
                 ],
               ),
               chooseView(false, h),
@@ -222,7 +222,7 @@ const previewView = (
           h.p(
             [h.Class('text-sm')],
             [
-              `${counted(preview.types, 'type')}, ${counted(preview.events, 'event')}.`,
+              `${counted(preview.types, 'calendar')}, ${counted(preview.events, 'event')}.`,
             ],
           ),
         ],

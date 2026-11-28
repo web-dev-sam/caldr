@@ -15,20 +15,39 @@ import {
 // VIEW
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
+  // NOTE: the calendar always sits in the same column, the backup notice above it or not, so it
+  // is never built afresh when the notice comes or goes; it takes the column's height that is left.
   const calendar = (): Document => ({
     title: 'caldr',
-    body: h.submodel({
-      slotId: 'calendar',
-      model: model.calendar,
-      view: Calendar.view,
-      viewInputs: {
-        settingsHref: settingsRouter(),
-        transferHref: transferRouter(),
-        devicesHref: devicesRouter(),
-        maybeSync: Devices.indicatorOf(model.devices),
-      },
-      toParentMessage: message => Message.GotCalendarMessage({ message }),
-    }),
+    body: h.div(
+      [
+        h.Class(
+          'flex h-safe flex-col [&>:last-child]:h-auto [&>:last-child]:min-h-0 [&>:last-child]:flex-1',
+        ),
+      ],
+      [
+        h.submodel({
+          slotId: 'backup-notice',
+          model: model.backupNotice,
+          view: Backups.Notice.view,
+          viewInputs: { backupsHref: backupsRouter() },
+          toParentMessage: message =>
+            Message.GotBackupNoticeMessage({ message }),
+        }),
+        h.submodel({
+          slotId: 'calendar',
+          model: model.calendar,
+          view: Calendar.view,
+          viewInputs: {
+            settingsHref: settingsRouter(),
+            transferHref: transferRouter(),
+            devicesHref: devicesRouter(),
+            maybeSync: Devices.indicatorOf(model.devices),
+          },
+          toParentMessage: message => Message.GotCalendarMessage({ message }),
+        }),
+      ],
+    ),
   })
   return AppRoute.match<Document>(model.route, {
     Home: calendar,

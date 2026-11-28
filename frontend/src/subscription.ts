@@ -12,6 +12,10 @@ import { AppRoute } from './route'
  *  here, while the backups page is; what another device changed, files dropped on the window and
  *  sync's status, on every page. */
 export const subscriptions = Subscription.aggregate(
+  Subscription.lift(Backups.Notice.subscriptions)<Model, Message>({
+    read: model => Option.some(model.backupNotice),
+    toParentMessage: message => Message.GotBackupNoticeMessage({ message }),
+  }),
   Subscription.lift(Calendar.subscriptions)<Model, Message>({
     read: model => Option.some(model.calendar),
     when: ({ route }) =>

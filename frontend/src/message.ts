@@ -14,6 +14,7 @@ export const Message = defineMessageUnion({
   GotCalendarMessage: { message: Calendar.Message },
   GotSettingsMessage: { message: Settings.Message },
   GotBackupsMessage: { message: Backups.Message },
+  GotBackupNoticeMessage: { message: Backups.Notice.Message },
   GotTransferMessage: { message: Transfer.Message },
   GotDevicesMessage: { message: Devices.Message },
 })
