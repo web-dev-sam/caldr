@@ -8,6 +8,10 @@ it waits until caldr's page shows text. `#` starts a comment line. Coordinates a
     tap <x> <y> | tap <text>          a tap at a point, or in the middle of what shows <text>
     longpress <x> <y> | <text>        a finger held for a second, then lifted
     swipe <x1> <y1> <x2> <y2> [ms]    a fling from the first point to the second (default 300 ms)
+    reveal <text>                     scrolls caldr's page with slow drags (up to 6, the screen held still
+                                      between them) until the node showing <text> is on screen with
+                                      nothing of the page over it (as expect-clear), or fails; use it
+                                      before tapping what a sheet or page may hold below its bars
     drag <x1> <y1> <x2> <y2>          a long press at the first point, then moved to the second and lifted
     type <text>                       types the rest of the line into what has focus (ASCII)
     key <name>                        a key press: BACK, ENTER, DEL, TAB, ESCAPE (Android's KEYCODE_ names);
@@ -78,6 +82,9 @@ HOLD_SECONDS = 1.0
 # A text caret's height in pixel rows, with room (about 60 at the `caldr` AVD's 420 dpi).
 CARET_ROWS = 80
 DRAG_STEPS = 10
+# reveal's drags: how many at most, and each one's length in time (slow enough not to fling).
+REVEAL_SWIPES = 6
+REVEAL_MS = 500
 # How caldr's haptic tick shows in `dumpsys vibrator_manager` (HapticFeedbackConstants.CLOCK_TICK).
 TICK_REASON = "performHapticFeedback(constant=4)"
 # The emulator's Download folder, as the shell and MediaStore name it.
@@ -239,27 +246,34 @@ def overlap(first, second):
     return first[0] < second[2] and second[0] < first[2] and first[1] < second[3] and second[1] < first[3]
 
 
+def under(found, text):
+    """The node showing `text` (showing exactly `text` first, of those the one with focus) and the first
+    later node of caldr's page outside it that overlaps it (painted over it), or None for either."""
+    shown = [i for i, node in enumerate(found) if shows(node, text) and visible(node)]
+    exact = [i for i in shown if text in (found[i].text, found[i].description)]
+    focused = [i for i in exact if found[i].focused]
+    if not shown:
+        return None, None
+    index = (focused or exact or shown)[0]
+    target = found[index]
+    over = [
+        node
+        for node in found[index + 1 + target.inner :]
+        if node.package == PACKAGE and visible(node) and overlap(node.bounds, target.bounds)
+    ]
+    return target, (over[0] if over else None)
+
+
 def clear(text, timeout=EXPECT_SECONDS):
     """Waits up to `timeout` until the node showing `text` (showing exactly `text` first, of those
     the one with focus) has no later node outside it overlapping it: the page paints those over it."""
     settle()
     deadline = time.monotonic() + timeout
     while True:
-        found = nodes() or []
-        shown = [i for i, node in enumerate(found) if shows(node, text) and visible(node)]
-        exact = [i for i in shown if text in (found[i].text, found[i].description)]
-        focused = [i for i in exact if found[i].focused]
-        if shown:
-            index = (focused or exact or shown)[0]
-            target = found[index]
-            over = [
-                node
-                for node in found[index + 1 + target.inner :]
-                if node.package == PACKAGE and visible(node) and overlap(node.bounds, target.bounds)
-            ]
-            if not over:
-                return
-            cover = over[0]
+        target, cover = under(nodes() or [], text)
+        if target and not cover:
+            return
+        if target:
             why = f"{text!r} at {list(target.bounds)} lies under {cover.kind.rsplit('.', 1)[-1]} " + (
                 f"{(cover.text or cover.description)!r} " if cover.text or cover.description else ""
             ) + f"at {list(cover.bounds)}"
@@ -268,6 +282,25 @@ def clear(text, timeout=EXPECT_SECONDS):
         if time.monotonic() >= deadline:
             raise StepFailed(why)
         time.sleep(0.3)
+
+
+def reveal(text, swipes=REVEAL_SWIPES):
+    """Scrolls caldr's page until the node showing `text` is on screen with nothing of the page over
+    it: a slow drag (no fling) up when it is off screen or under something lower on screen (a bar at
+    the foot), down when under something higher (a bar at the top), settling between drags."""
+    for attempt in range(swipes + 1):
+        settle()
+        found = nodes() or []
+        target, cover = under(found, text)
+        if target and not cover:
+            return
+        if attempt == swipes:
+            break
+        height = max((node.bounds[3] for node in found if visible(node)), default=2400)
+        down = target is not None and cover.bounds[1] < target.bounds[1]
+        start, end = (height * 2 // 5, height * 3 // 5) if down else (height * 3 // 5, height * 2 // 5)
+        shell(f"input swipe 540 {start} 540 {end} {REVEAL_MS}")
+    raise StepFailed(f"{swipes} drags did not bring {text!r} into view with nothing over it")
 
 
 def point(args, step):
@@ -553,6 +586,10 @@ def run(step, rest):
         gone(rest)
     elif step == "expect-clear":
         clear(rest)
+    elif step == "reveal":
+        if not rest:
+            raise StepFailed("reveal needs a text")
+        reveal(rest)
     elif step == "expect-tick":
         ticked()
     elif step == "zone":
