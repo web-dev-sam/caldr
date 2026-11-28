@@ -1,4 +1,4 @@
-import { Array, Option } from 'effect'
+import { Array, Equal, Option } from 'effect'
 import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft, Download, FileUp } from 'lucide'
@@ -234,6 +234,7 @@ const exportView = (model: Model, h: HtmlBuilder<Message>): Html => {
         [icon(h, Download), 'Export everything'],
         h,
       ),
+      exportStatusView(model.export, Option.none(), h),
       AsyncData.matchData(model.types, {
         // NOTE: the list arrives in milliseconds; a loading line would only flicker.
         onEmpty: () => h.empty,
@@ -270,43 +271,72 @@ const exportView = (model: Model, h: HtmlBuilder<Message>): Html => {
                     'divide-y divide-border rounded-md border border-border',
                   ),
                 ],
-                some.map(kind =>
-                  h.keyed('li')(
-                    kind.id,
-                    [h.Class('flex items-center gap-2 px-3 py-1.5 text-sm')],
-                    [
-                      colorDot(kind, h),
-                      h.span([h.Class('min-w-0 flex-1 truncate')], [kind.name]),
-                      button(
-                        {
-                          onClick: Message.ClickedExport({
-                            maybeTypeId: Option.some(kind.id),
-                          }),
-                          isDisabled: isExporting,
-                          variant: 'ghost',
-                          size: 'sm',
-                          attributes: [h.AriaLabel(`Export ${kind.name}`)],
-                        },
-                        'Export',
-                        h,
-                      ),
-                    ],
-                  ),
-                ),
+                some.map(kind => typeRowView(kind, model.export, h)),
               ),
           }),
-      }),
-      Export.match(model.export, {
-        Idle: () => h.empty,
-        Exporting: () => h.empty,
-        Exported: ({ fileName }) =>
-          h.p(
-            [h.Role('status'), h.Class('text-sm text-muted-foreground')],
-            [`Saved ${fileName}.`],
-          ),
-        Failed: ({ reason }) =>
-          h.p([h.Role('alert'), h.Class('text-sm text-destructive')], [reason]),
       }),
     ],
   )
 }
+
+/** One type with its Export button, and what its export did under it. */
+const typeRowView = (
+  kind: Type,
+  state: Export,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.keyed('li')(
+    kind.id,
+    [h.Class('flex flex-col px-3 py-1.5 text-sm')],
+    [
+      h.div(
+        [h.Class('flex items-center gap-2')],
+        [
+          colorDot(kind, h),
+          h.span([h.Class('min-w-0 flex-1 truncate')], [kind.name]),
+          button(
+            {
+              onClick: Message.ClickedExport({
+                maybeTypeId: Option.some(kind.id),
+              }),
+              isDisabled: Export.guards.Exporting(state),
+              variant: 'ghost',
+              size: 'sm',
+              attributes: [h.AriaLabel(`Export ${kind.name}`)],
+            },
+            'Export',
+            h,
+          ),
+        ],
+      ),
+      exportStatusView(state, Option.some(kind.id), h),
+    ],
+  )
+
+/** What the export asked for by the button of `maybeTypeId` (`None`: "Export everything") did, shown
+ *  under that button; nothing under the others. */
+const exportStatusView = (
+  state: Export,
+  maybeTypeId: Option.Option<string>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Export.matchOrElse(
+    state,
+    {
+      Exported: exported =>
+        Equal.equals(exported.maybeTypeId, maybeTypeId)
+          ? h.p(
+              [h.Role('status'), h.Class('text-sm text-muted-foreground')],
+              [`Saved ${exported.fileName}.`],
+            )
+          : h.empty,
+      Failed: failed =>
+        Equal.equals(failed.maybeTypeId, maybeTypeId)
+          ? h.p(
+              [h.Role('alert'), h.Class('text-sm text-destructive')],
+              [failed.reason],
+            )
+          : h.empty,
+    },
+    () => h.empty,
+  )

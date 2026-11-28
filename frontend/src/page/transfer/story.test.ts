@@ -169,15 +169,29 @@ describe('update', () => {
       Command.expectExact(ExportTo({ maybeTypeId: Option.some(work.id) })),
       Command.resolve(
         ExportTo,
-        Message.SucceededExportTo({ maybeFileName: Option.some('Work.ics') }),
+        Message.SucceededExportTo({
+          maybeTypeId: Option.some(work.id),
+          maybeFileName: Option.some('Work.ics'),
+        }),
       ),
       model(model => {
-        expect(model.export).toEqual(Export.Exported({ fileName: 'Work.ics' }))
+        expect(model.export).toEqual(
+          Export.Exported({
+            maybeTypeId: Option.some(work.id),
+            fileName: 'Work.ics',
+          }),
+        )
       }),
       message(Message.ClickedExport({ maybeTypeId: Option.none() })),
+      model(model => {
+        expect(model.export).toEqual(Export.Exporting())
+      }),
       Command.resolve(
         ExportTo,
-        Message.SucceededExportTo({ maybeFileName: Option.none() }),
+        Message.SucceededExportTo({
+          maybeTypeId: Option.none(),
+          maybeFileName: Option.none(),
+        }),
       ),
       model(model => {
         expect(model.export).toEqual(Export.Idle())
@@ -191,15 +205,23 @@ describe('update', () => {
       update,
       given(shown),
       message(Message.ClickedExport({ maybeTypeId: Option.none() })),
-      Command.resolve(ExportTo, Message.FailedExportTo({ reason })),
+      Command.resolve(
+        ExportTo,
+        Message.FailedExportTo({ maybeTypeId: Option.none(), reason }),
+      ),
       model(model => {
-        expect(model.export).toEqual(Export.Failed({ reason }))
+        expect(model.export).toEqual(
+          Export.Failed({ maybeTypeId: Option.none(), reason }),
+        )
       }),
       message(Message.ClickedExport({ maybeTypeId: Option.none() })),
       Command.expectExact(ExportTo({ maybeTypeId: Option.none() })),
       Command.resolve(
         ExportTo,
-        Message.SucceededExportTo({ maybeFileName: Option.none() }),
+        Message.SucceededExportTo({
+          maybeTypeId: Option.none(),
+          maybeFileName: Option.none(),
+        }),
       ),
     )
   })

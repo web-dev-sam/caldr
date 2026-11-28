@@ -52,11 +52,12 @@ export const ExportTo = Command.define('ExportTo', {
     exportTo(Option.getOrNull(maybeTypeId)).pipe(
       Effect.map(fileName =>
         Message.SucceededExportTo({
+          maybeTypeId,
           maybeFileName: Option.fromNullishOr(fileName),
         }),
       ),
       Effect.catch(reason =>
-        Effect.succeed(Message.FailedExportTo({ reason })),
+        Effect.succeed(Message.FailedExportTo({ maybeTypeId, reason })),
       ),
     ),
 })

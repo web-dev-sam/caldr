@@ -410,6 +410,29 @@ describe('update', () => {
     )
   })
 
+  test('leaving the calendar puts its open drawer away, so it comes back with its page in reach', () => {
+    story(
+      update,
+      given(at(AppRoute.Calendar(week('2026-11-23')))),
+      message(calendarMessage(Calendar.Message.ClickedOpenDrawer())),
+      Command.resolve(
+        Calendar.FocusDrawerControl,
+        Calendar.Message.CompletedFocusDrawerControl(),
+      ),
+      model(model => {
+        expect(model.calendar.drawer).toEqual({ _tag: 'Open' })
+      }),
+      message(Message.ChangedUrl({ url: url(settingsRouter()) })),
+      model(model => {
+        expect(model.calendar.drawer).toEqual({ _tag: 'Closed' })
+      }),
+      Command.resolve(
+        Settings.LoadSettings,
+        Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
+      ),
+    )
+  })
+
   test('a file dropped on the calendar is imported on the import page', () => {
     const path = '/home/ana/you@gmail.com.zip'
     story(

@@ -19,8 +19,14 @@ export const Message = defineMessageUnion({
 
   /** `Some` type id exports that type, `None` every type. */
   ClickedExport: { maybeTypeId: Schema.Option(Schema.String) },
-  SucceededExportTo: { maybeFileName: Schema.Option(Schema.String) },
-  FailedExportTo: { reason: Schema.String },
+  SucceededExportTo: {
+    maybeTypeId: Schema.Option(Schema.String),
+    maybeFileName: Schema.Option(Schema.String),
+  },
+  FailedExportTo: {
+    maybeTypeId: Schema.Option(Schema.String),
+    reason: Schema.String,
+  },
 })
 export type Message = typeof Message.Type
 

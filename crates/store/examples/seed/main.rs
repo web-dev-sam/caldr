@@ -2,7 +2,14 @@
 //! like the app's own (`<data folder>/com.webry.caldr/caldr.automerge`), so the app started with
 //! `XDG_DATA_HOME=<data folder>` opens it. Dates are relative to today on the home (system) clock;
 //! `week` and `busy` place their events on this week's days, so a screenshot of `/` or
-//! `/week/<this Monday>` looks the same, but for today's mark, whatever day it is taken. Scenarios:
+//! `/week/<this Monday>` looks the same, but for today's mark, whatever day it is taken.
+//!
+//! Two overrides, for checks that must not depend on the day they run: `CALDR_SEED_WEEK=<a Monday>`
+//! puts `week` and `busy` in that week instead (the phone's steps files use a fixed week, so their
+//! routes and expected dates hold on any day), and `CALDR_SEED_NOW=<instant>` seeds as if at that
+//! instant (today, this week, and the reminders ahead of it), to rehearse a run on another day.
+//!
+//! Scenarios:
 //!
 //! - `empty`: nothing; the app's first start.
 //! - `week`: a varied week: overlaps, all-day and multi-day, a timed event across midnight, places,
@@ -97,7 +104,7 @@ pub struct Seed {
     pub home_name: TimeZoneName,
     pub now: Timestamp,
     pub today: Date,
-    /// This week's Monday.
+    /// This week's Monday, or the week `CALDR_SEED_WEEK` names.
     pub monday: Date,
     added: usize,
 }
@@ -109,15 +116,32 @@ impl Seed {
             Some(name) => (TimeZoneName::new(name), system.clone()),
             None => (TimeZoneName::new("UTC"), TimeZone::UTC),
         };
-        let now = Timestamp::now();
+        let now = match std::env::var("CALDR_SEED_NOW") {
+            Ok(now) => now
+                .parse::<Timestamp>()
+                .map_err(|error| format!("CALDR_SEED_NOW={now} is no instant: {error}"))?,
+            Err(_) => Timestamp::now(),
+        };
         let today = now.to_zoned(home.clone()).date();
+        let monday = match std::env::var("CALDR_SEED_WEEK") {
+            Ok(week) => {
+                let monday = week
+                    .parse::<Date>()
+                    .map_err(|error| format!("CALDR_SEED_WEEK={week} is no date: {error}"))?;
+                if monday.weekday() != Weekday::Monday {
+                    return Err(format!("CALDR_SEED_WEEK={week} is no Monday").into());
+                }
+                monday
+            }
+            Err(_) => GridView::Week.range(today, Weekday::Monday).first,
+        };
         Ok(Self {
             store: Store::open(document, SystemZones, now)?,
             home,
             home_name,
             now,
             today,
-            monday: GridView::Week.range(today, Weekday::Monday).first,
+            monday,
             added: 0,
         })
     }

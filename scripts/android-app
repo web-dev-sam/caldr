@@ -13,10 +13,31 @@ fresh_install() {
     [[ ${2:-} == ask ]] || emu shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 }
 
-# Seeds `just seed`'s scenario `$1` into the new folder `$2`, on the emulator's clock (Europe/Amsterdam),
-# so this week's events fall on the days the emulator shows.
+# Seeds `just seed`'s scenario `$1` into the new folder `$2`, on the emulator's zone (Europe/Amsterdam)
+# and as at the emulator's present instant (which a rehearsal moves, `move_clock`; this computer's
+# while the emulator is not up), so this week's events fall on the days the emulator shows; with `$3`
+# (a Monday), `week` and `busy` fall in that week instead, whatever the day.
 seed_folder() {
-    TZ=Europe/Amsterdam cargo run --quiet -p caldr-store --example seed -- "$1" "$2" >/dev/null
+    local now
+    now=$(emu shell date +%s 2>/dev/null | tr -d '\r' || true)
+    env TZ=Europe/Amsterdam CALDR_SEED_NOW="$(date -u -d "@${now:-$(date +%s)}" +%Y-%m-%dT%H:%M:%SZ)" \
+        ${3:+CALDR_SEED_WEEK="$3"} cargo run --quiet -p caldr-store --example seed -- "$1" "$2" >/dev/null
+}
+
+# The emulator's clock moved to day `$1` (YYYY-MM-DD) at this time of day on its zone, with automatic
+# time off so the network does not set it back: a run rehearsed on another day. `restore_clock` sets
+# the clock to this computer's time again and automatic time as it was.
+move_clock() {
+    local at
+    at=$(TZ=Europe/Amsterdam date -d "$1 $(TZ=Europe/Amsterdam date +%H:%M:%S)" +%s) || return
+    auto_time=$(emu shell settings get global auto_time | tr -d '\r')
+    emu shell settings put global auto_time 0
+    emu shell cmd alarm set-time "${at}000"
+}
+
+restore_clock() {
+    emu shell cmd alarm set-time "$(date +%s%3N)"
+    emu shell settings put global auto_time "${auto_time:-1}"
 }
 
 # The folder holding the calendar in data folder `$1`: laid out as `just seed` and the desktop app

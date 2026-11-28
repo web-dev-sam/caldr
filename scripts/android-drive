@@ -35,21 +35,42 @@ it waits until caldr's page shows text. `#` starts a comment line. Coordinates a
                                       waits up to 10 s until caldr holds Android's permission <name>
                                       (`POST_NOTIFICATIONS` is android.permission.POST_NOTIFICATIONS),
                                       or until a person has refused it, as `dumpsys package` says
+    push <file>                       copies the repository's <file> into the emulator's Download folder,
+                                      where the system's file picker finds it; fails if Download held a
+                                      file of that name when the steps began (it would be deleted after)
+    push <name>.zip <file>...         a zip of the repository's <file>s (each under its own name, at the
+                                      top, as Google's export holds them) into Download as <name>.zip
+    expect-opened <text>...           waits up to 10 s until an activity caldr started in another app since
+                                      the steps began (e.g. the maps app a `geo:` link opens) has an intent
+                                      showing each of the words, as `dumpsys activity activities` writes it
+                                      (`act=… dat=<the URI, encoded> … cmp=<package>/<activity>`, the app
+                                      Android resolved it to), or fails; then stops that app (never the
+                                      system's own: its UI, the permission question, the file picker, the
+                                      launcher), which brings caldr back to the front
+
+Files the steps pushed, and any other file new in Download when they end (an export saved there), are
+deleted after the last step, whether the steps passed or not. With an expect-opened among the steps,
+every other app (but the system's own) showing an activity caldr started is stopped before the first
+step (a link to an app left open by an earlier run would reach its old activity) and after the last.
 
 <text> is matched against the accessibility tree `uiautomator dump` gives, which includes the WebView's
 page: a node's text or its content description (an aria-label) containing <text>, case-sensitive. `tap
-<text>` waits for it as `expect` does, and prefers a node whose text or description is exactly <text>.
-On a failed step it prints the line and why, saves the screen to the `--fail` PNG, and exits 1."""
+<text>` waits for it as `expect` does, and prefers a node whose text or description is exactly <text>,
+and of those one nothing later on screen overlaps (the drawer over a page, not the page under it). On
+a failed step it prints the line and why, saves the screen to the `--fail` PNG, and exits 1."""
 
 import argparse
 import collections
+import functools
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ElementTree
+import zipfile
 
 EXPECT_SECONDS = 10.0
 READY_SECONDS = 60.0
@@ -59,6 +80,9 @@ CARET_ROWS = 80
 DRAG_STEPS = 10
 # How caldr's haptic tick shows in `dumpsys vibrator_manager` (HapticFeedbackConstants.CLOCK_TICK).
 TICK_REASON = "performHapticFeedback(constant=4)"
+# The emulator's Download folder, as the shell and MediaStore name it.
+DOWNLOADS = "/storage/emulated/0/Download"
+REPOSITORY = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 ADB = [os.environ.get("ADB", "adb"), "-s", os.environ["ANDROID_SERIAL"]]
 PACKAGE = os.environ["CALDR_PACKAGE"]
@@ -155,13 +179,25 @@ def visible(node):
 
 
 def find(text, timeout=EXPECT_SECONDS):
-    """The middle of the on-screen node showing `text`, waiting for it up to `timeout`."""
+    """The middle of the on-screen node showing `text`, waiting for it up to `timeout`: one showing
+    exactly `text` first, and of those one that no later node outside it overlaps (a drawer or a
+    dialog drawn over the page holds the one a finger reaches)."""
     deadline = time.monotonic() + timeout
     while True:
-        shown = [node for node in nodes() or [] if shows(node, text) and visible(node)]
+        found = nodes() or []
+        shown = [i for i, node in enumerate(found) if shows(node, text) and visible(node)]
         if shown:
-            exact = [node for node in shown if text in (node.text, node.description)]
-            left, top, right, bottom = (exact or shown)[0].bounds
+            exact = [i for i in shown if text in (found[i].text, found[i].description)]
+            candidates = exact or shown
+            uncovered = [
+                i
+                for i in candidates
+                if not any(
+                    visible(node) and overlap(node.bounds, found[i].bounds)
+                    for node in found[i + 1 + found[i].inner :]
+                )
+            ]
+            left, top, right, bottom = found[(uncovered or candidates)[0]].bounds
             return (left + right) // 2, (top + bottom) // 2
         if time.monotonic() >= deadline:
             raise StepFailed(f"nothing on screen shows {text!r}")
@@ -310,6 +346,136 @@ def ticked(timeout=EXPECT_SECONDS):
         time.sleep(0.3)
 
 
+# The names in Download when the steps began (once read), and those they pushed: what to delete when
+# they end.
+DOWNLOADS_AT_START = []
+PUSHED = set()
+
+
+def downloads():
+    """The names of the files in the emulator's Download folder."""
+    return {name for name in shell(f"ls -1 {DOWNLOADS}").decode(errors="replace").splitlines() if name}
+
+
+def push(args):
+    """`<file>` into Download under its own name, or `<name>.zip <file>...` zipped into it."""
+    if not args:
+        raise StepFailed("push needs a file of the repository, or <name>.zip and files")
+    name = args[0] if len(args) > 1 else os.path.basename(args[0])
+    files = args[1:] or args
+    if len(args) > 1 and not name.endswith(".zip"):
+        raise StepFailed("push with several files needs a <name>.zip first")
+    if not re.fullmatch(r"[\w@.+\-]+", name):
+        raise StepFailed(f"push can't name a file {name!r}: letters, digits and @.+-_ only")
+    if name in DOWNLOADS_AT_START[0]:
+        raise StepFailed(f"push: Download already holds {name}; delete it first")
+    paths = [os.path.join(REPOSITORY, file) for file in files]
+    for path in paths:
+        if not os.path.isfile(path):
+            raise StepFailed(f"push: no file {os.path.relpath(path, REPOSITORY)} in the repository")
+    with tempfile.TemporaryDirectory() as folder:
+        source = paths[0]
+        if len(args) > 1:
+            source = os.path.join(folder, name)
+            with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+                for path in paths:
+                    archive.write(path, os.path.basename(path))
+        PUSHED.add(name)
+        adb("push", source, f"{DOWNLOADS}/{name}")
+
+
+def clean_downloads():
+    """Deletes what the steps pushed and any file new in Download since they began (nothing else when
+    the folder could not be read at the start or the end). Through MediaStore first: a file saved
+    through the picker is indexed there, and a row left behind would still show it in the picker, or
+    turn the next `caldr.zip` into `caldr (1).zip`."""
+    new = set()
+    try:
+        if DOWNLOADS_AT_START:
+            new = downloads() - DOWNLOADS_AT_START[0]
+    except StepFailed as failure:
+        print(f"android-drive: couldn't read the Download folder, deleting only what was pushed: {failure}", file=sys.stderr)
+    for name in sorted(PUSHED | new):
+        path = f"{DOWNLOADS}/{name}"
+        where = "_data='{}'".format(path.replace("'", "''"))
+        adb("shell", f"content delete --uri content://media/external/file --where {shlex.quote(where)}", check=False)
+        adb("shell", f"rm -f {shlex.quote(path)}", check=False)
+
+
+# The activities an expect-opened counted.
+OPENED_SEEN = set()
+
+
+def opened():
+    """The activities caldr started, as `dumpsys activity activities` lists them (top first): each
+    record (`ActivityRecord{<id> u0 <package>/<activity> t<task>}`) with its intent line."""
+    found, record, launcher = [], "", ""
+    for line in shell("dumpsys activity activities").decode(errors="replace").splitlines():
+        line = line.strip()
+        if line.startswith("* Hist"):
+            record, launcher = line.split(": ", 1)[-1], ""
+        elif line.startswith("launchedFromUid="):
+            match = re.search(r"launchedFromPackage=(\S+)", line)
+            launcher = match.group(1) if match else ""
+        elif line.startswith("Intent {") and record and launcher == PACKAGE:
+            found.append((record, line))
+            record = ""
+    return found
+
+
+def package_of(record):
+    match = re.search(r" u\d+ ([^/\s]+)/", record)
+    return match.group(1) if match else PACKAGE
+
+
+@functools.cache
+def home():
+    """The launcher's package: the app answering the home screen's intent."""
+    answer = shell("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME")
+    return answer.decode(errors="replace").strip().splitlines()[-1].split("/")[0]
+
+
+def stoppable(package):
+    """An app caldr opened that the steps may stop: neither caldr nor the system's own (the system,
+    its UI, the permission question, the file picker, the launcher)."""
+    return (
+        package not in (PACKAGE, "android", "com.android.systemui", home())
+        and not package.endswith((".permissioncontroller", ".documentsui"))
+        and "launcher" not in package
+    )
+
+
+def stop_opened():
+    """Stops every other app showing an activity caldr started, unless it is the system's own.
+    Before the steps: what an earlier run left open, since a link to an app already open may reach
+    its old activity, whose intent line stays the old one. After them: what a failed step left in
+    front."""
+    for package in {package_of(record) for record, _ in opened()}:
+        if stoppable(package):
+            shell(f"am force-stop {package}")
+
+
+def expect_opened(words, timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until an activity caldr started, not counted before, has an intent
+    showing each of `words`; then stops its app, so caldr is in front again and the next link starts
+    a new activity."""
+    if not words:
+        raise StepFailed("expect-opened needs words of the intent, e.g. dat=geo: cmp=com.google.android.apps.maps/")
+    deadline = time.monotonic() + timeout
+    while True:
+        fresh = [(record, intent) for record, intent in opened() if record not in OPENED_SEEN]
+        for record, intent in fresh:
+            if all(word in intent for word in words):
+                OPENED_SEEN.add(record)
+                if stoppable(package_of(record)):
+                    shell(f"am force-stop {package_of(record)}")
+                return
+        if time.monotonic() >= deadline:
+            started = "; ".join(intent for _, intent in fresh) or "nothing"
+            raise StepFailed(f"no activity caldr started shows {' '.join(words)!r} (it started: {started})")
+        time.sleep(0.3)
+
+
 def ready():
     """Until caldr's page has painted text into the accessibility tree (the WebView's own node holds
     the page's title as soon as it loads), or Android asks for a permission in front of it (the
@@ -393,6 +559,10 @@ def run(step, rest):
         set_zone(rest)
     elif step == "expect-permission":
         permission(args)
+    elif step == "push":
+        push(args)
+    elif step == "expect-opened":
+        expect_opened(args)
     else:
         raise StepFailed(f"no step {step!r}")
 
@@ -405,9 +575,13 @@ def main():
     with open(options.steps) as steps:
         lines = [line.strip() for line in steps]
     number, line = 0, "(waiting for caldr's page)"
+    opens = any(line.startswith("expect-opened ") for line in lines)
     try:
+        DOWNLOADS_AT_START.append(downloads())
         if "expect-tick" in lines:
             TICKS_SEEN.update(ticks())
+        if opens:
+            stop_opened()
         ready()
         for number, line in enumerate(lines, start=1):
             if not line or line.startswith("#"):
@@ -431,6 +605,15 @@ def main():
                 shell(f"cmd alarm set-timezone {ZONE_AT_START[0]}")
             except Exception as failure:
                 print(f"android-drive: couldn't put the zone back to {ZONE_AT_START[0]}: {failure}", file=sys.stderr)
+        try:
+            clean_downloads()
+        except Exception as failure:
+            print(f"android-drive: couldn't clean up the Download folder: {failure}", file=sys.stderr)
+        if opens:
+            try:
+                stop_opened()
+            except Exception as failure:
+                print(f"android-drive: couldn't stop the apps caldr opened: {failure}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import {
   scene,
   text,
   withViewInputs,
+  within,
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
@@ -139,7 +140,7 @@ describe('view', () => {
     )
   })
 
-  test('exporting a type names the file it saved', () => {
+  test('an export names the file it saved under the button that asked for it', () => {
     scene(
       { update, view: sceneView },
       given(shown),
@@ -148,9 +149,24 @@ describe('view', () => {
       expect(role('button', { name: 'Export everything' })).toBeDisabled(),
       Command.resolve(
         ExportTo,
-        Message.SucceededExportTo({ maybeFileName: Option.some('Work.ics') }),
+        Message.SucceededExportTo({
+          maybeTypeId: Option.some(work.id),
+          maybeFileName: Option.some('Work.ics'),
+        }),
       ),
-      expect(role('status')).toHaveText('Saved Work.ics.'),
+      expect(within(role('list'), role('status'))).toHaveText(
+        'Saved Work.ics.',
+      ),
+      click(role('button', { name: 'Export everything' })),
+      Command.resolve(
+        ExportTo,
+        Message.SucceededExportTo({
+          maybeTypeId: Option.none(),
+          maybeFileName: Option.some('caldr.zip'),
+        }),
+      ),
+      expect(role('status')).toHaveText('Saved caldr.zip.'),
+      expect(within(role('list'), role('status'))).toBeAbsent(),
     )
   })
 
@@ -211,10 +227,26 @@ describe('view', () => {
       click(role('button', { name: 'Export everything' })),
       Command.resolve(
         ExportTo,
-        Message.FailedExportTo({ reason: "Couldn't save the file." }),
+        Message.FailedExportTo({
+          maybeTypeId: Option.none(),
+          reason: "Couldn't save the file.",
+        }),
       ),
       expect(role('alert')).toHaveText("Couldn't save the file."),
+      expect(within(role('list'), role('alert'))).toBeAbsent(),
       expect(role('button', { name: 'Export everything' })).toBeEnabled(),
+      click(role('button', { name: 'Export Work' })),
+      expect(role('alert')).toBeAbsent(),
+      Command.resolve(
+        ExportTo,
+        Message.FailedExportTo({
+          maybeTypeId: Option.some(work.id),
+          reason: "Couldn't save the file.",
+        }),
+      ),
+      expect(within(role('list'), role('alert'))).toHaveText(
+        "Couldn't save the file.",
+      ),
     )
   })
 

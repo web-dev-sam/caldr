@@ -90,7 +90,12 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
   sticky bar) (in the accessibility tree `uiautomator dump` gives, up to 10 s), `expect-tick` (one
   haptic tick no earlier `expect-tick` counted, in `dumpsys vibrator_manager`), `zone <IANA name>` (the
   phone's zone changed while caldr runs; the first zone comes back after the steps), `expect-permission
-  POST_NOTIFICATIONS granted | refused` (from `dumpsys package`). Every `shot` waits until
+  POST_NOTIFICATIONS granted | refused` (from `dumpsys package`), `push <file>` / `push <name>.zip
+  <file>...` (a repository file, or a zip of several, into the phone's Download folder for the system's
+  file picker; what the steps pushed or saved there is deleted after them), `expect-opened <word>...` (an
+  activity caldr started in another app, e.g. the maps app for a `geo:` link, has an intent with those
+  words, as `dumpsys activity activities` writes it: `dat=geo:… cmp=<package>/…`; that app is then
+  stopped, so caldr is in front again). Every `shot` waits until
   the screen is still (a blinking caret counts as still). The on-screen keyboard often does not show in
   a shot, though it is up: the page's layout above it shows where it is.
 - `--dark`: the system's night mode.
@@ -108,7 +113,12 @@ Keys reach the page only once it has focus, so use the touch path:
 A steps file with `expect` is a test: `just android-test` runs every `scripts/android-tests/*.steps` from a
 fresh install, `# scenario: week`, `# route: /…` and `# dark` comment lines on top choosing its start;
 `# ask-notifications` leaves the notifications permission ungranted, so caldr asks as on a person's phone
-(the steps answer: `tap Allow`). `expect` and `tap <text>` reach system dialogs too.
+(the steps answer: `tap Allow`). `expect` and `tap <text>` reach system dialogs and the file picker
+(DocumentsUI: `tap Show roots; tap Downloads; tap <file>`, `tap SAVE`) too. A test must hold on any
+day: `week` and `busy` are seeded into the week of Monday 2026-11-23 for steps files (`# week:
+<Monday>` changes it), so start a week test at `# route: /day/2026-11-23`, never at `/` (today);
+`CALDR_ANDROID_TEST_DAY=2026-12-09 just android-test` rehearses the suite on another day. `just
+android-shot` still seeds this week; `CALDR_SEED_WEEK=2026-11-23` before it replays a steps file.
 
 Look at every PNG you take, and fix what looks wrong.
 

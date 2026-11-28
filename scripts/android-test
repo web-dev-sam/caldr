@@ -4,10 +4,17 @@
 # `expect-no` and `expect-clear` make it a test; comment lines at its top choose where it starts:
 #
 #     # scenario: week          `just seed`'s scenario (default `empty`), seeded on the emulator's clock
-#     # route: /month/2026-11   the address caldr opens at (default `/`, today's day on a phone)
+#     # week: 2026-11-23        the Monday of the week `week` and `busy` fill (default 2026-11-23, the
+#                               same on any day, so routes and dates in the steps hold whenever they run)
+#     # route: /month/2026-11   the address caldr opens at (default `/`, today's day on a phone: steps
+#                               starting there must hold on any day)
 #     # dark                    the system's dark theme (light otherwise)
 #     # ask-notifications       the permission to show notifications not granted at install, so caldr
 #                               asks as on a person's fresh install (granted otherwise, no question)
+#
+# CALDR_ANDROID_TEST_DAY=<YYYY-MM-DD> rehearses the run on another day: the emulator's clock moves to
+# that day (this time of day, automatic time off) and the scenarios are seeded as on it; the clock
+# comes back after the last file.
 #
 # Starts the emulator unless it runs, builds the x86_64 debug APK when a source changed, then runs
 # every file from a fresh install with its scenario seeded. Prints one line per file, PASS or FAIL
@@ -26,6 +33,11 @@ if ((${#files[@]} == 0)); then
 fi
 
 scripts/emulator
+if [[ -n ${CALDR_ANDROID_TEST_DAY:-} ]]; then
+    move_clock "$CALDR_ANDROID_TEST_DAY"
+    trap restore_clock EXIT
+    echo "Rehearsing on $(emu shell date | tr -d '\r')"
+fi
 runs=$(mktemp -d /tmp/caldr-android-test.XXXXXX)
 apk=$(ANDROID_APK_LOG="$runs/build.log" scripts/android-apk)
 
@@ -46,7 +58,8 @@ for file in "${files[@]}"; do
     start=$SECONDS
     status=0
     {
-        seed_folder "$(header "$file" scenario | grep . || echo empty)" "$work/data" &&
+        seed_folder "$(header "$file" scenario | grep . || echo empty)" "$work/data" \
+            "$(header "$file" week | grep . || echo 2026-11-23)" &&
             fresh_install "$apk" "$([[ $(header "$file" ask-notifications) == true ]] && echo ask)" &&
             put_calendar "$(calendar_folder "$work/data")" &&
             launch "$(header "$file" route)" "$(header "$file" dark)" &&

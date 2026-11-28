@@ -39,8 +39,9 @@ network, with no server.
   known state, `just emulator-stop` stops it. `just android-shot [--dark] <png> [scenario | data folder]
   [route] [steps]` is `just shot` on it (1080x2400; `scripts/android-drive` steps: `tap`, `longpress`,
   `swipe`, `drag`, `type`, `key`, `wait`, `shot`, `expect`, `expect-announced`, `expect-no`, `expect-clear`,
-  `expect-tick`, `zone`, `expect-permission`). `just android-test` runs every steps file in `scripts/android-tests/` from a fresh
-  install: the gate for phone behaviour, minutes, so not in `just check`.
+  `expect-tick`, `zone`, `expect-permission`, `push`, `expect-opened`). `just android-test` runs every steps
+  file in `scripts/android-tests/` from a fresh install: the gate for phone behaviour, minutes, so not in
+  `just check`.
 - `just overnight <task file>...` starts an unattended orchestrator on the task files in order
   (`.omp/orchestrator.md`).
 - Once per clone and after a Foldkit upgrade: `just foldkit-source` (Foldkit's source and skills, pinned).

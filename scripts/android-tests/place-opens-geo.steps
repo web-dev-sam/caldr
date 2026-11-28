@@ -1,0 +1,18 @@
+# "Open in maps" with the system's maps (the default) hands Android a geo: link, which the phone's
+# maps app answers (Google Maps on the emulator's image): a place with coordinates as a pin with its
+# label, one without as a search for its label. The intent Android resolved is checked, not the map.
+# scenario: week
+# route: /day/2026-11-23
+tap Week
+tap Product conference
+swipe 540 1800 540 900
+tap Open in maps
+expect-opened act=android.intent.action.VIEW dat=geo:52.5065,13.2846?q=52.5065,13.2846(Messe%20Berlin%2C%20Messedamm%2022) cmp=com.google.android.apps.maps/
+expect-no Couldn't open the map.
+key BACK
+expect-no Edit event
+tap Quarterly planning with the whole product team
+swipe 540 1800 540 900
+tap Open in maps
+expect-opened act=android.intent.action.VIEW dat=geo:0,0?q=Room%204.12 cmp=com.google.android.apps.maps/
+expect-no Couldn't open the map.

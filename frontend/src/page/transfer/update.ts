@@ -110,18 +110,20 @@ export const update = (model: Model, message: Message) =>
               commands: [ExportTo({ maybeTypeId })],
             },
 
-      SucceededExportTo: ({ maybeFileName }) => ({
+      SucceededExportTo: ({ maybeTypeId, maybeFileName }) => ({
         model: modifyFields(model, {
           export: () =>
             Option.match(maybeFileName, {
               onNone: () => Export.Idle(),
-              onSome: fileName => Export.Exported({ fileName }),
+              onSome: fileName => Export.Exported({ maybeTypeId, fileName }),
             }),
         }),
       }),
 
-      FailedExportTo: ({ reason }) => ({
-        model: modifyFields(model, { export: () => Export.Failed({ reason }) }),
+      FailedExportTo: ({ maybeTypeId, reason }) => ({
+        model: modifyFields(model, {
+          export: () => Export.Failed({ maybeTypeId, reason }),
+        }),
       }),
     },
   )

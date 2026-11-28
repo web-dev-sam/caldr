@@ -170,3 +170,9 @@ type _HandledOnce = ExpectNone<
  *  are asked for again; an open draft and the Undo toast stay. */
 export const changedDocument = (model: Model): UpdateReturn =>
   withDraftLayout(Update.combine(model, [reloadTypes, refetch]))
+
+/** The calendar's page was left for another (settings, import and export, devices): an open drawer is
+ *  put away, so the calendar comes back with its page in reach, not under the drawer it was left
+ *  through. Nothing to focus: the calendar is not on screen. */
+export const left = (model: Model): Model =>
+  modifyFields(model, { drawer: () => Drawer.Closed() })

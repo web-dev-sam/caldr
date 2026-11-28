@@ -153,6 +153,8 @@ const leaveDevices = (model: Model): UpdateReturn =>
     toParentMessage: message => Message.GotDevicesMessage({ message }),
   })
 
+const isCalendarRoute = AppRoute.isAnyOf(['Home', 'Calendar', 'Month'])
+
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     ClickedLink: ({ request }) =>
@@ -172,8 +174,15 @@ export const update = (model: Model, message: Message) =>
       const isLeavingDevices =
         AppRoute.guards.Devices(model.route) &&
         !AppRoute.guards.Devices(nextRoute)
+      const isLeavingCalendar =
+        isCalendarRoute(model.route) && !isCalendarRoute(nextRoute)
       return Update.combine(modifyFields(model, { route: () => nextRoute }), [
         routed => (isLeavingDevices ? leaveDevices(routed) : { model: routed }),
+        routed => ({
+          model: isLeavingCalendar
+            ? modifyFields(routed, { calendar: Calendar.left })
+            : routed,
+        }),
         routed =>
           AppRoute.match<UpdateReturn>(nextRoute, {
             NotFound: () => ({ model: routed }),

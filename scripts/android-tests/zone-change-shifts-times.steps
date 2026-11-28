@@ -2,6 +2,7 @@
 # to the new zone's clock within seconds, and back when the zone changes back. Design review is at
 # 14:00 in Amsterdam, 08:00 in New York.
 # scenario: week
+# route: /day/2026-11-23
 tap Week
 expect Design review, 14:00
 zone America/New_York

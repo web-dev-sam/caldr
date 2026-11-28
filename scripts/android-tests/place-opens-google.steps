@@ -1,0 +1,23 @@
+# With "Open places in: Google Maps" chosen in Settings, "Open in maps" hands Android Google Maps' own
+# web address instead of a geo: link, and Android gives it to the Google Maps app (installed on the
+# emulator's image): a place with coordinates as a pin, one without as a search for its label.
+# scenario: week
+# route: /day/2026-11-23
+tap Types
+tap Settings
+tap Google Maps
+key BACK
+expect-no Open places in
+tap Week
+tap Product conference
+swipe 540 1800 540 900
+tap Open in maps
+expect-opened act=android.intent.action.VIEW dat=https://www.google.com/maps/search/?api=1&query=52.5065%2C13.2846 cmp=com.google.android.apps.maps/
+expect-no Couldn't open the map.
+key BACK
+expect-no Edit event
+tap Quarterly planning with the whole product team
+swipe 540 1800 540 900
+tap Open in maps
+expect-opened act=android.intent.action.VIEW dat=https://www.google.com/maps/search/?api=1&query=Room%204.12 cmp=com.google.android.apps.maps/
+expect-no Couldn't open the map.

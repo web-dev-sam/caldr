@@ -1,0 +1,40 @@
+# Import and export through the system's file picker, as on a phone. A calendar file and Google's
+# export zip, pushed to Downloads, are picked in the picker (content:// URIs Rust reads) and each
+# import's report shows. Export everything saves caldr.zip into Downloads through the picker's save
+# screen and says so where the person tapped; the saved zip, found in Downloads, imports back with
+# nothing changed. Back leaves the picker for the page, whose button then opens the picker again.
+# route: /import
+push crates/ics/tests/data/statuses.ics
+push you@gmail.com.ical.zip crates/ics/tests/data/you@gmail.com.ics crates/ics/tests/data/c_8f3a0e1b2c@group.calendar.google.com.ics
+tap Import a file…
+tap Show roots
+tap Downloads
+tap statuses.ics
+expect Imported statuses.ics.
+expect 2 added, 0 updated, 0 unchanged
+tap Import a file…
+tap Show roots
+tap Downloads
+tap you@gmail.com.ical.zip
+expect Imported you@gmail.com.ical.zip.
+expect 5 added, 0 updated, 0 unchanged
+expect 4 added, 0 updated, 0 unchanged
+tap Export everything
+expect caldr.zip
+tap SAVE
+expect Saved caldr.zip.
+tap Import a file…
+tap Show roots
+tap Downloads
+tap caldr.zip
+expect Imported caldr.zip.
+expect 0 added, 0 updated, 5 unchanged
+expect 0 added, 0 updated, 2 unchanged
+tap Import a file…
+expect Show roots
+key BACK
+expect-no Show roots
+tap Import a file…
+expect Show roots
+key BACK
+expect-no Show roots
