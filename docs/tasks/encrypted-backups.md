@@ -69,7 +69,19 @@ Written 2026-11-28 from a conversation with the owner. Ready: the owner approved
   - Android Back during a restore leaves the page rather than stepping back.
   - The pairing snapshot on the device showing the code runs inside the other side's 10 s handshake; a
     hung backup folder could time pairing out.
-- Slice 4 remains.
+- Slice 4 in progress, **uncommitted in the tree** (stopped mid-edit 2026-11-28 when the session ran out):
+  wire kinds 3-5 in `crates/sync` (copies in ≤63 KiB parts, ≤4 unacknowledged), `crates/backup`
+  `folder/copies.rs`, `keeps_copies` in `device.json`, `src-tauri/src/backup/copies.rs`, `set_keep_copies`,
+  a Copies section on the Backups page, `scripts/copies-check` (`just copies-check`), record
+  `2026-11-28-backup-copies-travel-in-parts-over-the-sync-sessio`. Before the stop: `just check`,
+  `just sync-check` and one `just copies-check` passed (one earlier pairing flake, cause unknown).
+  Edits after that point are unchecked. To finish: run `just check` first and fix what the interrupted
+  edits broke; a timeout for a peer that never acknowledges; "Last copy" updating when a copy lands;
+  plain wording for an unknown backup device; shared `components/switch.ts`, `Change.Saving` as one
+  union, `missingFolderLine` and `domain/ago.ts` reused, a story test for the toggle; a phone proof (a
+  phase in `sync-emulator-check`: the emulator keeps copies in a picked folder); `just shot --dark` and
+  `just android-shot` of the copy state; `just copies-check` 3x; full `just android-test`; then a
+  security review of the new wire messages before committing.
 
 ## Slices
 
