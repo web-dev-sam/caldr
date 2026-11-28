@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# ML Kit (the barcode scanner) finds its components by the class names in the manifest and builds
+# each registrar with its no-argument constructor. firebase-components 16.x keeps the classes but not
+# that constructor, which R8 then strips: the scanner's first detected code crashed the release app
+# with a NullPointerException (`getClass()`). firebase-components 19 ships this rule itself.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
