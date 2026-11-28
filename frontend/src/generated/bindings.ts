@@ -132,6 +132,8 @@ export const commands = {
 	 *  later; call it before pairing) and answers whether caldr may. The desktop needs no permission.
 	 */
 	ensureLocalNetworkPermission: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("ensure_local_network_permission", undefined, options),
+	/**  One haptic tick; nothing where there is no haptic feedback. */
+	tickHaptic: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tick_haptic", undefined, options),
 };
 
 /* Types */

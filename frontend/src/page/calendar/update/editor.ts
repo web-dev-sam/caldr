@@ -73,6 +73,15 @@ const openDraft = (
     },
   )
 
+/** Puts the panel away unless it holds changes, as a finger's tap on an empty slot does. */
+export const closeUnchangedEditor = Update.foldChildStep({
+  update: Editor.closeUnchanged,
+  read: (model: Model) => Option.some(model.editor),
+  write: (model, nextEditor) =>
+    modifyFields(model, { editor: () => nextEditor }),
+  toParentMessage: message => Message.GotEditorMessage({ message }),
+})
+
 /** A timed draft `start` minutes into day column `day`, `minutes` long. */
 export const openDraftAt = (
   model: Model,

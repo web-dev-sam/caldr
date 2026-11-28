@@ -16,6 +16,8 @@ it waits until caldr's page shows text. `#` starts a comment line. Coordinates a
     wait <ms>                         pause
     shot <png>                        waits for the screen to settle, then saves it (`screencap`)
     expect <text>                     waits up to 10 s until something on screen shows <text>, or fails
+    expect-announced <text>           waits up to 10 s until a screen reader's line of caldr's page drawn
+                                      nowhere (`sr-only`, e.g. a status) says <text>, or fails
     expect-no <text>                  once the screen is still, waits up to 10 s until caldr's page shows
                                       nothing with <text>, or fails
     expect-clear <text>               once the screen is still, waits up to 10 s until the node showing
@@ -23,6 +25,9 @@ it waits until caldr's page shows text. `#` starts a comment line. Coordinates a
                                       nothing drawn over it: no node later in the page (one not inside
                                       it) overlaps it, as a bar fixed to the screen's foot does what
                                       scrolls under it
+    expect-tick                       waits up to 10 s until caldr has given a haptic tick (in `dumpsys
+                                      vibrator_manager`'s recent vibrations) that no earlier expect-tick
+                                      counted, or fails; each counts one, the oldest, by its time
 
 <text> is matched against the accessibility tree `uiautomator dump` gives, which includes the WebView's
 page: a node's text or its content description (an aria-label) containing <text>, case-sensitive. `tap
@@ -45,6 +50,8 @@ HOLD_SECONDS = 1.0
 # A text caret's height in pixel rows, with room (about 60 at the `caldr` AVD's 420 dpi).
 CARET_ROWS = 80
 DRAG_STEPS = 10
+# How caldr's haptic tick shows in `dumpsys vibrator_manager` (HapticFeedbackConstants.CLOCK_TICK).
+TICK_REASON = "performHapticFeedback(constant=4)"
 
 ADB = [os.environ.get("ADB", "adb"), "-s", os.environ["ANDROID_SERIAL"]]
 PACKAGE = os.environ["CALDR_PACKAGE"]
@@ -150,6 +157,20 @@ def find(text, timeout=EXPECT_SECONDS):
         time.sleep(0.3)
 
 
+def announced(text, timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until a node of caldr's page drawn nowhere (no size on screen, as a screen
+    reader's `sr-only` status line is) shows `text`."""
+    deadline = time.monotonic() + timeout
+    while True:
+        if any(
+            shows(node, text) and node.package == PACKAGE and not visible(node) for node in nodes() or []
+        ):
+            return
+        if time.monotonic() >= deadline:
+            raise StepFailed(f"no screen reader's line of caldr's page says {text!r}")
+        time.sleep(0.3)
+
+
 def gone(text, timeout=EXPECT_SECONDS):
     """Waits up to `timeout` until caldr's page, settled, shows nothing with `text`."""
     settle()
@@ -215,6 +236,34 @@ def numbers(args, count, step, optional=0):
     if not count <= len(args) <= count + optional or not all(arg.isdigit() for arg in args):
         raise StepFailed(f"{step} needs {count} numbers")
     return [int(arg) for arg in args]
+
+
+# The times of the ticks `expect-tick` has seen already, with those from before the steps began.
+TICKS_SEEN = set()
+
+
+def ticks():
+    """The times of caldr's haptic ticks among the recent vibrations (each line starts with its time,
+    to the millisecond, before the first `|`)."""
+    dump = shell("dumpsys vibrator_manager").decode(errors="replace")
+    return {
+        line.split("|", 1)[0].strip()
+        for line in dump.splitlines()
+        if f"{PACKAGE} (" in line and TICK_REASON in line
+    }
+
+
+def ticked(timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until caldr has given a tick not counted yet, and counts the oldest."""
+    deadline = time.monotonic() + timeout
+    while True:
+        fresh = ticks() - TICKS_SEEN
+        if fresh:
+            TICKS_SEEN.add(min(fresh))
+            return
+        if time.monotonic() >= deadline:
+            raise StepFailed("caldr gave no haptic tick")
+        time.sleep(0.3)
 
 
 def ready():
@@ -284,10 +333,14 @@ def run(step, rest):
         save_shot(rest)
     elif step == "expect":
         find(rest)
+    elif step == "expect-announced":
+        announced(rest)
     elif step == "expect-no":
         gone(rest)
     elif step == "expect-clear":
         clear(rest)
+    elif step == "expect-tick":
+        ticked()
     else:
         raise StepFailed(f"no step {step!r}")
 
@@ -301,6 +354,8 @@ def main():
         lines = [line.strip() for line in steps]
     number, line = 0, "(waiting for caldr's page)"
     try:
+        if "expect-tick" in lines:
+            TICKS_SEEN.update(ticks())
         ready()
         for number, line in enumerate(lines, start=1):
             if not line or line.startswith("#"):

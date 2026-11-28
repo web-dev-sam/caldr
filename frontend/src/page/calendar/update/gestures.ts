@@ -20,7 +20,7 @@ import { type EventPart, type Model, PressTarget, ScopePrompt } from '../model'
 import { minutesFrom } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
 import { dismissDropNote } from './drop'
-import { openDraftAt } from './editor'
+import { closeUnchangedEditor, openDraftAt } from './editor'
 import { shownDays, shownFirstDay } from './grid'
 import { step } from './navigation'
 import { dropOrAsk } from './scope'
@@ -66,8 +66,8 @@ const pressEvent = (
   })
 
 /** Takes a gesture's step and does what it asks for: a draft in the panel, a swipe to the next or
- *  previous place, or a dragged event saved. A step that changes nothing keeps the model as it is, so
- *  a click anywhere in the window does not draw the page again. */
+ *  previous place, a dragged event saved, or the panel put away. A step that changes nothing keeps
+ *  the model as it is, so a click anywhere in the window does not draw the page again. */
 const followGesture = (
   model: Model,
   gestureStep: GestureStep,
@@ -90,6 +90,7 @@ const followGesture = (
         Swipe: ({ direction }) => step(stepped, direction),
         Drop: ({ grabbed, start, end }) =>
           dropOrAsk(stepped, grabbed, start, end),
+        ClosePanel: () => closeUnchangedEditor(stepped),
       }),
   })
   return Update.withOutMessage(

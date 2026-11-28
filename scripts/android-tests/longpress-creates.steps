@@ -1,0 +1,13 @@
+# A long press on an empty slot ticks at once (the very first touch after the start, before any tap)
+# and, as the finger lifts, opens a draft in the 10 minutes it fell in, 20 minutes long, its title
+# focused with the keyboard up; saved, it shows with those times. 17:05 is y 1590 (07:00 at 320,
+# 126 px an hour).
+# scenario: week
+# route: /day/2026-11-23
+longpress 600 1590
+expect-tick
+expect Discard
+type Haircut
+tap Save
+expect-no Discard
+expect Haircut, 17:00–17:20

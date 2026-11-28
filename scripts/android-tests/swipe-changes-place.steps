@@ -1,0 +1,22 @@
+# A sideways swipe on the grid changes the place: the next day, week or month to the left, the
+# previous to the right, in each view.
+# scenario: week
+# route: /day/2026-11-23
+swipe 900 1600 200 1600
+expect Tuesday, 24 November 2026
+swipe 200 1600 900 1600
+swipe 200 1600 900 1600
+expect Sunday, 22 November 2026
+tap Week
+expect 16–22 Nov 2026
+swipe 900 1600 200 1600
+expect 23–29 Nov 2026
+swipe 900 1600 200 1600
+expect 30 Nov
+tap Month
+expect November 2026
+swipe 900 1200 200 1200
+expect December 2026
+swipe 200 1200 900 1200
+swipe 200 1200 900 1200
+expect October 2026

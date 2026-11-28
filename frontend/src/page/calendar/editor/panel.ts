@@ -5,6 +5,7 @@ import { type PanelReturn, type UpdateReturn } from './cases'
 import { FocusOpener } from './command'
 import { type Message } from './message'
 import { type Model, type Open, Panel } from './model'
+import { isEmptyPatch, patchOf } from './patch'
 
 export const whenOpen = <Return extends UpdateReturn>(
   model: Model,
@@ -23,4 +24,15 @@ export const close = (model: Model): Update.Return<Model, Message> =>
       model: modifyFields(model, { panel: () => Panel.Closed() }),
       commands: [FocusOpener({ elementId: opener })],
     }),
+  })
+
+/** Puts the panel away if it holds no changes: a draft as it opened, or an event whose save would
+ *  change nothing. With changes it stays; Discard or Back put it away. */
+export const closeUnchanged = (model: Model): Update.Return<Model, Message> =>
+  Panel.match(model.panel, {
+    Closed: () => ({ model }),
+    Open: open =>
+      isEmptyPatch(patchOf(open.target.original, open.fields))
+        ? close(model)
+        : { model },
   })

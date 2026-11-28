@@ -58,26 +58,28 @@ const isClosed = (model: Model) => Panel.guards.Closed(model.editor.panel)
 /** The grids a save asks for again: Thursday's week and the weeks on either side, after the save. */
 const refetchCommands = refetchedWeek.map(([command]) => command)
 
+const lunchFields = {
+  title: 'Lunch',
+  maybeTypeId: Option.some(home.id),
+  kind: 'timed' as const,
+  date: '2026-11-26',
+  time: '10:10',
+  duration: '20',
+  days: '1',
+  zone: 'Europe/Amsterdam',
+  location: '',
+  maybeLatLon: Option.none(),
+  completable: false,
+  description: '',
+  repeat: noRepeat,
+  reminder: followType,
+  maybeSeriesStart: Option.none(),
+}
+
 /** A draft at 10:10 on Thursday, opened from New event, titled Lunch. */
 const lunchDraft = {
-  target: Target.New(),
-  fields: {
-    title: 'Lunch',
-    maybeTypeId: Option.some(home.id),
-    kind: 'timed' as const,
-    date: '2026-11-26',
-    time: '10:10',
-    duration: '20',
-    days: '1',
-    zone: 'Europe/Amsterdam',
-    location: '',
-    maybeLatLon: Option.none(),
-    completable: false,
-    description: '',
-    repeat: noRepeat,
-    reminder: followType,
-    maybeSeriesStart: Option.none(),
-  },
+  target: Target.New({ original: { ...lunchFields, title: '' } }),
+  fields: lunchFields,
   preview: AsyncData.Idle(),
   places: PlaceList.Hidden(),
   maybeOpenRefusal: Option.none(),
@@ -149,7 +151,7 @@ describe('creating an event', () => {
       Command.resolve(LayOutDraft, laidOutDraft(1)),
       model(model => {
         const open = openFields(model)
-        expect(open.target).toEqual(Target.New())
+        expect(open.target).toEqual(Target.New({ original: open.fields }))
         expect(open.opener).toBe(gridScrollerId)
         expect(open.fields).toMatchObject({
           title: '',

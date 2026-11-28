@@ -61,7 +61,8 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::sync::join_by_invitation,
         crate::sync::unpair,
         crate::sync::rename_device,
-        crate::sync::ensure_local_network_permission
+        crate::sync::ensure_local_network_permission,
+        crate::haptic::tick_haptic
     ])
 }
 

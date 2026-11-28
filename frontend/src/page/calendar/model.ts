@@ -182,13 +182,17 @@ export const Gesture = defineTaggedUnion({
   /** A finger moving sideways: on release, far enough, the next or previous day, week or month. */
   Swiping: { pointerId: Schema.Number, origin: ClientPoint },
   /** Dragging over empty slots in day column `day`: a new event from `start` to `end` minutes,
-   *  always holding the slot pressed (`anchor`). */
+   *  always holding the slot pressed (`anchor`). A finger starts it by a long press, held at the
+   *  default length (`isHeld`) until it first moves past the slop from `origin`. */
   Creating: {
     pointerId: Schema.Number,
+    kind: PointerKind,
     day: Schema.Number,
     anchor: Schema.Number,
     start: Schema.Number,
     end: Schema.Number,
+    isHeld: Schema.Boolean,
+    origin: ClientPoint,
     pointer: ClientPoint,
   },
   /** Dragging an event, or its bottom edge, from `grabPoint`: it would land at `start`–`end`. */

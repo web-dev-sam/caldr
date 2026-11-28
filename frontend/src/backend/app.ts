@@ -1,6 +1,13 @@
-import { Effect, Option, Queue, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 
 import { onBackButtonPress } from '@tauri-apps/api/app'
+
+import { commands } from '../generated/bindings'
+import { call } from './call'
+
+/** One haptic tick, from the phone's own haptic feedback (it needs no tap on the page first, as
+ *  `navigator.vibrate` does); nothing on the desktop. */
+export const tickHaptic = call(Schema.Null, () => commands.tickHaptic())
 
 /** Each press of Android's Back (the button or the gesture) while the stream runs; never on the
  *  desktop. Listening takes Back over: while nobody listens, the WebView goes back in its history,

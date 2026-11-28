@@ -23,6 +23,7 @@ import {
   recolorType,
   renameType,
   setTypeDefaultReminder,
+  tickHaptic,
   uncompleteOccurrence,
   updateEvent,
 } from '../../backend'
@@ -204,18 +205,14 @@ export const LocatePress = Command.define('LocatePress', {
     ),
 })
 
-/** How long the haptic tick buzzes, in milliseconds: felt, not heard. */
-const tickMilliseconds = 5
-
-/** A short buzz, on a phone that can: a long press taking hold, or a dragged event snapping a step. */
+/** A haptic tick, on a phone: a long press taking hold, or a drag snapping a step. A tick that does
+ *  not come is not worth telling anyone. */
 export const TickHaptic = Command.define('TickHaptic', {
   messages: [Message.CompletedTickHaptic],
-  execute: Effect.sync(() => {
-    if ('vibrate' in navigator) {
-      navigator.vibrate(tickMilliseconds)
-    }
-    return Message.CompletedTickHaptic()
-  }),
+  execute: tickHaptic.pipe(
+    Effect.ignore,
+    Effect.as(Message.CompletedTickHaptic()),
+  ),
 })
 
 /** Saves an event dragged to a new time or length; of a series, for the occurrences `maybeScope`

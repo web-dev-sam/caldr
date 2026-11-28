@@ -21,6 +21,7 @@ import {
 } from './fixture'
 import { Message, type Press } from './message'
 import { DropNote, Dropped, Gesture } from './model'
+import { draggingPointer } from './pointer'
 import { dateOf, timeOf } from './time'
 import { update } from './update'
 
@@ -55,6 +56,36 @@ describe('creating with a mouse', () => {
           duration: '20',
         })
         expect(model.gesture).toEqual(Gesture.Idle())
+      }),
+    )
+  })
+
+  test('a mouse dragging out a new event follows at once, back through its press pixel too', () => {
+    story(
+      update,
+      given(weekShown),
+      message(Message.PressedSlot({ press: mouse(5, 600, 400), day: 4 })),
+      located(5, 4, 14 * 60 + 14),
+      moveTo(mouseId, 600, 405, 4, 14 * 60 + 33),
+      model(model => {
+        expect(model.gesture).toMatchObject({
+          start: 14 * 60 + 10,
+          end: 14 * 60 + 40,
+        })
+        expect(draggingPointer(model.gesture)).toEqual(
+          Option.some({ x: 600, y: 405 }),
+        )
+      }),
+      moveTo(mouseId, 600, 400, 4, 14 * 60 + 14),
+      moveTo(mouseId, 601, 401, 4, 14 * 60 + 15),
+      model(model => {
+        expect(model.gesture).toMatchObject({
+          start: 14 * 60 + 10,
+          end: 14 * 60 + 20,
+        })
+        expect(draggingPointer(model.gesture)).toEqual(
+          Option.some({ x: 601, y: 401 }),
+        )
       }),
     )
   })

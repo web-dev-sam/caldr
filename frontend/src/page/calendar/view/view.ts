@@ -33,6 +33,7 @@ import {
   dateTimeAt,
   minuteOf,
   minutesFrom,
+  minutesPerDay,
   today,
   weekdayAndDay,
 } from '../time'
@@ -255,13 +256,14 @@ const monthDraftOf = (
         : Option.none(),
   })
 
-/** The new event a mouse or pen is dragging out. */
+/** The new event a pointer is dragging out, or a finger's long press holds; a held one in the day's
+ *  last 20 minutes is drawn to midnight, as its draft is. */
 const creatingDraftOf = (gesture: Gesture): Option.Option<Draft> =>
   Gesture.guards.Creating(gesture)
     ? Option.some({
         day: gesture.day,
         startMinute: gesture.start,
-        endMinute: gesture.end,
+        endMinute: Math.min(gesture.end, minutesPerDay),
         title: '',
       })
     : Option.none()
@@ -272,7 +274,10 @@ const dragCursorOf = (gesture: Gesture): Option.Option<'grabbing' | 'resize'> =>
   Gesture.matchOrElse(
     gesture,
     {
-      Creating: () => Option.some<'grabbing' | 'resize'>('resize'),
+      Creating: ({ kind }) =>
+        kind === 'mouse'
+          ? Option.some<'grabbing' | 'resize'>('resize')
+          : Option.none(),
       Dragging: ({ kind, part }) =>
         kind === 'mouse'
           ? Option.some<'grabbing' | 'resize'>(

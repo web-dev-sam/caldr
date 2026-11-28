@@ -6,7 +6,6 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Reminders fire on time with the screen off: exact alarms. Android 13+ grants USE_EXACT_ALARM to a
          calendar; 12 and 12L need SCHEDULE_EXACT_ALARM. POST_NOTIFICATIONS comes from the notification
          plugin's manifest. -->

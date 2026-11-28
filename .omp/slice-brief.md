@@ -83,11 +83,13 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
 - Steps (`scripts/android-drive`, 1080x2400 pixels, the PNG's own): `tap <x> <y>` or `tap <text>` (the
   middle of what shows the text: a label or an aria-label), `longpress <x> <y> | <text>`, `swipe <x1> <y1>
   <x2> <y2> [ms]`, `drag <x1> <y1> <x2> <y2>` (a long press, then moved), `type <text>` (ASCII), `key BACK`
-  (`ENTER`, `TAB`, `DEL`), `wait <ms>`, `shot <png>`, `expect <text>`, `expect-no <text>` and
-  `expect-clear <text>` (nothing of the page drawn over it, e.g. a field under a sticky bar) (in the
-  accessibility tree `uiautomator dump` gives, up to 10 s). Every `shot` waits until the screen is still
-  (a blinking caret counts as still). The on-screen keyboard often does not show in a shot, though it is
-  up: the page's layout above it shows where it is.
+  (`ENTER`, `TAB`, `DEL`), `wait <ms>`, `shot <png>`, `expect <text>` (shown on screen),
+  `expect-announced <text>` (a screen reader's line drawn nowhere, e.g. the `sr-only` status),
+  `expect-no <text>` and `expect-clear <text>` (nothing of the page drawn over it, e.g. a field under a
+  sticky bar) (in the accessibility tree `uiautomator dump` gives, up to 10 s), `expect-tick` (one
+  haptic tick no earlier `expect-tick` counted, in `dumpsys vibrator_manager`). Every `shot` waits until
+  the screen is still (a blinking caret counts as still). The on-screen keyboard often does not show in
+  a shot, though it is up: the page's layout above it shows where it is.
 - `--dark`: the system's night mode.
 
 Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (at `/` on a day

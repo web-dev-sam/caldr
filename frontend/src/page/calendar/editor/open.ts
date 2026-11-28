@@ -80,29 +80,31 @@ export const openNew = (
     zone: string
     opener: string
   },
-): Update.Return<Model, Message> =>
-  open(model, {
-    target: Target.New(),
-    fields: {
-      title: '',
-      maybeTypeId: draft.maybeTypeId,
-      kind: draft.kind,
-      date: draft.date,
-      time: draft.time,
-      duration: String(draft.minutes),
-      days: '1',
-      zone: draft.zone,
-      location: '',
-      maybeLatLon: Option.none(),
-      description: '',
-      completable: false,
-      repeat: noRepeat,
-      reminder: followType,
-      maybeSeriesStart: Option.none(),
-    },
+): Update.Return<Model, Message> => {
+  const fields: Fields = {
+    title: '',
+    maybeTypeId: draft.maybeTypeId,
+    kind: draft.kind,
+    date: draft.date,
+    time: draft.time,
+    duration: String(draft.minutes),
+    days: '1',
+    zone: draft.zone,
+    location: '',
+    maybeLatLon: Option.none(),
+    description: '',
+    completable: false,
+    repeat: noRepeat,
+    reminder: followType,
+    maybeSeriesStart: Option.none(),
+  }
+  return open(model, {
+    target: Target.New({ original: fields }),
+    fields,
     saving: Saving.Idle(),
     opener: draft.opener,
   })
+}
 
 /** The panel's fields for a saved occurrence, as it is set: on its own zone's clock. */
 export const fieldsOf = (occurrence: Occurrence, homeZone: string): Fields => {

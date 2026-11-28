@@ -12,7 +12,6 @@ import { AsyncData, Dom, Subscription } from 'foldkit'
 import { backPresses, calendarChanges } from '../../backend'
 import { gridScrollerId, locateGridPoint } from './command'
 import * as Editor from './editor'
-import { draggingPointer, isFingerDown, trackedPointer } from './gesture'
 import { Message, type Shortcut } from './message'
 import {
   ClientPoint,
@@ -24,6 +23,12 @@ import {
   Screen,
   Toast,
 } from './model'
+import {
+  draggingPointer,
+  isFingerDown,
+  isFingerDragging,
+  trackedPointer,
+} from './pointer'
 
 // SUBSCRIPTION
 
@@ -212,9 +217,9 @@ const heldDefaults = (
  *  Gestures on the grid: while a grid is on screen, every pointer let go or taken over by the browser,
  *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape or the
  *  window losing focus while a gesture is under way. The listeners stay for as long as a grid is on
- *  screen, so a quick click is not let go before they listen. A finger dragging a lifted event keeps
- *  the grid from scrolling, and a finger down keeps the long-press menu away. While dragging, the grid
- *  scrolls near its edges.
+ *  screen, so a quick click is not let go before they listen. A finger dragging out a new event or a
+ *  lifted one keeps the grid from scrolling, and a finger down keeps the long-press menu away. While
+ *  dragging, the grid scrolls near its edges.
  *
  *  The window's width: narrow, medium or wide, as the calendar shows and whenever a resize crosses a
  *  line, so `/` opens on the day view on a narrow one, an event opened there focuses its bottom sheet,
@@ -328,9 +333,7 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
         isGridShown: Option.isSome(AsyncData.getData(model.grid)),
         maybePointerId: trackedPointer(model.gesture),
         isUnderWay: !Gesture.guards.Idle(model.gesture),
-        isScrollHeld:
-          Gesture.guards.Dragging(model.gesture) &&
-          model.gesture.kind === 'touch',
+        isScrollHeld: isFingerDragging(model.gesture),
         isContextMenuHeld: isFingerDown(model.gesture),
       }),
       keepAliveEquivalence: Equivalence.Struct({

@@ -9,6 +9,7 @@ mod desktop;
 #[cfg(debug_assertions)]
 mod dev_route;
 mod error;
+mod haptic;
 mod places;
 mod reminders;
 mod settings;
@@ -124,6 +125,9 @@ pub fn run() {
     // permission.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(sync::plugin());
+    // The haptic tick of the grid's gestures, from the activity's own haptic feedback.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(haptic::plugin());
     // Debug builds: the start intent's `route` extra opens that page (`just android-shot`).
     #[cfg(all(target_os = "android", debug_assertions))]
     let builder = builder.plugin(dev_route::plugin());

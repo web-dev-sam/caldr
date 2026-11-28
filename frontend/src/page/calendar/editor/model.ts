@@ -41,10 +41,10 @@ export const Fields = Schema.Struct({
 })
 export type Fields = typeof Fields.Type
 
-/** What the panel edits: a draft not saved yet, or a saved event's occurrence with the fields it
+/** What the panel edits: a draft not saved yet, or a saved event's occurrence; with the fields it
  *  opened with. */
 export const Target = defineTaggedUnion({
-  New: {},
+  New: { original: Fields },
   Existing: { occurrence: Occurrence, original: Fields },
 })
 
