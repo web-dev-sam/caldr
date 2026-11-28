@@ -1,6 +1,6 @@
 # The emulator harness opens routes by an intent extra and runs on minigbm graphics
 
-- Status: accepted
+- Status: superseded by 2026-11-28-the-emulator-runs-memory-capped-on-ranchu-buffers
 - Date: 2026-11-27
 - Trace: omp session 01a21efa-b95a-7525-8dc3-f06a4f312103
 

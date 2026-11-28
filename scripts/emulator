@@ -4,13 +4,17 @@
 # `scripts/emulator stop` shuts it down.
 #
 # - Headless, on console port 5584 (serial emulator-5584, scripts/android-env), so no adb call here
-#   reaches another emulator or a phone on USB; a software GPU (SwiftShader); a full boot that saves
-#   nothing back, so each start begins from the same disk image; a touchscreen, as a phone has.
+#   reaches another emulator or a phone on USB; software rendering (ANGLE on SwiftShader); a full
+#   boot that saves nothing back, so each start begins from the same disk image; a touchscreen, as a
+#   phone has.
 # - Shared by every caller, so it outlives the one that started it. An agent harness (omp) ends a
 #   finished agent's leftover processes, found by the OMP_BASH_SESSION variable its shell gives them,
 #   unless they ignore SIGHUP; nohup is not enough, as the emulator handles SIGHUP itself. So the
 #   emulator does not carry the variable: else it shut down minutes after the agent that started it
 #   ended, in the middle of another agent's run.
+# - In a systemd user scope, caldr-emulator.scope, capped at 8 GB of memory and no swap. A healthy
+#   emulator stays under 6 GB; one that leaks is stopped there by the kernel instead of taking the
+#   computer and everything on it down (once 50 GB). The next call says so: "stopped: memory cap".
 # - Known state, set again on every call (a few seconds; `adb root`, which a google_apis image allows):
 #   English, 24-hour clock, Europe/Amsterdam with automatic zone off, animations off, the screen awake
 #   and unlocked, and the status bar in demo mode (12:00, full battery, no notification icons), so
@@ -33,16 +37,37 @@ ours() {
     return 1
 }
 log=/tmp/caldr-emulator.log
+# The systemd user scope the emulator runs in, and the scope's memory cap (see the top).
+scope=caldr-emulator.scope
+memory_cap=8G
+
+# When the last emulator's scope ended at the memory cap, says so (its output in `$1`). Either way
+# forgets the ended scope, which otherwise keeps its name from the next start.
+last_stop() {
+    if [[ $(systemctl --user show "$scope" -p Result --value 2>/dev/null) == oom-kill ]]; then
+        echo "The $emulator_avd emulator stopped: memory cap ($memory_cap) reached; its output is in $1." >&2
+    fi
+    systemctl --user reset-failed "$scope" 2>/dev/null || true
+}
+
+# Whether the scope still holds processes: a stopped emulator's leave a second or two after adb
+# stops seeing it, and a new start cannot take the scope's name until then.
+scope_up() {
+    local active
+    active=$(systemctl --user show "$scope" -p ActiveState --value 2>/dev/null)
+    [[ -n $active && $active != inactive && $active != failed ]]
+}
 
 if [[ ${1:-} == stop ]]; then
     if [[ -z $(state) ]]; then
         echo "The $emulator_avd emulator is not running."
+        last_stop "$log"
         exit 0
     fi
     ours || exit 1
     emu emu kill >/dev/null 2>&1 || true
     for _ in $(seq 60); do
-        [[ -z $(state) ]] && { echo "Stopped the $emulator_avd emulator."; exit 0; }
+        [[ -z $(state) ]] && ! scope_up && { echo "Stopped the $emulator_avd emulator."; exit 0; }
         sleep 0.5
     done
     echo "The $emulator_avd emulator did not stop within 30 s ($emulator_serial)." >&2
@@ -77,17 +102,29 @@ if [[ $(state) != device ]] || ! booted; then
             exit 1
         fi
         echo "Starting the $emulator_avd emulator (about half a minute)..."
+        for _ in $(seq 30); do scope_up || break; sleep 1; done
         [[ ! -f $log ]] || mv -f "$log" "$log.previous"
+        last_stop "$log.previous"
         # 6 GB of data: the debug APK carries its Rust library's debug info (about 380 MB), more than
         # the AVD's default 2 GB leave free. The first start with it resizes the AVD's data for good.
-        # Minigbm: the image's default graphics buffers (ranchu) abort whenever one is read back
-        # (`screencap`, task snapshots, the gesture bar's sampling), which restarts the framework.
+        # Graphics: on the host, GLES through ANGLE on SwiftShader's Vulkan (`-gpu lavapipe`, which
+        # `-gpu guest` falls back to on this image); with SwiftShader's own GLES (`-gpu swiftshader`)
+        # every app start leaves some 10 MB the host never frees. Buffers: the image's own (ranchu),
+        # read back through host memory the guest maps (GLDirectMem with
+        # HasSharedSlotsHostMemoryAllocator; without them every read back, from `screencap`, task
+        # snapshots or the gesture bar's sampling, aborts and restarts the framework). Not Minigbm,
+        # the emulator's other gralloc: the host never frees its buffers, about 10 MB a screen, one
+        # per `screencap` and some 300 MB per app start.
         # A touchscreen: headless, the emulator gives the guest none (`hw.screen` falls back to
         # `touch` with no device behind it), so the WebView sees no pointer at all (`pointer: none`)
         # and caldr's phone layout (a coarse pointer) never shows. `input tap` works either way.
-        # Without OMP_BASH_SESSION: see the top.
-        nohup env -u OMP_BASH_SESSION "$emulator" -avd "$emulator_avd" -port "$emulator_port" \
-            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -feature Minigbm \
+        # Without OMP_BASH_SESSION: see the top. The scope: `systemd-run --scope` execs the emulator
+        # in the caller's environment, so `$!` is the emulator.
+        nohup env -u OMP_BASH_SESSION systemd-run --user --scope --quiet --unit "$scope" \
+            -p MemoryMax="$memory_cap" -p MemorySwapMax=0 \
+            "$emulator" -avd "$emulator_avd" -port "$emulator_port" \
+            -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+            -gpu lavapipe -feature GLDirectMem,HasSharedSlotsHostMemoryAllocator \
             -memory 4096 -partition-size 6144 -timezone Europe/Amsterdam \
             -qemu -device virtio_input_multi_touch_pci_1 >"$log" 2>&1 </dev/null &
         pid=$!
@@ -96,6 +133,7 @@ if [[ $(state) != device ]] || ! booted; then
         booted && break
         if [[ -n ${pid:-} ]] && ! kill -0 "$pid" 2>/dev/null; then
             tail -20 "$log" >&2
+            last_stop "$log"
             echo "The $emulator_avd emulator stopped while starting (is it running outside scripts/emulator?); its output is in $log." >&2
             exit 1
         fi
@@ -112,14 +150,15 @@ if [[ $inputs != *multi_touch* ]]; then
     exit 1
 fi
 
-# Root for the locale property; adbd restarts, so wait for it.
-if [[ $(emu shell id -u | tr -d '\r') != 0 ]]; then
-    emu root >/dev/null
-    for _ in $(seq 30); do
-        [[ $(emu shell id -u 2>/dev/null | tr -d '\r') == 0 ]] && break
-        sleep 0.5
-    done
-fi
+# Root for the locale property; adbd restarts, so wait for it. Soon after a boot adbd may drop the
+# request (`unable to connect for root: closed`), so it is asked again until it takes.
+root() { [[ $(emu shell id -u 2>/dev/null | tr -d '\r') == 0 ]]; }
+for _ in $(seq 5); do
+    root && break
+    emu root >/dev/null 2>&1 || true
+    for _ in $(seq 10); do root && break 2; sleep 0.5; done
+done
+root || { echo "\`adb root\` did not take on $emulator_serial; see $log." >&2; exit 1; }
 
 locale=$(emu shell 'echo $(getprop persist.sys.locale)/$(getprop ro.product.locale)' | tr -d '\r')
 if [[ $locale != en-US/* && $locale != /en-US ]]; then
