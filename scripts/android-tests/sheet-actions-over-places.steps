@@ -1,0 +1,13 @@
+# The bottom sheet's Save stays on top of the place suggestions, which scroll under it like the
+# fields: typing a place near the sheet's foot never hides Save. "Ca" is under three letters, so the
+# suggestions are the seeded past places alone, with no search on the network.
+# scenario: week
+# route: /day/2026-11-23
+tap Design review
+tap Location
+type Ca
+expect Café Anna Blume, Kollwitzstraße 83
+tap Save
+expect-no Suggested places
+expect-no Edit event
+expect Design review, 14:00

@@ -46,7 +46,8 @@ changed). Never write your own seeder or input script; extend `just seed` or `sc
 - Scenario, seeded into a fresh folder (default `empty`; `just seed <scenario> <folder>` alone writes one):
   - `empty`: nothing, the first start.
   - `week`: this week (Mon to Sun): overlaps, all-day and multi-day, a timed event across midnight,
-    places, descriptions with links, a weekday Standup series. Same layout any day.
+    places, descriptions with links, a weekday Standup series; three cafés the week before, places
+    "Ca" finds offline. Same layout any day.
   - `series`: the four M2 repeats (every 5 days, Mon + Thu until March, `YYN` cycle, 3 days after
     watering), checked off in the past, some missed.
   - `busy`: 50 events over this week and the next (`just nav-timing` uses it).
@@ -82,19 +83,22 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
 - Steps (`scripts/android-drive`, 1080x2400 pixels, the PNG's own): `tap <x> <y>` or `tap <text>` (the
   middle of what shows the text: a label or an aria-label), `longpress <x> <y> | <text>`, `swipe <x1> <y1>
   <x2> <y2> [ms]`, `drag <x1> <y1> <x2> <y2>` (a long press, then moved), `type <text>` (ASCII), `key BACK`
-  (`ENTER`, `TAB`, `DEL`), `wait <ms>`, `shot <png>`, `expect <text>` and `expect-no <text>` (in the
+  (`ENTER`, `TAB`, `DEL`), `wait <ms>`, `shot <png>`, `expect <text>`, `expect-no <text>` and
+  `expect-clear <text>` (nothing of the page drawn over it, e.g. a field under a sticky bar) (in the
   accessibility tree `uiautomator dump` gives, up to 10 s). Every `shot` waits until the screen is still
-  (a blinking caret counts as still).
+  (a blinking caret counts as still). The on-screen keyboard often does not show in a shot, though it is
+  up: the page's layout above it shows where it is.
 - `--dark`: the system's night mode.
 
-Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (at `/`, 07:00
-sits at y 450 and an hour is 127 px). Keys reach the page only once it has focus, so use the touch path:
+Prefer `tap <text>`: it survives layout changes. Coordinates come off a plain shot's PNG (at `/` on a day
+without all-day events, 07:00 sits at y 320 and an hour is 126 px; all-day rows push the grid down).
+Keys reach the page only once it has focus, so use the touch path:
 
-- panel on an event: `just android-shot /tmp/x.png week / 'tap Day; tap Week; tap Design review'`;
+- panel on an event: `just android-shot /tmp/x.png week / 'tap Week; tap Design review'`;
 - draft: `just android-shot /tmp/x.png week / 'tap New event; type Haircut'`;
-- a draft by long press: `just android-shot /tmp/x.png week / 'longpress 600 1720'` (17:00, free any day); Back closes it:
+- a draft by long press: `just android-shot /tmp/x.png week / 'longpress 600 1600'` (17:00 on a day without all-day rows); Back closes it:
   `... 'tap New event; key BACK; key BACK'` (the first closes the keyboard);
-- month, dark: `just android-shot --dark /tmp/x.png series / 'tap Day; tap Month'`.
+- month, dark: `just android-shot --dark /tmp/x.png series / 'tap Month'`.
 
 A steps file with `expect` is a test: `just android-test` runs every `scripts/android-tests/*.steps` from a
 fresh install, `# scenario: week`, `# route: /…` and `# dark` comment lines on top choosing its start.

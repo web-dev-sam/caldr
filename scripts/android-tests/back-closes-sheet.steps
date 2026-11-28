@@ -1,0 +1,15 @@
+# Back puts away the bottom sheet, an event's or a draft's, and caldr stays on the day.
+# scenario: week
+# route: /day/2026-11-23
+tap Design review
+expect Edit event
+key BACK
+expect-no Edit event
+expect Design review, 14:00
+tap New event
+expect Discard
+# The first Back closes the keyboard over the draft's title, the second the draft.
+key BACK
+key BACK
+expect-no Discard
+expect Design review, 14:00

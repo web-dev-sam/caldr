@@ -38,7 +38,11 @@ import { type TimeGridInputs } from './timeGridInputs'
 
 export const timeGridDraftId = 'time-grid-draft'
 
-const hourRem = 3
+/** An hour of the grid: three lines of an event block's text (`text-xs leading-tight`, set on the
+ *  hours), each with the block's 1 px gap, so the shortest block, 20 minutes, holds one line: 48 px at
+ *  100 %. NOTE: Android's font size setting grows text and `lh` but not `rem`, so the hours grow with
+ *  the text, and Rust's 20-minute floor for overlaps stays what is drawn. */
+const hourHeight = 'calc(3 * (1lh + 1px))'
 
 /** The column of hour labels down the side. */
 const labelsWidth = '3.5rem'
@@ -98,14 +102,14 @@ export const timeGridView = (
       h.div(
         [
           h.Id(gridHoursId),
-          h.Class('relative grid'),
+          h.Class('relative grid text-xs leading-tight'),
           // NOTE: one gradient draws every hour line across the day columns, past the labels.
           h.Style({
             gridTemplateColumns: columns,
-            height: `${24 * hourRem}rem`,
+            height: `calc(24 * ${hourHeight})`,
             backgroundImage:
               'linear-gradient(to bottom, var(--border) 1px, transparent 1px)',
-            backgroundSize: `calc(100% - ${labelsWidth}) ${hourRem}rem`,
+            backgroundSize: `calc(100% - ${labelsWidth}) ${hourHeight}`,
             backgroundPosition: 'right top',
             backgroundRepeat: 'repeat-y',
           }),

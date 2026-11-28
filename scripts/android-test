@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The phone's checks on the `caldr` emulator: `scripts/android-test [steps file...]` (default: every
-# `*.steps` in scripts/android-tests/). Each file is `scripts/android-drive` steps whose `expect` and
-# `expect-no` make it a test; comment lines at its top choose where it starts:
+# `*.steps` in scripts/android-tests/). Each file is `scripts/android-drive` steps whose `expect`,
+# `expect-no` and `expect-clear` make it a test; comment lines at its top choose where it starts:
 #
 #     # scenario: week          `just seed`'s scenario (default `empty`), seeded on the emulator's clock
 #     # route: /month/2026-11   the address caldr opens at (default `/`, today's day on a phone)

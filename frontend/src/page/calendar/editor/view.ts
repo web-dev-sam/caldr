@@ -57,6 +57,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
 )
 
 const refusalId = 'event-refusal'
+const headingId = 'event-panel-heading'
 
 const panelView = (
   open: Open,
@@ -78,9 +79,13 @@ const panelView = (
   return h.div(
     [
       h.Id(eventPanelId),
+      // NOTE: a phone's sheet takes focus here when it opens a saved event; a group, not a second
+      // landmark beside the form, so TalkBack names what it landed on.
+      h.Role('group'),
+      h.AriaLabelledBy(headingId),
       h.Tabindex(-1),
       h.Class(
-        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-0 pl-[calc(1rem+var(--safe-left))] shadow-2xl outline-none sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none',
+        'fixed inset-x-0 bottom-(--keyboard) z-30 max-h-[calc(85dvh-var(--keyboard))] scroll-pb-[calc(7lh+max(0px,var(--safe-bottom)-var(--keyboard)))] overflow-y-auto rounded-t-2xl bg-card p-4 pr-[calc(1rem+var(--safe-right))] pb-0 pl-[calc(1rem+var(--safe-left))] shadow-2xl outline-none sm:static sm:z-auto sm:h-full sm:max-h-none sm:w-80 sm:shrink-0 sm:rounded-none sm:bg-sidebar sm:p-4 sm:pb-[calc(1rem+var(--keyboard))] sm:shadow-none sm:scroll-pb-0',
       ),
       h.Style({ '--keyboard': `${inputs.keyboardInset}px` }),
     ],
@@ -99,7 +104,10 @@ const panelView = (
         ],
         [
           h.h2(
-            [h.Class('text-xs font-medium text-muted-foreground')],
+            [
+              h.Id(headingId),
+              h.Class('text-xs font-medium text-muted-foreground'),
+            ],
             [heading],
           ),
           elsewhereView(open, h),
@@ -143,11 +151,15 @@ const panelView = (
               ),
           }),
           // NOTE: in the bottom sheet the actions stay in view at its foot, above the keyboard, however
-          // far the fields scroll; the sheet's own padding gives way to theirs.
+          // far the fields scroll; the sheet's own padding gives way to theirs. The sheet's scroll
+          // padding keeps a focused field scrolled clear of them, "which occurrences?" in two rows
+          // included, and they paint over the place suggestions too (`z-20`), which scroll under them
+          // like the fields. They stick 2 px below the foot: at a fractional pixel ratio the WebView
+          // paints them a pixel row short of it, and the fields scrolling under them show through.
           h.div(
             [
               h.Class(
-                'max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pt-3 max-sm:pb-[calc(0.75rem+max(0px,var(--safe-bottom)-var(--keyboard)))]',
+                'max-sm:sticky max-sm:-bottom-0.5 max-sm:z-20 max-sm:-mx-4 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:px-4 max-sm:pt-3 max-sm:pb-[calc(0.75rem+max(0px,var(--safe-bottom)-var(--keyboard)))]',
               ),
             ],
             [

@@ -12,7 +12,7 @@ export const clampMinute = (minute: number): number =>
 export const snapDown = (minute: number): number =>
   Math.floor(minute / snapMinutes) * snapMinutes
 
-/** How far up from a block's bottom a press takes its end: 0.375rem (6 px) of a grid 3rem an hour. */
+/** How far up from a block's bottom a press takes its end: 6 px at 100 %, where an hour is 48 px. */
 const edgeMinutes = 7.5
 
 /** Whether `point` is on the bottom edge of the block holding `grabbed`'s end, drawn at least

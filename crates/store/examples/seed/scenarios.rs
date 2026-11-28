@@ -87,6 +87,20 @@ pub fn week(seed: &mut Seed) -> Result<()> {
             location: "Anna's, Weserstraße 50".to_owned(),
             ..seed.timed(family, "Brunch at Anna's", day(6), "10:30", 120)
         },
+        // Last week, out of this week's view: three past places that "Ca" finds without a search on
+        // the network, enough suggestions to reach the foot of the phone's bottom sheet.
+        EventInput {
+            location: "Café Einstein, Kurfürstenstraße 58".to_owned(),
+            ..seed.timed(personal, "Coffee with Lena", day(-7), "10:00", 60)
+        },
+        EventInput {
+            location: "Café am Neuen See, Lichtensteinallee 2".to_owned(),
+            ..seed.timed(family, "Breakfast by the lake", day(-5), "09:30", 90)
+        },
+        EventInput {
+            location: "Café Anna Blume, Kollwitzstraße 83".to_owned(),
+            ..seed.timed(personal, "Book club", day(-3), "19:00", 120)
+        },
     ];
     for event in events {
         seed.add(event)?;

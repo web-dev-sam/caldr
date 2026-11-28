@@ -1,0 +1,17 @@
+# Back puts away "which occurrences?": in the sheet first its question, then the sheet; on the grid
+# the question a moved series event asks, which puts the event back.
+# scenario: week
+# route: /day/2026-11-23
+tap Standup
+tap Delete
+expect This event repeats. Delete:
+key BACK
+expect-no This event repeats
+expect Save
+key BACK
+expect-no Save
+drag 600 590 600 720
+expect Standup repeats. Move:
+key BACK
+expect-no Standup repeats
+expect Standup, 09:00

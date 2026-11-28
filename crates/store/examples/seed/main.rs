@@ -6,7 +6,7 @@
 //!
 //! - `empty`: nothing; the app's first start.
 //! - `week`: a varied week: overlaps, all-day and multi-day, a timed event across midnight, places,
-//!   descriptions with links, a weekday series (Standup).
+//!   descriptions with links, a weekday series (Standup); the week before, three cafés as past places.
 //! - `series`: the four repeats of the M2 done-when (every 5 days, Mon + Thu until March, a `YYN`
 //!   cycle, 3 days after the last watering), checked off in the past with some missed.
 //! - `busy`: 50 events over this week and the next, for `just nav-timing`.

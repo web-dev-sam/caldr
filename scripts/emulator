@@ -5,7 +5,7 @@
 #
 # - Headless, on console port 5584 (serial emulator-5584, scripts/android-env), so no adb call here
 #   reaches another emulator or a phone on USB; a software GPU (SwiftShader); a full boot that saves
-#   nothing back, so each start begins from the same disk image.
+#   nothing back, so each start begins from the same disk image; a touchscreen, as a phone has.
 # - Known state, set again on every call (a few seconds; `adb root`, which a google_apis image allows):
 #   English, 24-hour clock, Europe/Amsterdam with automatic zone off, animations off, the screen awake
 #   and unlocked, and the status bar in demo mode (12:00, full battery, no notification icons), so
@@ -75,9 +75,12 @@ if [[ $(state) != device ]] || ! booted; then
         # the AVD's default 2 GB leave free. The first start with it resizes the AVD's data for good.
         # Minigbm: the image's default graphics buffers (ranchu) abort whenever one is read back
         # (`screencap`, task snapshots, the gesture bar's sampling), which restarts the framework.
+        # A touchscreen: headless, the emulator gives the guest none (`hw.screen` falls back to
+        # `touch` with no device behind it), so the WebView sees no pointer at all (`pointer: none`)
+        # and caldr's phone layout (a coarse pointer) never shows. `input tap` works either way.
         nohup "$emulator" -avd "$emulator_avd" -port "$emulator_port" -no-window -no-audio -no-boot-anim \
             -no-snapshot -no-metrics -gpu swiftshader -feature Minigbm -memory 4096 -partition-size 6144 \
-            -timezone Europe/Amsterdam >"$log" 2>&1 </dev/null &
+            -timezone Europe/Amsterdam -qemu -device virtio_input_multi_touch_pci_1 >"$log" 2>&1 </dev/null &
         pid=$!
     fi
     for _ in $(seq 240); do
@@ -93,6 +96,12 @@ if [[ $(state) != device ]] || ! booted; then
 fi
 wait_framework
 ours || exit 1
+inputs=$(emu shell getevent -p 2>/dev/null || true)
+if [[ $inputs != *multi_touch* ]]; then
+    echo "The $emulator_avd emulator runs without a touchscreen (started outside scripts/emulator?):" \
+        "\`just emulator-stop\`, then again." >&2
+    exit 1
+fi
 
 # Root for the locale property; adbd restarts, so wait for it.
 if [[ $(emu shell id -u | tr -d '\r') != 0 ]]; then

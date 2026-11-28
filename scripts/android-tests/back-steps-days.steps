@@ -1,0 +1,17 @@
+# Back from the calendar after stepping days goes back through the days visited, one a press, as a
+# browser would (each day has its address), and never shows a page between them.
+# scenario: week
+# route: /day/2026-11-23
+tap Next day
+expect Tuesday, 24 November 2026
+tap Next day
+expect Wednesday, 25 November 2026
+tap Week
+expect Brunch
+key BACK
+expect Wednesday, 25 November 2026
+key BACK
+expect Tuesday, 24 November 2026
+key BACK
+expect Monday, 23 November 2026
+expect Design review, 14:00

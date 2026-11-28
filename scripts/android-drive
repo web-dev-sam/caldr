@@ -18,6 +18,11 @@ it waits until caldr's page shows text. `#` starts a comment line. Coordinates a
     expect <text>                     waits up to 10 s until something on screen shows <text>, or fails
     expect-no <text>                  once the screen is still, waits up to 10 s until caldr's page shows
                                       nothing with <text>, or fails
+    expect-clear <text>               once the screen is still, waits up to 10 s until the node showing
+                                      <text> (showing it exactly first, of those the one with focus) has
+                                      nothing drawn over it: no node later in the page (one not inside
+                                      it) overlaps it, as a bar fixed to the screen's foot does what
+                                      scrolls under it
 
 <text> is matched against the accessibility tree `uiautomator dump` gives, which includes the WebView's
 page: a node's text or its content description (an aria-label) containing <text>, case-sensitive. `tap
@@ -96,7 +101,8 @@ def save_shot(path):
         png.write(adb("exec-out", "screencap", "-p"))
 
 
-Node = collections.namedtuple("Node", "text description kind package bounds")
+# `inner`: how many nodes follow this one inside it, so `nodes()[i + 1 : i + 1 + inner]` are its own.
+Node = collections.namedtuple("Node", "text description kind package bounds inner focused")
 
 
 def nodes():
@@ -114,6 +120,8 @@ def nodes():
             node.get("class", ""),
             node.get("package", ""),
             tuple(int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))),
+            sum(1 for _ in node.iter("node")) - 1,
+            node.get("focused") == "true",
         )
         for node in root.iter("node")
     ]
@@ -154,6 +162,41 @@ def gone(text, timeout=EXPECT_SECONDS):
             why = f"something on screen still shows {text!r}"
         else:
             why = "caldr is not on screen"
+        if time.monotonic() >= deadline:
+            raise StepFailed(why)
+        time.sleep(0.3)
+
+
+def overlap(first, second):
+    return first[0] < second[2] and second[0] < first[2] and first[1] < second[3] and second[1] < first[3]
+
+
+def clear(text, timeout=EXPECT_SECONDS):
+    """Waits up to `timeout` until the node showing `text` (showing exactly `text` first, of those
+    the one with focus) has no later node outside it overlapping it: the page paints those over it."""
+    settle()
+    deadline = time.monotonic() + timeout
+    while True:
+        found = nodes() or []
+        shown = [i for i, node in enumerate(found) if shows(node, text) and visible(node)]
+        exact = [i for i in shown if text in (found[i].text, found[i].description)]
+        focused = [i for i in exact if found[i].focused]
+        if shown:
+            index = (focused or exact or shown)[0]
+            target = found[index]
+            over = [
+                node
+                for node in found[index + 1 + target.inner :]
+                if node.package == PACKAGE and visible(node) and overlap(node.bounds, target.bounds)
+            ]
+            if not over:
+                return
+            cover = over[0]
+            why = f"{text!r} at {list(target.bounds)} lies under {cover.kind.rsplit('.', 1)[-1]} " + (
+                f"{(cover.text or cover.description)!r} " if cover.text or cover.description else ""
+            ) + f"at {list(cover.bounds)}"
+        else:
+            why = f"nothing on screen shows {text!r}"
         if time.monotonic() >= deadline:
             raise StepFailed(why)
         time.sleep(0.3)
@@ -243,6 +286,8 @@ def run(step, rest):
         find(rest)
     elif step == "expect-no":
         gone(rest)
+    elif step == "expect-clear":
+        clear(rest)
     else:
         raise StepFailed(f"no step {step!r}")
 

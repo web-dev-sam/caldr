@@ -1,0 +1,10 @@
+# With the keyboard up, the field being typed into scrolls clear of the bottom sheet's Save, Cancel
+# and Delete, which stay at the sheet's foot.
+# scenario: week
+# route: /day/2026-11-23
+tap Design review
+tap Design review
+tap Date
+tap Start
+tap Minutes
+expect-clear Minutes
