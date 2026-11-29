@@ -84,14 +84,14 @@ ms_since() {
 start_display a
 start_display b
 
-# 1. Pairing.
+# 1. Pairing: "Pair a device" opens the ways to pair; A shows a code, B enters it.
 start_app a /devices
 start_app b /devices
-drive a 'click 386 411' >/dev/null
+drive a 'click 399 276; wait 500; click 404 337' >/dev/null
 wait_until 10 grep -q 'showing the pairing code' "$work/a/app.log" || fail "A shows no pairing code"
 code=$(sed -n 's/.*showing the pairing code \([0-9 ]*\)$/\1/p' "$work/a/app.log" | tail -1)
 paired_at=$(date +%s%3N)
-drive b "click 423 570; type $code; key Return" >/dev/null
+drive b "click 399 276; wait 500; click 457 438; type $code; key Return" >/dev/null
 wait_until 30 compare_quietly || fail "B did not take A's calendar within 30 s after typing the code $code (the two reach each other at this computer's LAN address: is it on a network?): $(cat "$work/compare.txt")"
 pairing_ms=$(ms_since "$paired_at")
 drive a "shot $work/paired-a.png" >/dev/null

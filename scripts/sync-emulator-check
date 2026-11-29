@@ -11,7 +11,7 @@
 #    this allows. The emulator sits behind the emulator's NAT: it dials the desktop at an address in
 #    the QR code (every address of this computer reaches it), the desktop cannot dial back, and
 #    mDNS does not cross; the one session the emulator opened carries both directions.
-# 2. Emulator to desktop: a draft made by long press on the emulator's day, its title typed, then
+# 2. Emulator to desktop: a draft made by a tap on the emulator's day, its title typed, then
 #    Enter sent over adb; the desktop's screen is watched where the event lands (scripts/drive's
 #    `watch`). The measure is from Enter sent (itself some tens of ms over adb) to the desktop's grid
 #    first looking different, the look repeated about every 65 ms: late, never early.
@@ -105,11 +105,11 @@ now_ms() {
     date +%s%3N
 }
 
-# Where the events go: the phone's at 17:00 on today's day, the desktop's at 14:00 in today's column,
-# both clear of the now line, which would make the watched grid look different by itself (10:00 for
-# the phone's while the now line is near 17:00). The desktop's week with no all-day events: 07:00 at
-# y 98, 48 px an hour, Monday's column from x 297, 129 px a column; the phone's day: 07:00 at y 373,
-# 136 px an hour.
+# Where the events go: the phone's at 17:00 in today's column, the desktop's at 14:00 in today's
+# column, both clear of the now line, which would make the watched grid look different by itself
+# (10:00 for the phone's while the now line is near 17:00). The desktop's week with no all-day
+# events: 07:00 at y 98, 48 px an hour, Monday's column from x 297, 129 px a column; the phone's
+# week: 07:00 at y 430, 136 px an hour.
 hour=$((10#$(date +%H)))
 phone_hour=17
 ((hour >= 16 && hour <= 18)) && phone_hour=10
@@ -122,7 +122,7 @@ mkdir -p "$work/desktop/docs"
 printf 'XDG_DOCUMENTS_DIR="%s"\n' "$work/desktop/docs" >"$work/desktop/config/user-dirs.dirs"
 start_app desktop /devices
 wait_until 20 grep -q 'listening on port' "$work/desktop/app.log" || fail "the desktop did not listen: $(tail -5 "$work/desktop/app.log")"
-desktop 'click 386 411' >/dev/null
+desktop 'click 399 276; wait 500; click 404 337' >/dev/null
 wait_until 10 grep -q 'the QR code holds' "$work/desktop/app.log" || fail "the desktop shows no QR code"
 uri=$(sed -n 's/.*the QR code holds \(caldr:.*\)$/\1/p' "$work/desktop/app.log" | tail -1)
 desktop "shot $shots/sync-emulator-check-qr.png" >/dev/null
@@ -142,7 +142,10 @@ emulator "shot $work/paired-emulator.png"
 
 # 2. Emulator to desktop. The desktop on its calendar; the emulator's draft typed, Enter held back.
 desktop 'click 370 25; wait 800' >/dev/null
-emulator 'tap Calendar' 'expect New event' "longpress 600 $((373 + (phone_hour - 7) * 136 + 10))" 'expect Discard' \
+# Today's week (Today), then a tap on free time in today's column makes the draft: columns from x
+# 148, 133 px each; 07:00 at y 430.
+emulator 'tap Calendar' 'expect New event' 'tap Today' 'wait 800' \
+    "tap $((148 + ($(date +%u) - 1) * 133 + 66)) $((430 + (phone_hour - 7) * 136 + 10))" 'expect Discard' \
     'type Emulator check'
 DISPLAY="${display[desktop]}" python3 scripts/drive -e "watch $((column_left + 6)) $desktop_box_top 116 40 5000" >"$work/watch.txt" 2>&1 &
 watcher=$!
