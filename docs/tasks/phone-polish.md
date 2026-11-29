@@ -33,7 +33,22 @@ Written 2026-11-28 from the owner's answers and list. Ready: every item is the o
 
 Owner's answers kept as they are: Android Back during a restore leaves the page; pairing may time out
 if the backup folder hangs.
-
 ## Status
 
+Finished 2026-11-29; every item reviewed, blockers fixed, `just check-head` green after each commit, full
+`just android-test` 31/31 (run while the item-9 review fixes were landing; they touch only mouse marks).
+
+|Item|Commit|
+|---|---|
+|1, 2 backup notice, new key asks first|`e1d2cc8`|
+|3 status bar follows night mode|`7784044`|
+|4 scanning crash (R8 kept ML Kit's registrar constructors; proven on the Pixel 9 Pro)|`2ad9fac`|
+|6 Devices and Import and export minimal|`518437d`|
+|11 "calendars"; the rename's X on a phone|`c028c5e`, `c2b5b60`, `d1e4fbb`|
+|5, 7, 8, 10, 12, 13, 14 phone calendar|`72e5998`|
+|9 mouse-down on the desktop|`76b552f`|
+
+Left open: a tap that stops a fling on free grid space still makes a draft (telling it apart needs the
+grid's scroll in the model); the scanner fix has no automated test (the phone driver can't drive a release
+build); on a 360 px phone with a paired device the week title truncates.
 Nothing done yet.
