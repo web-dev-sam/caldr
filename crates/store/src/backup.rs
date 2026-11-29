@@ -105,7 +105,8 @@ impl Store {
         self.put_root(BACKUP_DEVICE_WITHOUT_FOLDER, device)
     }
 
-    fn put_root(&mut self, key: &str, value: &str) -> Result<(), StoreError> {
+    /// Puts `value` under the root's `key` unless it already shows there, and saves when it changed.
+    pub(crate) fn put_root(&mut self, key: &str, value: &str) -> Result<(), StoreError> {
         let latest = Latest::new(&self.times, (self.clock)());
         put_changed(&mut self.doc, latest, &ROOT, key, value)?;
         self.save_if_changed()

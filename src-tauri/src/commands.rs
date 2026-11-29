@@ -3,9 +3,9 @@
 
 use caldr_backup::Step;
 use caldr_core::{
-    Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput, EventPatch,
-    FoundOccurrence, GridView, OccurrenceKey, Place, Repeat, Scope, TimeGrid, TimeZoneName, Type,
-    TypeId, TypeName, WhenInput, parse_start, preview_starts,
+    ActiveHours, Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput,
+    EventPatch, FoundOccurrence, GridView, OccurrenceKey, Place, Repeat, Scope, TimeGrid,
+    TimeZoneName, Type, TypeId, TypeName, WhenInput, parse_start, preview_starts,
 };
 use caldr_store::TypeChange;
 use jiff::Timestamp;
@@ -34,6 +34,8 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         restore_type,
         now_and_zone,
         occurrences,
+        active_hours,
+        set_active_hours,
         find_occurrence,
         add_event,
         update_event,
@@ -201,7 +203,13 @@ async fn occurrences(
         let draft = draft.map(|when| when.check(&SystemZones)).transpose()?;
         let (_, home) = zones::home();
         let range = view.range(date, WEEK_START);
-        let occurrences = shared.lock().occurrences(range, &home, Timestamp::now())?;
+        let (occurrences, active_hours) = {
+            let store = shared.lock();
+            (
+                store.occurrences(range, &home, Timestamp::now())?,
+                store.active_hours()?,
+            )
+        };
         let draft = draft
             .as_ref()
             .and_then(|when| Draft::new(when, &SystemZones, &home));
@@ -213,7 +221,35 @@ async fn occurrences(
             occurrences,
             device.hidden_types(),
             draft,
+            active_hours,
         ))
+    })
+    .await
+}
+
+/// The person's active hours, synced with the calendar: 08:00 to 21:00 until changed.
+#[tauri::command]
+#[specta::specta]
+async fn active_hours(shared: State<'_, Shared>) -> Result<ActiveHours, AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || Ok(shared.lock().active_hours()?)).await
+}
+
+/// Sets the active hours from `start` and `end` as typed (`HH:MM`), and answers them as kept.
+#[tauri::command]
+#[specta::specta]
+async fn set_active_hours(
+    shared: State<'_, Shared>,
+    start: &str,
+    end: &str,
+) -> Result<ActiveHours, AppError> {
+    let hours = ActiveHours::parse(start, end)?;
+    let shared = shared.inner().clone();
+    on_worker(move || {
+        shared.change(|store| {
+            store.set_active_hours(hours)?;
+            Ok(store.active_hours()?)
+        })
     })
     .await
 }

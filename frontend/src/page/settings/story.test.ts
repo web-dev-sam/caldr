@@ -3,18 +3,23 @@ import { Command, given, message, model, story } from 'foldkit/story'
 import { describe, expect, test } from 'vitest'
 
 import {
+  LoadActiveHours,
   LoadSettings,
+  SetActiveHours,
   SetCloseToTray,
   SetMaps,
   SetStartAtLogin,
 } from './command'
 import { Message } from './message'
 import {
+  ActiveHoursData,
   BackupStatusData,
   Change,
+  HoursChange,
   MapsChange,
   type Model,
   SettingsData,
+  shownHours,
 } from './model'
 import { init, update } from './update'
 
@@ -31,6 +36,11 @@ const loaded: Model = {
   closeToTray: Change.Idle(),
   startAtLogin: Change.Idle(),
   maps: MapsChange.Idle(),
+  activeHours: ActiveHoursData.Success({
+    data: { startMinute: 480, endMinute: 1260 },
+  }),
+  maybeTypedHours: Option.none(),
+  hoursChange: HoursChange.Idle(),
   backups: BackupStatusData.Loading(),
 }
 
@@ -39,6 +49,7 @@ describe('update', () => {
     const opened = init()
     expect(opened.commands?.map(command => command.name)).toEqual([
       'LoadSettings',
+      'LoadActiveHours',
       'LoadBackupStatus',
     ])
     story(
@@ -257,6 +268,155 @@ describe('maps', () => {
           MapsChange.Failed({ reason: "Couldn't save the setting." }),
         )
         expect(model.settings).toEqual(loaded.settings)
+      }),
+    )
+  })
+})
+
+describe('active hours', () => {
+  const defaultHours = { startMinute: 480, endMinute: 1260 }
+  const refusal = 'Active hours end after they start, on the same day.'
+
+  test('the page asks Rust for them as it opens, and asks again after a failure', () => {
+    story(
+      update,
+      given(init().model),
+      message(
+        Message.SettledLoadActiveHours({ result: Result.fail('unreachable') }),
+      ),
+      model(model => {
+        expect(model.activeHours).toEqual(
+          ActiveHoursData.Failure({ error: 'unreachable' }),
+        )
+      }),
+      message(Message.ClickedRetryLoadActiveHours()),
+      Command.expectExact(LoadActiveHours()),
+      Command.resolve(
+        LoadActiveHours,
+        Message.SettledLoadActiveHours({
+          result: Result.succeed(defaultHours),
+        }),
+      ),
+      model(model => {
+        expect(model.activeHours).toEqual(
+          ActiveHoursData.Success({ data: defaultHours }),
+        )
+      }),
+    )
+  })
+
+  test('a changed time goes to Rust with the other as shown, then shows as Rust keeps it', () => {
+    story(
+      update,
+      given(loaded),
+      message(Message.ChangedActiveStart({ value: '7:45' })),
+      Command.expectExact(
+        SetActiveHours({ hours: { start: '7:45', end: '21:00' } }),
+      ),
+      model(model => {
+        expect(shownHours(model)).toEqual(
+          Option.some({ start: '7:45', end: '21:00' }),
+        )
+      }),
+      Command.resolve(
+        SetActiveHours,
+        Message.SucceededSetActiveHours({
+          hours: { startMinute: 465, endMinute: 1260 },
+        }),
+      ),
+      model(model => {
+        expect(model.hoursChange).toEqual(HoursChange.Idle())
+        expect(model.maybeTypedHours).toEqual(Option.none())
+        expect(shownHours(model)).toEqual(
+          Option.some({ start: '07:45', end: '21:00' }),
+        )
+      }),
+    )
+  })
+
+  test("Rust's refusal shows, and the fields keep what was typed for the other time to be fixed", () => {
+    story(
+      update,
+      given(loaded),
+      message(Message.ChangedActiveStart({ value: '22:00' })),
+      Command.resolve(
+        SetActiveHours,
+        Message.FailedSetActiveHours({ reason: refusal }),
+      ),
+      model(model => {
+        expect(model.hoursChange).toEqual(
+          HoursChange.Failed({ reason: refusal }),
+        )
+        expect(model.activeHours).toEqual(loaded.activeHours)
+        expect(shownHours(model)).toEqual(
+          Option.some({ start: '22:00', end: '21:00' }),
+        )
+      }),
+      message(Message.ChangedActiveEnd({ value: '23:30' })),
+      Command.expectExact(
+        SetActiveHours({ hours: { start: '22:00', end: '23:30' } }),
+      ),
+      Command.resolve(
+        SetActiveHours,
+        Message.SucceededSetActiveHours({
+          hours: { startMinute: 1320, endMinute: 1410 },
+        }),
+      ),
+      model(model => {
+        expect(model.hoursChange).toEqual(HoursChange.Idle())
+        expect(shownHours(model)).toEqual(
+          Option.some({ start: '22:00', end: '23:30' }),
+        )
+      }),
+    )
+  })
+
+  test('a time changed while a pair is saved waits for its answer, then goes', () => {
+    const sent = { start: '07:00', end: '21:00' }
+    const saving: Model = {
+      ...loaded,
+      maybeTypedHours: Option.some(sent),
+      hoursChange: HoursChange.Saving({ sent, maybeNext: Option.none() }),
+    }
+    story(
+      update,
+      given(saving),
+      message(Message.ChangedActiveEnd({ value: '23:00' })),
+      Command.expectNone(),
+      model(model => {
+        expect(model.hoursChange).toEqual(
+          HoursChange.Saving({
+            sent,
+            maybeNext: Option.some({ start: '07:00', end: '23:00' }),
+          }),
+        )
+      }),
+      message(
+        Message.SucceededSetActiveHours({
+          hours: { startMinute: 420, endMinute: 1260 },
+        }),
+      ),
+      Command.expectExact(
+        SetActiveHours({ hours: { start: '07:00', end: '23:00' } }),
+      ),
+      model(model => {
+        expect(shownHours(model)).toEqual(
+          Option.some({ start: '07:00', end: '23:00' }),
+        )
+      }),
+      Command.resolve(
+        SetActiveHours,
+        Message.SucceededSetActiveHours({
+          hours: { startMinute: 420, endMinute: 1380 },
+        }),
+      ),
+      model(model => {
+        expect(model.hoursChange).toEqual(HoursChange.Idle())
+        expect(model.activeHours).toEqual(
+          ActiveHoursData.Success({
+            data: { startMinute: 420, endMinute: 1380 },
+          }),
+        )
       }),
     )
   })

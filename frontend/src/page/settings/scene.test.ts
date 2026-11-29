@@ -1,4 +1,4 @@
-import { Result } from 'effect'
+import { Option, Result } from 'effect'
 import {
   Command,
   change,
@@ -15,15 +15,19 @@ import { describe, test } from 'vitest'
 import { Switch } from '@foldkit/ui'
 
 import {
+  LoadActiveHours,
   LoadSettings,
+  SetActiveHours,
   SetCloseToTray,
   SetMaps,
   SetStartAtLogin,
 } from './command'
 import { Message } from './message'
 import {
+  ActiveHoursData,
   BackupStatusData,
   Change,
+  HoursChange,
   MapsChange,
   type Model,
   SettingsData,
@@ -51,6 +55,11 @@ const showing = (settings: typeof SettingsData.schema.Type): Model => ({
   closeToTray: Change.Idle(),
   startAtLogin: Change.Idle(),
   maps: MapsChange.Idle(),
+  activeHours: ActiveHoursData.Success({
+    data: { startMinute: 480, endMinute: 1260 },
+  }),
+  maybeTypedHours: Option.none(),
+  hoursChange: HoursChange.Idle(),
   backups: BackupStatusData.Loading(),
 })
 
@@ -208,6 +217,83 @@ describe('view', () => {
       }),
       expect(role('link', { name: 'Backups' })).toHaveAttr('href', '/backups'),
       expect(text('Backup key not saved')).toExist(),
+    )
+  })
+
+  test('the active hours show as two times with plain words, and a changed one is saved', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(SettingsData.Success({ data: phone }))),
+      expect(
+        role('group', { name: 'Active hours' }),
+      ).toHaveAccessibleDescription("The grid is lighter while you're awake."),
+      expect(role('textbox', { name: 'Active hours start' })).toHaveValue(
+        '08:00',
+      ),
+      expect(role('textbox', { name: 'Active hours end' })).toHaveValue(
+        '21:00',
+      ),
+      change(role('textbox', { name: 'Active hours start' }), '6:30'),
+      Command.expectExact(
+        SetActiveHours({ hours: { start: '6:30', end: '21:00' } }),
+      ),
+      Command.resolve(
+        SetActiveHours,
+        Message.SucceededSetActiveHours({
+          hours: { startMinute: 390, endMinute: 1260 },
+        }),
+      ),
+      expect(role('textbox', { name: 'Active hours start' })).toHaveValue(
+        '06:30',
+      ),
+      expect(role('alert')).toBeAbsent(),
+    )
+  })
+
+  test("Rust's refusal of the active hours shows under them, with what was typed kept", () => {
+    const refusal = 'Active hours end after they start, on the same day.'
+    scene(
+      { update, view: sceneView },
+      given(showing(SettingsData.Success({ data: phone }))),
+      change(role('textbox', { name: 'Active hours end' }), '07:00'),
+      Command.resolve(
+        SetActiveHours,
+        Message.FailedSetActiveHours({ reason: refusal }),
+      ),
+      expect(role('alert')).toHaveText(refusal),
+      expect(role('textbox', { name: 'Active hours end' })).toHaveValue(
+        '07:00',
+      ),
+      expect(
+        role('textbox', { name: 'Active hours end' }),
+      ).toHaveAccessibleDescription(
+        'Active hours end after they start, on the same day.',
+      ),
+      expect(role('textbox', { name: 'Active hours start' })).toHaveValue(
+        '08:00',
+      ),
+    )
+  })
+
+  test('active hours that failed to load explain why and can be asked for again', () => {
+    scene(
+      { update, view: sceneView },
+      given({
+        ...showing(SettingsData.Success({ data: phone })),
+        activeHours: ActiveHoursData.Failure({ error: 'unreachable' }),
+      }),
+      expect(role('alert')).toHaveText('unreachable'),
+      click(role('button', { name: 'Try again' })),
+      Command.expectExact(LoadActiveHours()),
+      Command.resolve(
+        LoadActiveHours,
+        Message.SettledLoadActiveHours({
+          result: Result.succeed({ startMinute: 480, endMinute: 1260 }),
+        }),
+      ),
+      expect(role('textbox', { name: 'Active hours start' })).toHaveValue(
+        '08:00',
+      ),
     )
   })
 })

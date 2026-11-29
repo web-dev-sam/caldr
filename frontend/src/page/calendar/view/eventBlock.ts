@@ -5,12 +5,12 @@ import { pressOnDown } from '@/components/pressOnDown'
 import { cn } from '@/lib/utils'
 
 import { type Occurrence, type TimedBlock } from '../../../backend'
+import { clockTime } from '../../../domain/clockTime'
 import { eventElementId } from '../command'
 import { Message } from '../message'
 import { type EventPart } from '../model'
 import { isSameOccurrence, occurrenceName } from '../series'
 import {
-  clockTime,
   minuteOf,
   minutesFrom,
   minutesPerDay,

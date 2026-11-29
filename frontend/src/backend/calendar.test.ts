@@ -15,6 +15,7 @@ import {
   findOccurrence,
   importFile,
   listTypes,
+  loadActiveHours,
   loadHiddenTypes,
   loadSettings,
   nowAndZone,
@@ -29,6 +30,7 @@ import {
   restoreEvent,
   restoreOccurrence,
   searchPlaces,
+  setActiveHours,
   setCloseToTray,
   setMaps,
   setStartAtLogin,
@@ -256,6 +258,7 @@ describe('calendar backend', () => {
         },
       ],
       draft: [],
+      activeHours: { startMinute: 480, endMinute: 1260 },
     }
     const sent: Array<unknown> = []
     mockIPC((command, args) => {
@@ -289,6 +292,7 @@ describe('calendar backend', () => {
       draft: [
         { day: 3, startMinute: 540, endMinute: 560, column: 0, columns: 1 },
       ],
+      activeHours: { startMinute: 480, endMinute: 1260 },
     }
     const sent: Array<unknown> = []
     mockIPC((command, args) => {
@@ -625,6 +629,41 @@ describe('calendar backend', () => {
     ).resolves.toBe(
       "Couldn't save the setting: cannot write device.json: read-only file system",
     )
+  })
+
+  test('the active hours decode, are sent as typed, and a refusal reads as a sentence', async () => {
+    const hours = { startMinute: 390, endMinute: 1335 }
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return hours
+    })
+    await expect(Effect.runPromise(loadActiveHours)).resolves.toEqual(hours)
+    await expect(
+      Effect.runPromise(setActiveHours('6:30', '22:15')),
+    ).resolves.toEqual(hours)
+    expect(sent).toEqual([
+      ['active_hours', {}],
+      ['set_active_hours', { start: '6:30', end: '22:15' }],
+    ])
+    for (const [kind, sentence] of [
+      ['badTime', 'Write each time as HH:MM, 00:00 to 23:59.'],
+      [
+        'offQuarter',
+        'Active hours start and end on a quarter hour, like 07:45.',
+      ],
+      [
+        'endNotAfterStart',
+        'Active hours end after they start, on the same day.',
+      ],
+    ] as const) {
+      mockIPC(() => {
+        throw { kind: 'invalidActiveHours', reason: { kind } }
+      })
+      await expect(
+        Effect.runPromise(Effect.flip(setActiveHours('21:00', '08:00'))),
+      ).resolves.toBe(sentence)
+    }
   })
 
   test('the hidden types decode, and hiding one sends its id', async () => {

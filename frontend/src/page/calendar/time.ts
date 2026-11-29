@@ -28,10 +28,6 @@ export const defaultStartTime = '09:00'
 export const minuteOf = (dateTime: string): number =>
   Number(dateTime.slice(11, 13)) * 60 + Number(dateTime.slice(14, 16))
 
-/** `HH:MM`, 24-hour. */
-export const clockTime = (minute: number): string =>
-  `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
-
 export const today = (clock: Clock): string => dateOf(clock.now)
 
 /** A civil date at noon UTC, for `Intl` to name its weekday and month without a zone shifting it. */

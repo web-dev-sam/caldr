@@ -1,0 +1,22 @@
+# Active hours set in Settings on the phone: a start of 13:00 is kept, and back on the calendar the
+# week opens an hour above it, at 12:00 (the shot shows it: the WebView keeps scrolled-off events in
+# the accessibility tree, so `expect-no` cannot tell).
+# scenario: week
+# route: /day/2026-11-23
+expect Standup
+tap Calendars
+tap Settings
+expect The grid is lighter while you're awake.
+tap 08:00
+key MOVE_END
+key DEL
+key DEL
+key DEL
+key DEL
+key DEL
+type 13:00
+key ENTER
+expect-no Active hours end after they start, on the same day.
+tap Calendar
+expect Lunch with Sam
+shot /tmp/caldr-active-hours-phone.png

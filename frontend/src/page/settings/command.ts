@@ -3,13 +3,16 @@ import { Command } from 'foldkit'
 
 import {
   MapsChoice,
+  loadActiveHours,
   loadBackupStatus,
   loadSettings,
+  setActiveHours,
   setCloseToTray,
   setMaps,
   setStartAtLogin,
 } from '../../backend'
 import { Message } from './message'
+import { TypedHours } from './model'
 
 // COMMAND
 
@@ -27,6 +30,26 @@ export const LoadBackupStatus = Command.define('LoadBackupStatus', {
     Effect.result,
     Effect.map(result => Message.SettledLoadBackupStatus({ result })),
   ),
+})
+
+export const LoadActiveHours = Command.define('LoadActiveHours', {
+  messages: [Message.SettledLoadActiveHours],
+  execute: loadActiveHours.pipe(
+    Effect.result,
+    Effect.map(result => Message.SettledLoadActiveHours({ result })),
+  ),
+})
+
+export const SetActiveHours = Command.define('SetActiveHours', {
+  args: { hours: TypedHours },
+  messages: [Message.SucceededSetActiveHours, Message.FailedSetActiveHours],
+  execute: ({ hours }) =>
+    setActiveHours(hours.start, hours.end).pipe(
+      Effect.map(kept => Message.SucceededSetActiveHours({ hours: kept })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetActiveHours({ reason })),
+      ),
+    ),
 })
 
 export const SetCloseToTray = Command.define('SetCloseToTray', {

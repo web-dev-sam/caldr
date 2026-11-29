@@ -158,6 +158,16 @@ const describeFailure = (rejection: unknown): string =>
               }),
             ),
           noSuchEvent: () => 'That event no longer exists.',
+          invalidActiveHours: ({ reason }) =>
+            Match.value(reason).pipe(
+              Match.discriminatorsExhaustive('kind')({
+                badTime: () => 'Write each time as HH:MM, 00:00 to 23:59.',
+                offQuarter: () =>
+                  'Active hours start and end on a quarter hour, like 07:45.',
+                endNotAfterStart: () =>
+                  'Active hours end after they start, on the same day.',
+              }),
+            ),
           storage: ({ message }) => `Saving failed: ${message}`,
           workerStopped: () => 'caldr stopped working on that; try again.',
           couldNotOpenMaps: () => "Couldn't open the map.",

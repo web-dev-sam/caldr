@@ -12,6 +12,7 @@ import {
   type TimeGrid,
   type TimedBlock,
 } from '../../../backend'
+import { clockTime } from '../../../domain/clockTime'
 import {
   eventElementId,
   monthBarElementId,
@@ -21,7 +22,6 @@ import {
 import { Message } from '../message'
 import { isSameOccurrence, occurrenceName } from '../series'
 import {
-  clockTime,
   dateOf,
   dayOfMonth,
   longDate,

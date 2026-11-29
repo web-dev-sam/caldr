@@ -42,15 +42,15 @@ const calendarMessage = (message: Calendar.Message) =>
 
 const clock = { now: '2026-11-26T10:04:30', zone: 'Europe/Amsterdam' }
 
-/** Rust cannot be reached: each of `places` is asked for and refused. */
-const unreachable = (places: ReadonlyArray<Calendar.Place>) =>
+/** Rust cannot be reached: each of `places` is asked for (by the `generation`th read) and refused. */
+const unreachable = (places: ReadonlyArray<Calendar.Place>, generation = 0) =>
   places.map(
     place =>
       [
-        Calendar.LoadGrid({ place, generation: 0 }),
+        Calendar.LoadGrid({ place, generation }),
         Calendar.Message.SettledLoadGrid({
           place,
-          generation: 0,
+          generation,
           result: Result.fail('unreachable'),
         }),
       ] as const,
@@ -102,6 +102,12 @@ describe('update', () => {
           Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
         ],
         [
+          Settings.LoadActiveHours,
+          Settings.Message.SettledLoadActiveHours({
+            result: Result.fail('no'),
+          }),
+        ],
+        [
           Settings.LoadBackupStatus,
           Settings.Message.SettledLoadBackupStatus({
             result: Result.fail('no'),
@@ -133,12 +139,13 @@ describe('update', () => {
           AppRoute.Calendar({ view: 'day', date: '2026-11-26' }),
         )
       }),
+      // NOTE: the calendar left for /nowhere and back reads its days afresh, so its answers count
+      // from the next generation.
       Command.resolveAll(
-        ...unreachable([
-          day('2026-11-26'),
-          day('2026-11-27'),
-          day('2026-11-25'),
-        ]),
+        ...unreachable(
+          [day('2026-11-26'), day('2026-11-27'), day('2026-11-25')],
+          1,
+        ),
       ),
     )
   })
@@ -226,13 +233,14 @@ describe('update', () => {
               allDay: [],
               timed: [],
               draft: [],
+              activeHours: { startMinute: 480, endMinute: 1260 },
             }),
           }),
         ),
       ),
       Command.resolve(
-        Calendar.ScrollToMorning,
-        Calendar.Message.CompletedScrollToMorning(),
+        Calendar.ScrollToActiveHours,
+        Calendar.Message.CompletedScrollToActiveHours(),
       ),
       message(calendarMessage(Calendar.Message.ClickedNext())),
       Command.expectExact(
@@ -311,13 +319,14 @@ describe('update', () => {
               allDay: [],
               timed: [],
               draft: [],
+              activeHours: { startMinute: 480, endMinute: 1260 },
             }),
           }),
         ),
       ),
       Command.resolve(
-        Calendar.ScrollToMorning,
-        Calendar.Message.CompletedScrollToMorning(),
+        Calendar.ScrollToActiveHours,
+        Calendar.Message.CompletedScrollToActiveHours(),
       ),
       message(calendarMessage(Calendar.Message.ClickedToday())),
       Command.expectExact(
@@ -402,6 +411,12 @@ describe('update', () => {
           Settings.Message.SettledLoadSettings({ result: Result.fail('no') }),
         ],
         [
+          Settings.LoadActiveHours,
+          Settings.Message.SettledLoadActiveHours({
+            result: Result.fail('no'),
+          }),
+        ],
+        [
           Settings.LoadBackupStatus,
           Settings.Message.SettledLoadBackupStatus({
             result: Result.fail('no'),
@@ -443,7 +458,15 @@ describe('update', () => {
       model(model => {
         expect(model.route).toEqual(AppRoute.Settings())
       }),
-      Command.expectExact(Settings.LoadSettings(), Settings.LoadBackupStatus()),
+      Command.expectExact(
+        Settings.LoadSettings(),
+        Settings.LoadActiveHours(),
+        Settings.LoadBackupStatus(),
+      ),
+      Command.resolve(
+        Settings.LoadActiveHours,
+        Settings.Message.SettledLoadActiveHours({ result: Result.fail('no') }),
+      ),
       Command.resolve(
         Settings.LoadSettings,
         Settings.Message.SettledLoadSettings({
@@ -485,6 +508,10 @@ describe('update', () => {
       Command.resolve(
         Settings.LoadBackupStatus,
         Settings.Message.SettledLoadBackupStatus({ result: Result.fail('no') }),
+      ),
+      Command.resolve(
+        Settings.LoadActiveHours,
+        Settings.Message.SettledLoadActiveHours({ result: Result.fail('no') }),
       ),
     )
   })

@@ -17,12 +17,12 @@ import {
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
-import { ScrollToMorning, monthDayId } from './command'
+import { ScrollToActiveHours, monthDayId } from './command'
 import * as Editor from './editor'
 import { FocusTitle } from './editor/command'
 import { answer, dentist, emptyGrid, month, weekShown } from './fixture'
 import { Message, OutMessage } from './message'
-import { Gesture, GridData, Screen } from './model'
+import { Gesture, GridData, GridScroll, Screen } from './model'
 import { longDate } from './time'
 import { update } from './update'
 import { view as pageView } from './view'
@@ -38,6 +38,7 @@ const view = withViewInputs(pageView, {
 const monthShown = modifyFields(weekShown, {
   maybePlace: () => Option.some({ view: 'month' as const, date: '2026-11-26' }),
   grid: () => GridData.Success({ data: month }),
+  gridScroll: () => GridScroll.Due(),
   cache: () => [month],
 })
 
@@ -112,7 +113,7 @@ describe('the month view', () => {
           { view: 'day', date: '2026-11-09' },
           emptyGrid('day', '2026-11-09', 1),
         ),
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
+        [ScrollToActiveHours, Message.CompletedScrollToActiveHours()],
       ),
     )
   })
@@ -167,7 +168,7 @@ describe('the month view', () => {
           { view: 'day', date: '2026-11-25' },
           emptyGrid('day', '2026-11-25', 1),
         ),
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
+        [ScrollToActiveHours, Message.CompletedScrollToActiveHours()],
       ),
     )
   })

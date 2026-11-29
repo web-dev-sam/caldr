@@ -3,13 +3,13 @@ import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
 import { type Clock, type Occurrence } from '../../../backend'
+import { clockTime } from '../../../domain/clockTime'
 import { gridScrollerId, monthGridId, newEventButtonId } from '../command'
 import * as Editor from '../editor'
 import { Message } from '../message'
 import { Gesture, type Model, Screen, isTypeHidden } from '../model'
 import { isSameOccurrence } from '../series'
 import {
-  clockTime,
   defaultStartTime,
   minuteOf,
   minutesPerDay,

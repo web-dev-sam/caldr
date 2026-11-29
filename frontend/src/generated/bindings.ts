@@ -30,6 +30,10 @@ export const commands = {
 	 *  saved (`TimeGrid::draft`).
 	 */
 	occurrences: (view: GridView, date: string, draft: WhenInput | null, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date, draft }, options),
+	/**  The person's active hours, synced with the calendar: 08:00 to 21:00 until changed. */
+	activeHours: (options?: InvokeOptions) => __TAURI_INVOKE<ActiveHours>("active_hours", undefined, options),
+	/**  Sets the active hours from `start` and `end` as typed (`HH:MM`), and answers them as kept. */
+	setActiveHours: (start: string, end: string, options?: InvokeOptions) => __TAURI_INVOKE<ActiveHours>("set_active_hours", { start, end }, options),
 	/**
 	 *  What became of the occurrence `key` of event `id` on any day, when it went from the days shown:
 	 *  where it shows now, deleted, or gone.
@@ -204,6 +208,19 @@ export const commands = {
 
 /* Types */
 /**
+ *  From `start_minute` up to `end_minute`, minutes since midnight: `start_minute` before
+ *  `end_minute`, both on a quarter hour, `end_minute` at most 23:45. One setting for the person,
+ *  synced like any root key.
+ */
+export type ActiveHours = {
+	startMinute: number,
+	endMinute: number,
+};
+
+/**  Why a pair of times is refused as active hours. */
+export type ActiveHoursError = { kind: "badTime" } | { kind: "offQuarter" } | { kind: "endNotAfterStart" };
+
+/**
  *  An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
  *  columns run on from week to week (`first_day` 7 is the second week's first day), a bar never
  *  crosses into the next week, and `row` counts within its week.
@@ -243,7 +260,9 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 /**  Every event needs a type, so the last one is not deleted. */
 { kind: "lastType" } | { kind: "invalidEvent"; reason: EventError } | 
 /**  No event has that id in this device's document. */
-{ kind: "noSuchEvent" } | { kind: "storage"; message: string } | { kind: "workerStopped" } | 
+{ kind: "noSuchEvent" } | 
+/**  The active hours typed were refused. */
+{ kind: "invalidActiveHours"; reason: ActiveHoursError } | { kind: "storage"; message: string } | { kind: "workerStopped" } | 
 /**  The system would not open the maps app or the browser. */
 { kind: "couldNotOpenMaps" } | 
 /**  Only web and email links are opened. */
@@ -1212,6 +1231,8 @@ export type TimeGrid_Deserialize = {
 	timed: TimedBlock_Deserialize[],
 	/**  The draft [`TimeGrid::lay_out`] was given, a piece per day it touches; empty without one. */
 	draft: DraftBlock[],
+	/**  The person's active hours: the day and week views draw them lighter and open at their start. */
+	activeHours: ActiveHours,
 };
 
 /**  The day, week or month view: its days, the dates the arrows go to, and where each event sits. */
@@ -1226,6 +1247,8 @@ export type TimeGrid_Serialize = {
 	timed: TimedBlock_Serialize[],
 	/**  The draft [`TimeGrid::lay_out`] was given, a piece per day it touches; empty without one. */
 	draft: DraftBlock[],
+	/**  The person's active hours: the day and week views draw them lighter and open at their start. */
+	activeHours: ActiveHours,
 };
 
 /**

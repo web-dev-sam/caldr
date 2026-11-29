@@ -198,4 +198,4 @@ fn owned_ref(value: Value<'_>) -> ValueRef<'static> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

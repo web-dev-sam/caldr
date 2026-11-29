@@ -11,6 +11,7 @@ import {
   type TimeGrid,
   type Type,
 } from '../../../backend'
+import { clockTime } from '../../../domain/clockTime'
 import { type SyncIndicator } from '../../../domain/syncIndicator'
 import { scopeChoiceId, undoButtonId } from '../command'
 import { type Draft, draftOf } from '../draft'
@@ -29,7 +30,6 @@ import {
 } from '../model'
 import { type Deleted, isSameOccurrence } from '../series'
 import {
-  clockTime,
   dateOf,
   dateTimeAt,
   minuteOf,

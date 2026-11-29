@@ -4,6 +4,7 @@ import { Command, message } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
 
 import {
+  type ActiveHours,
   type Clock,
   type GridView,
   type Occurrence,
@@ -29,6 +30,7 @@ import {
   Editing,
   Gesture,
   GridData,
+  GridScroll,
   type Model,
   type Place,
   Recoloring,
@@ -63,6 +65,7 @@ export const gridAtRest = {
   clockRequest: 0,
   screen: Screen.Wide(),
   grid: GridData.Idle(),
+  gridScroll: GridScroll.Due(),
   cache: [],
   pendingGrids: [],
   generation: 0,
@@ -88,6 +91,9 @@ export const gridAtRest = {
   maybeHideRefusal: Option.none(),
 }
 
+/** Rust's default active hours, 08:00 to 21:00. */
+export const activeHours: ActiveHours = { startMinute: 480, endMinute: 1260 }
+
 /** A grid of `view` with no events, its `count` days from `first`, as Rust lays it out. */
 export const emptyGrid = (
   view: GridView,
@@ -102,6 +108,7 @@ export const emptyGrid = (
   allDay: [],
   timed: [],
   draft: [],
+  activeHours,
 })
 
 /** Thursday 26 November 2026, 10:04:30 in Amsterdam. */
@@ -184,6 +191,7 @@ export const week: TimeGrid = {
     },
   ],
   draft: [],
+  activeHours,
 }
 
 export const day: TimeGrid = {
@@ -204,6 +212,7 @@ export const day: TimeGrid = {
     },
   ],
   draft: [],
+  activeHours,
 }
 
 /** A short meeting on Tuesday 10 November, the `n`th of a busy day. */
@@ -276,6 +285,7 @@ export const weekShown: Model = {
   maybePlace: Option.some(thursday),
   clock: AsyncData.Success({ data: clock }),
   grid: GridData.Success({ data: week }),
+  gridScroll: GridScroll.Kept(),
   cache: [week],
 }
 

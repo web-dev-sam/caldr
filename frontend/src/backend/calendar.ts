@@ -6,6 +6,7 @@ import { emit } from '@tauri-apps/api/event'
 
 import { commands } from '../generated/bindings'
 import {
+  ActiveHoursSchema,
   ClockSchema,
   ColorSchema,
   DefaultReminderInputSchema,
@@ -129,6 +130,11 @@ export type MapsChoice = typeof MapsChoice.Type
 /** The maps a place opens in; the settings page names the system's own (`Settings.systemMaps`). */
 export const Maps = MapsSchema
 export type Maps = typeof Maps.Type
+
+/** The person's active hours, minutes since midnight, synced with the calendar: the day and week
+ *  grids draw them lighter and open at their start (`TimeGrid.activeHours`). */
+export const ActiveHours = ActiveHoursSchema
+export type ActiveHours = typeof ActiveHours.Type
 
 /** What importing one file did: per calendar in it, the type its events are in, how many were
  *  added, updated or already the same, and notes on what was not kept as written (`event` is the
@@ -332,6 +338,12 @@ export const setStartAtLogin = (isOn: boolean) =>
 /** Chooses where "Open in maps" shows a place. */
 export const setMaps = (maps: MapsChoice) =>
   call(Settings, () => commands.setMaps(maps))
+
+export const loadActiveHours = call(ActiveHours, () => commands.activeHours())
+
+/** Sets the active hours from `start` and `end` as typed (`HH:MM`); answers them as Rust keeps them. */
+export const setActiveHours = (start: string, end: string) =>
+  call(ActiveHours, () => commands.setActiveHours(start, end))
 
 /** The calendars this device hides from its views, by type id: Rust leaves their events out of every
  *  grid; their reminders still fire. */

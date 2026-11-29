@@ -24,7 +24,7 @@ import {
   LoadGrid,
   LocatePress,
   SaveDrop,
-  ScrollToMorning,
+  ScrollToActiveHours,
   TickHaptic,
   monthDayId,
 } from './command'
@@ -286,7 +286,7 @@ describe('holding a day open', () => {
           { view: 'day', date: '2026-11-23' },
           emptyGrid('day', '2026-11-23', 1),
         ),
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
+        [ScrollToActiveHours, Message.CompletedScrollToActiveHours()],
       ),
       expect(selector('.origin-bottom')).toBeAbsent(),
     )

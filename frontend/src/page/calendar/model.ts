@@ -94,6 +94,17 @@ export const ClockData = AsyncData.Schema(Clock, Schema.String)
 /** The grid of the place on screen. While a new place loads, the grid before it stays on screen. */
 export const GridData = AsyncData.Schema(TimeGrid, Schema.String)
 
+/** Where the day and week grids' scroll stands. `Due`: the time grid opens scrolled to the active
+ *  hours when it shows next (at first, from the month). `Kept`: the scroll is the person's. `Away`:
+ *  the calendar's page was left; back on it, its days are read again (the active hours may have
+ *  changed meanwhile) and the grid opens at the active hours again. */
+export const GridScroll = defineTaggedUnion({
+  Due: {},
+  Kept: {},
+  Away: {},
+})
+export type GridScroll = typeof GridScroll.Type
+
 /** Dev builds only: a key press on its way to the screen, timed from `pressedAt` (`performance.now`)
  *  until the grid of `place` has painted. */
 export const NavTiming = Schema.Struct({
@@ -379,6 +390,7 @@ export const Model = Schema.Struct({
   clockRequest: Schema.Number,
   screen: Screen,
   grid: GridData.schema,
+  gridScroll: GridScroll,
   /** Grids already read: the place on screen and the ones on either side of it, so the arrows show
    *  the next one at once. Newest last, a few kept. */
   cache: Schema.Array(TimeGrid),

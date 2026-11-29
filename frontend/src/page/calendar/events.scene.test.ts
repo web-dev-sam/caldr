@@ -25,7 +25,7 @@ import {
   LayOutDraft,
   LoadGrid,
   LocatePress,
-  ScrollToMorning,
+  ScrollToActiveHours,
   gridScrollerId,
 } from './command'
 import * as Editor from './editor'
@@ -284,7 +284,7 @@ describe('the week and day views', () => {
         answer(thursday, week),
         answer({ view: 'week', date: '2026-12-03' }, weekOf('2026-11-30')),
         answer({ view: 'week', date: '2026-11-19' }, weekOf('2026-11-16')),
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
+        [ScrollToActiveHours, Message.CompletedScrollToActiveHours()],
       ),
       expect(dentistButton).toExist(),
     )

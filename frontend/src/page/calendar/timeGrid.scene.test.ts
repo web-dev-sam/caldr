@@ -23,15 +23,22 @@ import {
   type Occurrence,
   type TimedBlock,
 } from '../../backend'
-import { LayOutDraft, LocatePress, gridScrollerId } from './command'
+import { clockTime } from '../../domain/clockTime'
+import {
+  LayOutDraft,
+  LocatePress,
+  gridHoursId,
+  gridScrollerId,
+} from './command'
 import * as Editor from './editor'
 import { FocusOpener, FocusTitle } from './editor/command'
 import { dentist, laidOutDraft, week, weekShown } from './fixture'
 import { Message } from './message'
 import { GridData } from './model'
-import { addMinutes, clockTime, minuteOf } from './time'
+import { addMinutes, minuteOf } from './time'
 import { update } from './update'
 import { view as pageView } from './view'
+import { percentOfDay } from './view/eventBlock'
 import { timeGridDraftId } from './view/timeGrid'
 
 const view = withViewInputs(pageView, {
@@ -302,4 +309,36 @@ describe('the resize grip on a block', () => {
       )
     },
   )
+})
+
+describe('the active hours', () => {
+  const hours = selector(`#${gridHoursId}`)
+
+  test('their band runs down the day columns from the start to the end Rust sends', () => {
+    scene(
+      { update, view },
+      given(weekShown),
+      expect(hours).toHaveStyle('--active-start', percentOfDay(8 * 60)),
+      expect(hours).toHaveStyle('--active-end', percentOfDay(21 * 60)),
+    )
+  })
+
+  test('changed hours move the band', () => {
+    scene(
+      { update, view },
+      given(
+        modifyFields(weekShown, {
+          grid: () =>
+            GridData.Success({
+              data: {
+                ...week,
+                activeHours: { startMinute: 390, endMinute: 1335 },
+              },
+            }),
+        }),
+      ),
+      expect(hours).toHaveStyle('--active-start', percentOfDay(390)),
+      expect(hours).toHaveStyle('--active-end', percentOfDay(1335)),
+    )
+  })
 })

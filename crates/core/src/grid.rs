@@ -9,6 +9,7 @@ use jiff::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::TypeId;
+use crate::active_hours::ActiveHours;
 use crate::event::{Event, EventId, Timing, Title, When, Zones};
 use crate::place::Place;
 use crate::reminder::ReminderSetting;
@@ -277,6 +278,8 @@ pub struct TimeGrid {
     pub timed: Vec<TimedBlock>,
     /// The draft [`TimeGrid::lay_out`] was given, a piece per day it touches; empty without one.
     pub draft: Vec<DraftBlock>,
+    /// The person's active hours: the day and week views draw them lighter and open at their start.
+    pub active_hours: ActiveHours,
 }
 
 /// An event in the all-day lane, spanning `days` columns from column `first_day`. In the month view the
@@ -359,6 +362,7 @@ impl TimeGrid {
         mut occurrences: Vec<Occurrence>,
         hidden: &[TypeId],
         draft: Option<Draft>,
+        active_hours: ActiveHours,
     ) -> Self {
         occurrences.retain(|occurrence| !hidden.contains(&occurrence.type_id));
         occurrences.sort_by(|a, b| {
@@ -388,6 +392,7 @@ impl TimeGrid {
             timed,
             draft,
             days,
+            active_hours,
         }
     }
 }

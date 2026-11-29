@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
-import { BackupStatus, MapsChoice, Settings } from '../../backend'
+import { ActiveHours, BackupStatus, MapsChoice, Settings } from '../../backend'
 
 // MESSAGE
 
@@ -23,5 +23,14 @@ export const Message = defineMessageUnion({
   SelectedMaps: { maps: MapsChoice },
   SucceededSetMaps: { settings: Settings },
   FailedSetMaps: { reason: Schema.String },
+
+  SettledLoadActiveHours: {
+    result: Schema.Result(ActiveHours, Schema.String),
+  },
+  ClickedRetryLoadActiveHours: {},
+  ChangedActiveStart: { value: Schema.String },
+  ChangedActiveEnd: { value: Schema.String },
+  SucceededSetActiveHours: { hours: ActiveHours },
+  FailedSetActiveHours: { reason: Schema.String },
 })
 export type Message = typeof Message.Type

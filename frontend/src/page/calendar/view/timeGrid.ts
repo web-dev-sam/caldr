@@ -9,6 +9,7 @@ import {
   type TimeGrid,
   type TimedBlock,
 } from '../../../backend'
+import { clockTime } from '../../../domain/clockTime'
 import {
   eventElementId,
   gridHoursId,
@@ -19,7 +20,7 @@ import {
 import { type Draft } from '../draft'
 import { Message } from '../message'
 import { isSameOccurrence, occurrenceName } from '../series'
-import { clockTime, dayOfMonth, weekdayAndDay, weekdayName } from '../time'
+import { dayOfMonth, weekdayAndDay, weekdayName } from '../time'
 import { checkBoxView, checkStateLooks, checkStateOf } from './checkOff'
 import {
   blockContentView,
@@ -49,6 +50,13 @@ const hourHeight = 'calc(3 * (1lh + 1px))'
 
 /** The column of hour labels down the side. */
 const labelsWidth = '3.5rem'
+
+/** The active hours' band and the quiet hours around it, drawn under the hour lines across the day
+ *  columns. Light: the band keeps the page's own background and the quiet hours take a faint tint,
+ *  since the page is all but white already. Dark: the quiet hours keep the background and the band
+ *  is a touch lighter. Faint either way, under events, the now line and a hold's fill. */
+const activeHoursClass =
+  '[--active-hours:transparent] [--quiet-hours:color-mix(in_oklab,var(--foreground)_3%,transparent)] dark:[--active-hours:color-mix(in_oklab,white_3%,transparent)] dark:[--quiet-hours:transparent]'
 
 /** The day and week views: 24 hours of 24-hour labels down the side, a column per day, and the
  *  all-day lane above. Shared by both views; only the number of days differs. Presses on an empty slot
@@ -99,16 +107,19 @@ export const timeGridView = (
       h.div(
         [
           h.Id(gridHoursId),
-          h.Class(cn('relative grid', eventTextClass)),
-          // NOTE: one gradient draws every hour line across the day columns, past the labels.
+          h.Class(cn('relative grid', eventTextClass, activeHoursClass)),
+          // NOTE: one gradient draws every hour line across the day columns, past the labels; the
+          // one under it the active hours (`--active-start` to `--active-end`).
           h.Style({
             gridTemplateColumns: columns,
             height: `calc(24 * ${hourHeight})`,
+            '--active-start': percentOfDay(inputs.grid.activeHours.startMinute),
+            '--active-end': percentOfDay(inputs.grid.activeHours.endMinute),
             backgroundImage:
-              'linear-gradient(to bottom, var(--border) 1px, transparent 1px)',
-            backgroundSize: `calc(100% - ${labelsWidth}) ${hourHeight}`,
+              'linear-gradient(to bottom, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--quiet-hours) var(--active-start), var(--active-hours) var(--active-start) var(--active-end), var(--quiet-hours) var(--active-end))',
+            backgroundSize: `calc(100% - ${labelsWidth}) ${hourHeight}, calc(100% - ${labelsWidth}) 100%`,
             backgroundPosition: 'right top',
-            backgroundRepeat: 'repeat-y',
+            backgroundRepeat: 'repeat-y, no-repeat',
           }),
         ],
         [

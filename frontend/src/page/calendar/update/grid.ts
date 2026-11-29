@@ -6,12 +6,12 @@ import { type TimeGrid } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import {
   LoadGrid,
-  ScrollToMorning,
+  ScrollToActiveHours,
   gridScrollerId,
   monthGridId,
 } from '../command'
 import { type Message } from '../message'
-import { GridData, type Model, type Place } from '../model'
+import { GridData, GridScroll, type Model, type Place } from '../model'
 import { addDays, addMonths, monthOf, shownMonth } from '../time'
 
 /** The same place in the address: the same day, or in the month view the same month. */
@@ -104,24 +104,36 @@ export const fetchGrids =
   }
 
 /** Puts the grid of the place asked for on screen, once it is read. The time grid opens scrolled to
- *  the morning when it appears (at first, or from the month); after that the scroll is the person's. */
+ *  the active hours when it appears (at first, from the month, back from another page); after that
+ *  the scroll is the person's. */
 export const show = (model: Model): Update.Return<Model, Message> =>
   Option.match(
     Option.flatMap(model.maybePlace, place => findGrid(model.cache, place)),
     {
       onNone: () => ({ model }),
       onSome: grid => {
-        const wasTimeGrid = Option.exists(
-          AsyncData.getData(model.grid),
-          shown => shown.view !== 'month',
-        )
-        return {
-          model: modifyFields(model, {
-            grid: () => GridData.Success({ data: grid }),
-          }),
-          commands:
-            grid.view !== 'month' && !wasTimeGrid ? [ScrollToMorning()] : [],
+        const shown = modifyFields(model, {
+          grid: () => GridData.Success({ data: grid }),
+        })
+        if (grid.view === 'month') {
+          return {
+            model: GridScroll.guards.Away(model.gridScroll)
+              ? shown
+              : modifyFields(shown, { gridScroll: () => GridScroll.Due() }),
+          }
         }
+        return GridScroll.guards.Due(model.gridScroll)
+          ? {
+              model: modifyFields(shown, {
+                gridScroll: () => GridScroll.Kept(),
+              }),
+              commands: [
+                ScrollToActiveHours({
+                  startMinute: grid.activeHours.startMinute,
+                }),
+              ],
+            }
+          : { model: shown }
       },
     },
   )

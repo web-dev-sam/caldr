@@ -19,7 +19,7 @@ import {
   work,
 } from './fixture'
 import { Message } from './message'
-import { type Model } from './model'
+import { GridData, type Model } from './model'
 import { update } from './update'
 
 const dentistBlockId = `event-${dentist.eventId}-3`
@@ -262,6 +262,23 @@ describe('changes from another device', () => {
       }),
       typesListed,
       refetched(week),
+    )
+  })
+
+  test('active hours changed on another device move the band; the scroll stays where the person left it', () => {
+    const earlier = { startMinute: 390, endMinute: 1320 }
+    story(
+      update,
+      given(weekShown),
+      message(Message.ChangedCalendarElsewhere()),
+      typesListed,
+      refetched({ ...week, activeHours: earlier }),
+      Command.expectNone(),
+      model(model => {
+        expect(model.grid).toEqual(
+          GridData.Success({ data: { ...week, activeHours: earlier } }),
+        )
+      }),
     )
   })
 })

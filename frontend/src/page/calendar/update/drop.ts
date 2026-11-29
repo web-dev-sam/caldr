@@ -3,6 +3,7 @@ import { Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
 import { type Occurrence, type Scope, type WhenInput } from '../../../backend'
+import { clockTime } from '../../../domain/clockTime'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { SaveDrop } from '../command'
 import * as Editor from '../editor'
@@ -16,7 +17,7 @@ import {
   type Place,
 } from '../model'
 import { isSameOccurrence } from '../series'
-import { addMinutes, clockTime, dateOf, dateTimeAt, minuteOf } from '../time'
+import { addMinutes, dateOf, dateTimeAt, minuteOf } from '../time'
 import { type Cases } from './cases'
 import { isSamePlace, refetch, shownFirstDay } from './grid'
 

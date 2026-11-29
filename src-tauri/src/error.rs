@@ -1,4 +1,4 @@
-use caldr_core::{EventError, NameError, ReminderError};
+use caldr_core::{ActiveHoursError, EventError, NameError, ReminderError};
 use caldr_store::{DeviceError, StoreError};
 use caldr_sync::SyncError;
 use serde::Serialize;
@@ -24,6 +24,10 @@ pub(crate) enum AppError {
     },
     /// No event has that id in this device's document.
     NoSuchEvent,
+    /// The active hours typed were refused.
+    InvalidActiveHours {
+        reason: ActiveHoursError,
+    },
     Storage {
         message: String,
     },
@@ -192,6 +196,12 @@ impl From<NameError> for AppError {
 impl From<ReminderError> for AppError {
     fn from(reason: ReminderError) -> Self {
         Self::InvalidReminder { reason }
+    }
+}
+
+impl From<ActiveHoursError> for AppError {
+    fn from(reason: ActiveHoursError) -> Self {
+        Self::InvalidActiveHours { reason }
     }
 }
 

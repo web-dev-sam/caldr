@@ -74,6 +74,7 @@ fn grid_hiding(
         occurrences,
         hidden,
         draft,
+        ActiveHours::default(),
     )
 }
 

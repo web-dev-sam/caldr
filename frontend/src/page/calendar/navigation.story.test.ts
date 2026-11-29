@@ -13,10 +13,11 @@ import { describe, expect, test } from 'vitest'
 
 import {
   LayOutDraft,
+  ListTypes,
   LoadClock,
   LoadGrid,
   LogNavTiming,
-  ScrollToMorning,
+  ScrollToActiveHours,
   WaitForNextMinute,
   monthGridId,
 } from './command'
@@ -27,6 +28,7 @@ import {
   answer,
   clock,
   emptyGrid,
+  home,
   laidOutDraft,
   month,
   refetchedWeek,
@@ -34,10 +36,18 @@ import {
   week,
   weekOf,
   weekShown,
+  work,
 } from './fixture'
 import { Message, OutMessage } from './message'
-import { ClockData, GridData, type Model, type Place, Screen } from './model'
-import { changedPlace, init, update } from './update'
+import {
+  ClockData,
+  GridData,
+  GridScroll,
+  type Model,
+  type Place,
+  Screen,
+} from './model'
+import { changedPlace, init, left, update } from './update'
 
 const nextWeek: Place = { view: 'week', date: '2026-12-03' }
 const weekAfter: Place = { view: 'week', date: '2026-12-10' }
@@ -52,10 +62,11 @@ const november: Place = { view: 'month', date: '2026-11-26' }
 const december = emptyGrid('month', '2026-11-30', 35)
 const october = emptyGrid('month', '2026-09-28', 35)
 
-/** November on screen, the months on either side read. */
+/** November on screen, the months on either side read: a week opens at the active hours again. */
 const monthShown: Model = modifyFields(weekShown, {
   maybePlace: () => Option.some(november),
   grid: () => GridData.Success({ data: month }),
+  gridScroll: () => GridScroll.Due(),
   cache: () => [october, month, december],
 })
 
@@ -68,7 +79,7 @@ const openFields = (model: Model) =>
   })
 
 describe('loading the grid', () => {
-  test('opening on a place asks for it and its neighbours, and scrolls the time grid to the morning once', () => {
+  test('opening on a place asks for it and its neighbours, and scrolls the time grid to the active hours once', () => {
     const opened = init(Option.some(thursday))
     expect(opened.commands?.map(({ name }) => name)).toEqual([
       'ListTypes',
@@ -89,8 +100,11 @@ describe('loading the grid', () => {
           result: Result.succeed(week),
         }),
       ),
-      Command.expectExact(ScrollToMorning()),
-      Command.resolve(ScrollToMorning, Message.CompletedScrollToMorning()),
+      Command.expectExact(ScrollToActiveHours({ startMinute: 480 })),
+      Command.resolve(
+        ScrollToActiveHours,
+        Message.CompletedScrollToActiveHours(),
+      ),
       message(
         Message.SettledLoadGrid({
           place: nextWeek,
@@ -183,17 +197,19 @@ describe('loading the grid', () => {
         expect(model.grid).toEqual(
           GridData.Failure({ error: 'Saving failed: disk full' }),
         )
+        expect(model.gridScroll).toEqual(GridScroll.Due())
       }),
       message(Message.ClickedRetryLoadGrid()),
       Command.expectExact(
         LoadGrid({ place: nextWeek, generation: 0 }),
         LoadGrid({ place: weekAfter, generation: 0 }),
       ),
-      Command.resolveAll(
-        answer(nextWeek, weekOf('2026-11-30')),
-        answer(weekAfter, weekOf('2026-12-07')),
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
-      ),
+      Command.resolve(...answer(nextWeek, weekOf('2026-11-30'))),
+      Command.expectHas(ScrollToActiveHours({ startMinute: 480 })),
+      Command.resolveAll(answer(weekAfter, weekOf('2026-12-07')), [
+        ScrollToActiveHours,
+        Message.CompletedScrollToActiveHours(),
+      ]),
     )
   })
 
@@ -277,6 +293,74 @@ describe('loading the grid', () => {
         expect(model.grid).toEqual(
           GridData.Success({ data: weekOf('2026-12-07') }),
         )
+      }),
+    )
+  })
+})
+
+describe('the active hours', () => {
+  const early = { startMinute: 390, endMinute: 1320 }
+
+  test('the time grid opens at the active hours Rust sends with it', () => {
+    story(
+      update,
+      given(init(Option.some(thursday)).model),
+      message(
+        Message.SettledLoadGrid({
+          place: thursday,
+          generation: 0,
+          result: Result.succeed({ ...week, activeHours: early }),
+        }),
+      ),
+      Command.expectExact(ScrollToActiveHours({ startMinute: 390 })),
+      Command.resolve(
+        ScrollToActiveHours,
+        Message.CompletedScrollToActiveHours(),
+      ),
+      model(model => {
+        expect(model.gridScroll).toEqual(GridScroll.Kept())
+      }),
+    )
+  })
+
+  test('back from another page, the days are read again and the grid opens at the active hours again', () => {
+    const back = changedPlace(left(weekShown), Option.some(thursday))
+    expect(back.commands?.map(({ name, args }) => ({ name, args }))).toEqual(
+      refetchedWeek.map(([{ name, args }]) => ({ name, args })),
+    )
+    expect(back.model.grid).toEqual(GridData.Refreshing({ data: week }))
+    story(
+      update,
+      given(back.model),
+      message(
+        Message.SettledLoadGrid({
+          place: thursday,
+          generation: 1,
+          result: Result.succeed({ ...week, activeHours: early }),
+        }),
+      ),
+      Command.expectExact(ScrollToActiveHours({ startMinute: 390 })),
+      Command.resolve(
+        ScrollToActiveHours,
+        Message.CompletedScrollToActiveHours(),
+      ),
+    )
+  })
+
+  test('a grid read while the calendar is away scrolls nothing', () => {
+    const away = left(weekShown)
+    story(
+      update,
+      given(away),
+      message(Message.ChangedCalendarElsewhere()),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([home, work]) }),
+      ),
+      Command.resolveAll(...refetchedWeek),
+      Command.expectNone(),
+      model(model => {
+        expect(model.gridScroll).toEqual(GridScroll.Away())
       }),
     )
   })
@@ -390,7 +474,7 @@ describe('the month view', () => {
     expect(unchanged.outMessage).toBeUndefined()
   })
 
-  test('back to the week, the time grid opens scrolled to the morning', () => {
+  test('back to the week, the time grid opens scrolled to the active hours', () => {
     story(
       update,
       given(monthShown),
@@ -401,8 +485,11 @@ describe('the month view', () => {
         answer(nextWeek, weekOf('2026-11-30')),
         answer(lastWeek, weekOf('2026-11-16')),
       ),
-      Command.expectExact(ScrollToMorning()),
-      Command.resolve(ScrollToMorning, Message.CompletedScrollToMorning()),
+      Command.expectExact(ScrollToActiveHours({ startMinute: 480 })),
+      Command.resolve(
+        ScrollToActiveHours,
+        Message.CompletedScrollToActiveHours(),
+      ),
     )
   })
 
@@ -445,7 +532,7 @@ describe('the month view', () => {
           { view: 'day', date: '2026-11-09' },
           emptyGrid('day', '2026-11-09', 1),
         ),
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
+        [ScrollToActiveHours, Message.CompletedScrollToActiveHours()],
       ),
     )
   })
@@ -526,7 +613,7 @@ describe('keyboard shortcuts', () => {
           emptyGrid('day', '2026-11-25', 1),
         ),
         [LogNavTiming, Message.CompletedLogNavTiming()],
-        [ScrollToMorning, Message.CompletedScrollToMorning()],
+        [ScrollToActiveHours, Message.CompletedScrollToActiveHours()],
       ),
       message(Message.PressedShortcut({ shortcut: 'today', pressedAt: 3 })),
       expectNoOutMessage(),

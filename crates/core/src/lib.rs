@@ -1,6 +1,7 @@
 //! Calendar domain: values and the rules they keep. No I/O, no clock, no randomness, no Tauri.
 #![forbid(unsafe_code)]
 
+mod active_hours;
 mod event;
 mod event_type;
 mod grid;
@@ -10,6 +11,7 @@ mod reminder;
 mod repeat;
 mod series;
 
+pub use active_hours::{ActiveHours, ActiveHoursError};
 pub use event::{
     Days, EndInput, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS,
     Minutes, NewEvent, TimeZoneName, Timing, Title, When, WhenInput, Zones, parse_start,

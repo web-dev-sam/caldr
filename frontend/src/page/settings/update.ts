@@ -4,36 +4,45 @@ import { modifyFields } from 'foldkit/struct'
 
 import { type MapsChoice } from '../../backend'
 import {
+  LoadActiveHours,
   LoadBackupStatus,
   LoadSettings,
+  SetActiveHours,
   SetCloseToTray,
   SetMaps,
   SetStartAtLogin,
 } from './command'
 import { Message } from './message'
 import {
+  ActiveHoursData,
   BackupStatusData,
   Change,
+  HoursChange,
   MapsChange,
   type Model,
   SettingsData,
+  type TypedHours,
+  shownHours,
 } from './model'
 
 type UpdateReturn = Update.Return<Model, Message>
 
 // INIT
 
-/** Opens the page and asks Rust for this device's settings, and the backups' state for the line
- *  under their link. */
+/** Opens the page and asks Rust for this device's settings, the calendar's active hours, and the
+ *  backups' state for the line under their link. */
 export const init = (): UpdateReturn => ({
   model: {
     settings: SettingsData.Loading(),
     closeToTray: Change.Idle(),
     startAtLogin: Change.Idle(),
     maps: MapsChange.Idle(),
+    activeHours: ActiveHoursData.Loading(),
+    maybeTypedHours: Option.none(),
+    hoursChange: HoursChange.Idle(),
     backups: BackupStatusData.Loading(),
   },
-  commands: [LoadSettings(), LoadBackupStatus()],
+  commands: [LoadSettings(), LoadActiveHours(), LoadBackupStatus()],
 })
 
 // UPDATE
@@ -130,6 +139,44 @@ export const update = (model: Model, message: Message) =>
         modifyFields(model, { maps: () => MapsChange.Failed({ reason }) }),
         model.maps,
       ),
+
+    SettledLoadActiveHours: ({ result }) => ({
+      model: modifyFields(model, { activeHours: AsyncData.settle(result) }),
+    }),
+
+    ClickedRetryLoadActiveHours: () => ({
+      model: modifyFields(model, {
+        activeHours: () => ActiveHoursData.Loading(),
+      }),
+      commands: [LoadActiveHours()],
+    }),
+
+    ChangedActiveStart: ({ value }) =>
+      changeHours(model, shown => ({ ...shown, start: value })),
+
+    ChangedActiveEnd: ({ value }) =>
+      changeHours(model, shown => ({ ...shown, end: value })),
+
+    // NOTE: the fields then show the hours as Rust keeps them ("7:45" reads "07:45"), unless a pair
+    // typed meanwhile waits.
+    SucceededSetActiveHours: ({ hours }) =>
+      sendNextHours(
+        modifyFields(model, {
+          activeHours: () => ActiveHoursData.Success({ data: hours }),
+          maybeTypedHours: () => Option.none(),
+          hoursChange: () => HoursChange.Idle(),
+        }),
+        model.hoursChange,
+      ),
+
+    // NOTE: the fields keep what was typed, so the person fixes the time the refusal is about.
+    FailedSetActiveHours: ({ reason }) =>
+      sendNextHours(
+        modifyFields(model, {
+          hoursChange: () => HoursChange.Failed({ reason }),
+        }),
+        model.hoursChange,
+      ),
   })
 
 /** Sends `maps` to Rust, the only maps request in flight. */
@@ -147,5 +194,49 @@ const sendNextMaps = (answered: Model, saving: MapsChange): UpdateReturn =>
     {
       onNone: () => ({ model: answered }),
       onSome: next => saveMaps(answered, next),
+    },
+  )
+
+/** One field changed: the pair goes to Rust, or waits for the answer to the pair already sent. */
+const changeHours = (
+  model: Model,
+  edit: (shown: TypedHours) => TypedHours,
+): UpdateReturn =>
+  Option.match(Option.map(shownHours(model), edit), {
+    onNone: () => ({ model }),
+    onSome: typed => {
+      const change = model.hoursChange
+      return HoursChange.guards.Saving(change)
+        ? {
+            model: modifyFields(model, {
+              maybeTypedHours: () => Option.some(typed),
+              hoursChange: () =>
+                HoursChange.Saving({
+                  sent: change.sent,
+                  maybeNext: Option.some(typed),
+                }),
+            }),
+          }
+        : saveHours(model, typed)
+    },
+  })
+
+/** Sends `hours` to Rust, the only active hours request in flight. */
+const saveHours = (model: Model, hours: TypedHours): UpdateReturn => ({
+  model: modifyFields(model, {
+    maybeTypedHours: () => Option.some(hours),
+    hoursChange: () =>
+      HoursChange.Saving({ sent: hours, maybeNext: Option.none() }),
+  }),
+  commands: [SetActiveHours({ hours })],
+})
+
+/** After an answer: the pair typed while it was on its way is sent, otherwise `answered` stands. */
+const sendNextHours = (answered: Model, saving: HoursChange): UpdateReturn =>
+  Option.match(
+    HoursChange.guards.Saving(saving) ? saving.maybeNext : Option.none(),
+    {
+      onNone: () => ({ model: answered }),
+      onSome: next => saveHours(answered, next),
     },
   )

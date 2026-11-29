@@ -7,7 +7,9 @@ import { pressOnDown } from '@/components/pressOnDown'
 import { type Choice, segmentedView } from '@/components/segmented'
 import { switchView } from '@/components/switch'
 import { button } from '@/components/ui/button'
+import { inputClass } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
+import { cn } from '@/lib/utils'
 
 import {
   type BackupStatus,
@@ -18,7 +20,13 @@ import {
 import { deviceNoun } from '../../domain/backupDevice'
 import { missingFolderLine } from '../../domain/backupFolder'
 import { Message } from './message'
-import { Change, MapsChange, type Model } from './model'
+import {
+  Change,
+  HoursChange,
+  MapsChange,
+  type Model,
+  shownHours,
+} from './model'
 
 // VIEW
 
@@ -48,7 +56,8 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
         AsyncData.matchData(model.settings, {
           // NOTE: the settings arrive in milliseconds; a loading line would only flicker.
           onEmpty: () => h.empty,
-          onFailure: reason => loadFailureView(reason, h),
+          onFailure: reason =>
+            loadFailureView(reason, Message.ClickedRetryLoadSettings(), h),
           onData: settings => settingsView(settings, model, h),
         }),
         backupsLink(model.backups, backupsHref, h),
@@ -123,14 +132,18 @@ const backupsLink = (
     ],
   )
 
-const loadFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
+const loadFailureView = (
+  reason: string,
+  retry: Message,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.div(
     [h.Class('flex flex-col items-start gap-2')],
     [
       h.p([h.Role('alert'), h.Class('text-sm text-destructive')], [reason]),
       button(
         {
-          onClick: Message.ClickedRetryLoadSettings(),
+          onClick: retry,
           variant: 'outline',
           size: 'sm',
         },
@@ -141,7 +154,7 @@ const loadFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
   )
 
 /** The tray and login switches exist only on a desktop; a phone has neither. Every device chooses its
- *  maps. */
+ *  maps and shows the calendar's active hours. */
 const settingsView = (
   settings: Settings,
   model: Model,
@@ -175,8 +188,111 @@ const settingsView = (
           ]
         : []),
       mapsRow(settings, model.maps, h),
+      AsyncData.matchData(model.activeHours, {
+        onEmpty: () => h.empty,
+        onFailure: reason =>
+          h.li(
+            [h.Class('px-3 py-2.5')],
+            [loadFailureView(reason, Message.ClickedRetryLoadActiveHours(), h)],
+          ),
+        onData: () => activeHoursRow(model, h),
+      }),
     ],
   )
+
+/** The active hours as two times, each saved as it is changed (on leaving the field, or Enter); Rust's
+ *  refusal shows under them. */
+const activeHoursRow = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const isRefused = HoursChange.guards.Failed(model.hoursChange)
+  const shown = Option.getOrElse(shownHours(model), () => ({
+    start: '',
+    end: '',
+  }))
+  const timeField = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => Message,
+  ): Html =>
+    // NOTE: a bare text field, not the foldcn `input`: the two sit in a sentence ("[08:00] to
+    // [21:00]") that names them, as the panel's number fields do, and save on change, not per key.
+    // Text, read by Rust as typed: a phone's numeric keypad lacks the ':', and a time input follows
+    // the locale's clock, not the 24-hour one.
+    h.input([
+      h.Id(id),
+      h.Type('text'),
+      h.Autocomplete('off'),
+      h.Placeholder('HH:MM'),
+      h.AriaLabel(label),
+      ...(isRefused
+        ? [h.AriaDescribedBy('active-hours-refusal'), h.AriaInvalid(true)]
+        : []),
+      h.Value(value),
+      h.Class(cn(inputClass, 'h-7 w-16 text-center tabular-nums')),
+      h.OnChange(onChange),
+    ])
+  return h.li(
+    [h.Class('flex flex-col gap-1 px-3 py-1.5')],
+    [
+      h.div(
+        [
+          h.Role('group'),
+          h.AriaLabelledBy('active-hours-label'),
+          h.AriaDescribedBy('active-hours-description'),
+          h.Class(
+            'flex flex-wrap items-center justify-between gap-x-4 gap-y-2',
+          ),
+        ],
+        [
+          h.div(
+            [h.Class('flex flex-col select-none')],
+            [
+              h.span(
+                [h.Id('active-hours-label'), h.Class('text-sm')],
+                ['Active hours'],
+              ),
+              h.span(
+                [
+                  h.Id('active-hours-description'),
+                  h.Class('text-xs text-muted-foreground'),
+                ],
+                ["The grid is lighter while you're awake."],
+              ),
+            ],
+          ),
+          h.div(
+            [h.Class('flex items-center gap-1.5 text-sm')],
+            [
+              timeField(
+                'active-hours-start',
+                'Active hours start',
+                shown.start,
+                value => Message.ChangedActiveStart({ value }),
+              ),
+              h.span([h.AriaHidden(true)], ['to']),
+              timeField(
+                'active-hours-end',
+                'Active hours end',
+                shown.end,
+                value => Message.ChangedActiveEnd({ value }),
+              ),
+            ],
+          ),
+        ],
+      ),
+      HoursChange.guards.Failed(model.hoursChange)
+        ? h.p(
+            [
+              h.Id('active-hours-refusal'),
+              h.Role('alert'),
+              h.Class('text-xs text-destructive'),
+            ],
+            [model.hoursChange.reason],
+          )
+        : h.empty,
+    ],
+  )
+}
 
 /** What the system choice opens on this platform, as Rust says. */
 const mapsName = (maps: Maps): string =>

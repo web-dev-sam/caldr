@@ -101,7 +101,7 @@ fn apart() -> Apart {
 
 /// Exchanges sync messages until neither store has anything left to send: each merges the other's
 /// changes.
-fn sync(one: &mut Store, other: &mut Store) {
+pub(crate) fn sync(one: &mut Store, other: &mut Store) {
     let (mut one_state, mut other_state) = (State::new(), State::new());
     loop {
         let to_other = one.sync_message(&mut one_state);

@@ -139,28 +139,37 @@ export const gridHoursId = 'time-grid-hours'
 export const monthGridId = 'month-grid'
 export const monthDayId = (date: string) => `month-day-${date}`
 
-const morningHour = 7
+/** The quiet hour left above the active hours' start as the grid opens, so the lighter band is seen
+ *  to begin; with the default, 08:00, the grid opens at 07:00. */
+const quietMinutesAbove = 60
 
-/** Brings 07:00 to the top of the grid, its label clear of the sticky day headers above it. */
-export const ScrollToMorning = Command.define('ScrollToMorning', {
-  messages: [Message.CompletedScrollToMorning],
-  execute: afterPaint.pipe(
-    Effect.andThen(
-      Effect.sync(() => {
-        const scroller = document.getElementById(gridScrollerId)
-        const hours = document.getElementById(gridHoursId)
-        if (scroller !== null && hours !== null) {
-          scroller.scrollTop =
-            (hours.offsetHeight / 24) * morningHour - morningLabelClearance
-        }
-      }),
+/** Brings the hour before the active hours' start (`startMinute`, minutes since midnight) to the top
+ *  of the grid, clear of the sticky day headers above it; a start before 01:00 opens at midnight. */
+export const ScrollToActiveHours = Command.define('ScrollToActiveHours', {
+  args: { startMinute: Schema.Number },
+  messages: [Message.CompletedScrollToActiveHours],
+  execute: ({ startMinute }) =>
+    afterPaint.pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          const scroller = document.getElementById(gridScrollerId)
+          const hours = document.getElementById(gridHoursId)
+          if (scroller !== null && hours !== null) {
+            // NOTE: the browser takes a negative scroll as the top.
+            scroller.scrollTop =
+              (hours.offsetHeight / minutesPerDay) *
+                (startMinute - quietMinutesAbove) -
+              labelClearance
+          }
+        }),
+      ),
+      Effect.as(Message.CompletedScrollToActiveHours()),
     ),
-    Effect.as(Message.CompletedScrollToMorning()),
-  ),
 })
 
-/** Pixels kept above the 07:00 line: half its label, which is centred on the line, and a little air. */
-const morningLabelClearance = 10
+/** Pixels kept above the top hour line: half its label, which is centred on the line, and a little
+ *  air. */
+const labelClearance = 10
 
 export const slotLayerId = (date: string) => `time-grid-slots-${date}`
 

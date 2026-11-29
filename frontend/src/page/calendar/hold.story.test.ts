@@ -11,7 +11,7 @@ import {
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
-import { LocatePress, ScrollToMorning, TickHaptic } from './command'
+import { LocatePress, ScrollToActiveHours, TickHaptic } from './command'
 import { Panel } from './editor/model'
 import {
   answer,
@@ -25,7 +25,7 @@ import {
   weekShown,
 } from './fixture'
 import { Message, OutMessage, type Press } from './message'
-import { Gesture, GridData, type Model } from './model'
+import { Gesture, GridData, GridScroll, type Model } from './model'
 import { left, update } from './update'
 
 const fingerId = 7
@@ -59,6 +59,7 @@ const answered = (view: 'day' | 'week', dates: ReadonlyArray<string>) =>
 const monthShown: Model = modifyFields(weekShown, {
   maybePlace: () => Option.some({ view: 'month' as const, date: '2026-11-26' }),
   grid: () => GridData.Success({ data: month }),
+  gridScroll: () => GridScroll.Due(),
   cache: () => [month],
 })
 
@@ -193,7 +194,10 @@ describe('holding a day or a week open', () => {
         }),
       ),
       answered('week', ['2026-11-16', '2026-11-23', '2026-11-09']),
-      Command.resolve(ScrollToMorning, Message.CompletedScrollToMorning()),
+      Command.resolve(
+        ScrollToActiveHours,
+        Message.CompletedScrollToActiveHours(),
+      ),
     )
   })
 

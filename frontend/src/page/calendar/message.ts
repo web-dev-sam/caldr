@@ -128,7 +128,7 @@ export const Message = defineMessageUnion({
     result: Schema.Result(TimeGrid, Schema.String),
   },
   ClickedRetryLoadGrid: {},
-  CompletedScrollToMorning: {},
+  CompletedScrollToActiveHours: {},
   /** Rust's layout of the open draft among the events on screen, for the request numbered
    *  `request`. */
   SettledLayOutDraft: {

@@ -12,6 +12,7 @@
 //! the others.
 #![forbid(unsafe_code)]
 
+mod active_hours;
 mod backup;
 mod chunks;
 mod delete_type;

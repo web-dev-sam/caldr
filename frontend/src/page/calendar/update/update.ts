@@ -16,6 +16,7 @@ import {
   Editing,
   Gesture,
   GridData,
+  GridScroll,
   type Model,
   type Place,
   Recoloring,
@@ -69,6 +70,7 @@ export const init = (
     clockRequest: LatestRequest.none,
     screen: Screen.Unmeasured(),
     grid: Option.isSome(maybePlace) ? GridData.Loading() : GridData.Idle(),
+    gridScroll: GridScroll.Due(),
     cache: [],
     pendingGrids: [],
     generation: LatestRequest.none,
@@ -151,12 +153,32 @@ const withDrawerFitted = (model: Model): Model =>
     ? modifyFields(model, { drawer: () => Drawer.Closed() })
     : model
 
-/** The address changed (back, forward, or the page choosing its home): the place it names is shown,
- *  and the open draft laid out again for the grid now on screen. */
+/** The address changed (back, forward, the page choosing its home, or the calendar shown again from
+ *  another page): the place it names is shown, and the open draft laid out again for the grid now on
+ *  screen. Back from another page, the days are read again, since a setting there (the active hours)
+ *  may have changed them, and the time grid opens at the active hours. */
 export const changedPlace = (
   model: Model,
   maybePlace: Option.Option<Place>,
-): UpdateReturn => withDraftLayout(showPlace(model, maybePlace))
+): UpdateReturn => {
+  if (!GridScroll.guards.Away(model.gridScroll)) {
+    return withDraftLayout(showPlace(model, maybePlace))
+  }
+  const reread = refetch(
+    modifyFields(model, { gridScroll: () => GridScroll.Due() }),
+  )
+  const shown = showPlace(reread.model, maybePlace)
+  // NOTE: threaded by hand, keeping `showPlace`'s OutMessage, which `Update.combine` drops.
+  return withDraftLayout(
+    Update.withOutMessage(
+      {
+        model: shown.model,
+        commands: [...(reread.commands ?? []), ...(shown.commands ?? [])],
+      },
+      shown.outMessage,
+    ),
+  )
+}
 
 type _HandledOnce = ExpectNone<
   HandledTwice<
@@ -186,6 +208,11 @@ export const changedDocument = (model: Model): UpdateReturn =>
 /** The calendar's page was left for another (settings, import and export, devices): an open drawer is
  *  put away, so the calendar comes back with its page in reach, not under the drawer it was left
  *  through, and a gesture under way stops (a hold left mid-way opens nothing later). Nothing to
- *  focus: the calendar is not on screen. */
+ *  focus: the calendar is not on screen. Its grid is built afresh when it comes back, so it opens at
+ *  the active hours then. */
 export const left = (model: Model): Model =>
-  modifyFields(model, { drawer: () => Drawer.Closed(), gesture: cancel })
+  modifyFields(model, {
+    drawer: () => Drawer.Closed(),
+    gesture: cancel,
+    gridScroll: () => GridScroll.Away(),
+  })

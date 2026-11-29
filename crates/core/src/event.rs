@@ -369,7 +369,7 @@ pub fn parse_start(date: &str, time: &str) -> Result<DateTime, EventError> {
 }
 
 /// A time of day as `HH:MM` or `H:MM`, 00:00 to 23:59: the 24-hour clock whatever the locale.
-fn parse_time(text: &str) -> Result<jiff::civil::Time, EventError> {
+pub(crate) fn parse_time(text: &str) -> Result<jiff::civil::Time, EventError> {
     let (hour, minute) = text.trim().split_once(':').ok_or(EventError::BadTime)?;
     let digits = |part: &str, widths: &[usize]| {
         if widths.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit()) {

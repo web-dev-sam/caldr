@@ -10,6 +10,7 @@ import {
   ClockData,
   Gesture,
   GridData,
+  GridScroll,
   type Model,
   type Place,
   ScopePrompt,
@@ -303,6 +304,10 @@ export const navigationCases = (model: Model) =>
             )
               ? modifyFields(dropped, {
                   grid: () => GridData.Failure({ error }),
+                  // NOTE: the refusal takes the grid's place, so the grid that replaces it is
+                  // built afresh and opens at the active hours again.
+                  gridScroll: scroll =>
+                    GridScroll.guards.Away(scroll) ? scroll : GridScroll.Due(),
                 })
               : dropped,
           }
@@ -330,7 +335,7 @@ export const navigationCases = (model: Model) =>
           ),
       }),
 
-    CompletedScrollToMorning: () => ({ model }),
+    CompletedScrollToActiveHours: () => ({ model }),
 
     ClickedPrevious: () => step(model, -1),
 
