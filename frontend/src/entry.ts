@@ -1,5 +1,6 @@
 import { Runtime } from 'foldkit'
 
+import { listenForPressesOnDown } from './components/pressOnDown'
 import { init } from './main'
 import { Message } from './message'
 import { Model } from './model'
@@ -23,4 +24,5 @@ const application = Runtime.makeApplication({
   },
 })
 
+listenForPressesOnDown(window)
 Runtime.run(application)

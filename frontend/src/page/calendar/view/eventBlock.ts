@@ -1,6 +1,7 @@
 import { Array, Option } from 'effect'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { cn } from '@/lib/utils'
 
 import { type Occurrence, type TimedBlock } from '../../../backend'
@@ -223,7 +224,9 @@ export const timedBlockView = (
 }
 
 /** An event as a borderless, low-saturation fill in its type's colour; pressing it opens the panel,
- *  and Backspace or Delete on it deletes it. A timed event's block (`isMovable`) also starts a drag. */
+ *  and Backspace or Delete on it deletes it. A timed event's block (`isMovable`) also starts a drag,
+ *  so it opens at the click; any other opens as a mouse's button goes down (`pressOnDown`), unless
+ *  the panel holds changes. */
 export const eventButtonView = (
   occurrence: Occurrence,
   elementId: string,
@@ -257,6 +260,7 @@ export const eventButtonView = (
       }),
       pressEvent(occurrence, 'body', () => isMovable, h),
       h.OnClick(Message.ClickedEvent({ occurrence, elementId })),
+      ...(isMovable || inputs.holdsChanges ? [] : [pressOnDown(h)]),
       h.OnKeyDownPreventDefault(key =>
         key === 'Backspace' || key === 'Delete'
           ? Option.some(Message.PressedEventDelete({ occurrence, elementId }))

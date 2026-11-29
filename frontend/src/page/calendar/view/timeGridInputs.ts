@@ -29,6 +29,8 @@ export type TimeGridInputs = Readonly<{
   maybeDraftLayout: Option.Option<TimeGrid>
   /** The occurrence open in the panel, marked on the grid. */
   maybeOpenOccurrence: Option.Option<Occurrence>
+  /** Whether the panel holds changes another event's opening would put at stake. */
+  holdsChanges: boolean
   floating: ReadonlyArray<Floating>
   /** The pointer while a mouse or pen drags: moving an event, or setting a time. */
   maybeDragCursor: Option.Option<'grabbing' | 'resize'>

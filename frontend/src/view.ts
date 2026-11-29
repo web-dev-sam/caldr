@@ -1,5 +1,6 @@
 import { type Document, Html, HtmlBuilder } from 'foldkit/html'
 
+import { pressOnDown } from './components/pressOnDown'
 import { Message } from './message'
 import { type Model } from './model'
 import { Backups, Calendar, Devices, Settings, Transfer } from './page'
@@ -115,6 +116,7 @@ const notFoundView = (path: string, h: HtmlBuilder<Message>): Html =>
       h.a(
         [
           h.Href(homeRouter()),
+          pressOnDown(h),
           h.Class(
             'text-primary underline pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:items-center',
           ),

@@ -26,13 +26,14 @@ export const close = (model: Model): Update.Return<Model, Message> =>
     }),
   })
 
-/** Puts the panel away if it holds no changes: a draft as it opened, or an event whose save would
- *  change nothing. With changes it stays; Discard or Back put it away. */
-export const closeUnchanged = (model: Model): Update.Return<Model, Message> =>
+/** Whether the panel holds changes: a draft changed since it opened, or an event whose save would
+ *  change something. */
+export const holdsChanges = (model: Model): boolean =>
   Panel.match(model.panel, {
-    Closed: () => ({ model }),
-    Open: open =>
-      isEmptyPatch(patchOf(open.target.original, open.fields))
-        ? close(model)
-        : { model },
+    Closed: () => false,
+    Open: open => !isEmptyPatch(patchOf(open.target.original, open.fields)),
   })
+
+/** Puts the panel away if it holds no changes. With changes it stays; Discard or Back put it away. */
+export const closeUnchanged = (model: Model): Update.Return<Model, Message> =>
+  holdsChanges(model) ? { model } : close(model)

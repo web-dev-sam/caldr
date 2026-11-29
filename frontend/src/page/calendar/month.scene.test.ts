@@ -11,6 +11,7 @@ import {
   scene,
   selector,
   text,
+  type,
   withViewInputs,
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
@@ -167,6 +168,41 @@ describe('the month view', () => {
           emptyGrid('day', '2026-11-25', 1),
         ),
         [ScrollToMorning, Message.CompletedScrollToMorning()],
+      ),
+    )
+  })
+
+  test('a chip, a day number and "+N more" act as a mouse\'s button goes down; an empty day at the click', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      expect(role('button', { name: 'Dentist, 09:00–09:30' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
+      expect(dayButton('2026-11-26')).toHaveAttr('data-press', 'down'),
+      expect(
+        role('button', { name: `3 more on ${longDate('2026-11-10')}` }),
+      ).toHaveAttr('data-press', 'down'),
+      expect(selector(`#${monthDayId('2026-11-12')}`)).not.toHaveAttr(
+        'data-press',
+      ),
+    )
+  })
+
+  test('while the panel holds changes, a chip opens only at the click', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      click(role('button', { name: 'Dentist, 09:00–09:30' })),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      expect(role('button', { name: 'Meeting 2, 10:00–10:30' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
+      type(label('Title'), 'Dentist (Dr. Bos)'),
+      expect(role('button', { name: 'Meeting 2, 10:00–10:30' })).not.toHaveAttr(
+        'data-press',
       ),
     )
   })

@@ -2,6 +2,7 @@ import { Array, Equal, Option } from 'effect'
 import { Submodel } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
 import {
   input,
@@ -319,6 +320,7 @@ const completableView = (open: Open, h: HtmlBuilder<Message>): Html => {
       h.label(
         [
           h.For('event-completable'),
+          pressOnDown(h),
           h.Class(
             cn(
               'flex w-fit items-center gap-2 text-sm pointer-coarse:h-12',
@@ -395,6 +397,7 @@ const typeOptionView = (
     type.id,
     [
       h.For(typeOptionId(type.id)),
+      pressOnDown(h),
       h.Class(
         'flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted has-checked:bg-muted has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-12 phone:px-3',
       ),
@@ -431,6 +434,7 @@ const timingView = (
       h.label(
         [
           h.For('event-all-day'),
+          pressOnDown(h),
           h.Class('flex w-fit items-center gap-2 text-sm pointer-coarse:h-12'),
         ],
         [

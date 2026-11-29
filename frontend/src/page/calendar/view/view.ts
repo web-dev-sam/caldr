@@ -214,6 +214,7 @@ const gridInputsOf = (
         ? Option.some(target.occurrence)
         : Option.none(),
   }),
+  holdsChanges: Editor.holdsChanges(editor),
 })
 
 const pageTimeGridView = (

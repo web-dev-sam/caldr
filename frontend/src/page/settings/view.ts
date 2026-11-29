@@ -3,6 +3,7 @@ import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft, ChevronRight } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { type Choice, segmentedView } from '@/components/segmented'
 import { switchView } from '@/components/switch'
 import { button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
         h.a(
           [
             h.Href(calendarHref),
+            pressOnDown(h),
             h.Class(
               'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
             ),
@@ -92,6 +94,7 @@ const backupsLink = (
   h.a(
     [
       h.Href(backupsHref),
+      pressOnDown(h),
       h.AriaLabel('Backups'),
       h.AriaDescribedBy('backups-summary'),
       h.Class(

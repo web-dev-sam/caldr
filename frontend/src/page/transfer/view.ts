@@ -3,6 +3,7 @@ import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft, Download, FileUp } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
 
@@ -32,6 +33,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
             h.a(
               [
                 h.Href(calendarHref),
+                pressOnDown(h),
                 h.Class(
                   'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
                 ),
@@ -71,7 +73,10 @@ const importView = (
       h.details(
         [h.Class('text-sm text-muted-foreground')],
         [
-          h.summary([h.Class(summaryClass)], ['Where is Google’s export?']),
+          h.summary(
+            [h.Class(summaryClass), pressOnDown(h)],
+            ['Where is Google’s export?'],
+          ),
           h.p(
             [h.Class('mt-1')],
             [
@@ -161,7 +166,7 @@ const reportView = (
             [h.Class('text-xs text-muted-foreground')],
             [
               h.summary(
-                [h.Class(summaryClass)],
+                [h.Class(summaryClass), pressOnDown(h)],
                 [
                   lines.length === 1
                     ? '1 thing was not kept as written'
@@ -178,6 +183,7 @@ const reportView = (
       h.a(
         [
           h.Href(calendarHref),
+          pressOnDown(h),
           h.Class(
             'self-start rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:items-center',
           ),
@@ -274,7 +280,10 @@ const exportView = (model: Model, h: HtmlBuilder<Message>): Html => {
                 [h.Class('text-sm')],
                 [
                   h.summary(
-                    [h.Class(`${summaryClass} text-muted-foreground`)],
+                    [
+                      h.Class(`${summaryClass} text-muted-foreground`),
+                      pressOnDown(h),
+                    ],
                     ['Export one calendar'],
                   ),
                   h.ul(

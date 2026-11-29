@@ -5,6 +5,7 @@ import { defineMessageUnion } from 'foldkit/message'
 import { modifyFields } from 'foldkit/struct'
 import { X } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
 
@@ -149,6 +150,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
                 h.a(
                   [
                     h.Href(backupsHref),
+                    pressOnDown(h),
                     h.Class(
                       'shrink-0 rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:items-center',
                     ),

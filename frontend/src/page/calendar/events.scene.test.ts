@@ -16,6 +16,7 @@ import {
   text,
   type,
   withViewInputs,
+  within,
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
@@ -161,6 +162,42 @@ describe('the week and day views', () => {
       expect(role('button', { name: 'New event' })).toHaveAttr(
         'aria-keyshortcuts',
         'N',
+      ),
+    )
+  })
+
+  test("a mouse moves through the calendar as its button goes down; the keyboard's click still does", () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...[
+        'Calendars',
+        'Today',
+        'Previous week',
+        'Next week',
+        'Day',
+        'Week',
+        'Month',
+      ].map(name =>
+        expect(role('button', { name })).toHaveAttr('data-press', 'down'),
+      ),
+      expect(role('link', { name: 'Settings' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
+      expect(dentistButton).not.toHaveAttr('data-press'),
+      expect(role('button', { name: 'New event' })).not.toHaveAttr(
+        'data-press',
+      ),
+      click(role('button', { name: 'Next week' })),
+      expectOutMessage(
+        OutMessage.RequestedPlace({
+          place: { view: 'week', date: '2026-12-03' },
+        }),
+      ),
+      Command.resolveAll(
+        answer({ view: 'week', date: '2026-12-03' }, weekOf('2026-11-30')),
+        answer({ view: 'week', date: '2026-12-10' }, weekOf('2026-12-07')),
       ),
     )
   })
@@ -464,6 +501,27 @@ describe('the panel', () => {
         FocusOpener({ elementId: `event-${dentist.eventId}-3` }),
       ),
       Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+    )
+  })
+
+  test("the panel's choices are made as a mouse's button goes down; its actions wait for the click", () => {
+    scene(
+      { update, view },
+      given(shown),
+      click(dentistButton),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      expect(
+        within(role('form', { name: 'Edit event' }), text('All day')),
+      ).toHaveAttr('data-press', 'down'),
+      expect(
+        within(role('group', { name: 'Repeat' }), text('None')),
+      ).toHaveAttr('data-press', 'down'),
+      expect(
+        within(role('group', { name: 'Calendar' }), text('Work')),
+      ).toHaveAttr('data-press', 'down'),
+      ...['Save', 'Cancel', 'Delete'].map(name =>
+        expect(role('button', { name })).not.toHaveAttr('data-press'),
+      ),
     )
   })
 

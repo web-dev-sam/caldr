@@ -3,6 +3,7 @@ import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronDown, ChevronLeft, ScanQrCode } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
 import { input } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
@@ -43,6 +44,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
             h.a(
               [
                 h.Href(calendarHref),
+                ...(isUnderway(model) ? [] : [pressOnDown(h)]),
                 h.Class(
                   'flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
                 ),
@@ -69,6 +71,15 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
       ],
     ),
 )
+
+/** Something begun here that leaving drops: a code shown or asked for, a code typed, a join, a
+ *  rename or an unpair. The way back then waits for the click. */
+const isUnderway = (model: Model): boolean =>
+  Offer.isAnyOf(['Opening', 'Shown'])(model.offer) ||
+  model.code !== '' ||
+  Join.isAnyOf(['Scanning', 'Joining'])(model.join) ||
+  !Rename.guards.Idle(model.rename) ||
+  Unpair.isAnyOf(['Confirming', 'Unpairing'])(model.unpair)
 
 const sectionClass = 'flex flex-col gap-3'
 const headingClass = 'text-sm font-medium'
@@ -348,7 +359,11 @@ const pairingView = (
           attributes: [
             h.Id(pairADeviceButtonId),
             h.AriaExpanded(model.isPairOpen),
-            ...(model.isPairOpen ? [h.AriaControls(pairPanelId)] : []),
+            // NOTE: opening acts as a mouse's button goes down; closing stops a code shown, so it
+            // waits for the click.
+            ...(model.isPairOpen
+              ? [h.AriaControls(pairPanelId)]
+              : [pressOnDown(h)]),
           ],
         },
         [

@@ -4,6 +4,8 @@ import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { cn } from '@/lib/utils'
 import { Switch } from '@foldkit/ui'
 
+import { pressOnDown } from './pressOnDown'
+
 // VIEW
 
 export type SwitchConfig<Message> = Readonly<{
@@ -25,7 +27,8 @@ const trackClass =
 const knobClass =
   'pointer-events-none size-4 rounded-full bg-primary-foreground shadow-sm transition-transform'
 
-/** A labelled switch, label on the left and the switch on the right; a refusal under it. */
+/** A labelled switch, label on the left and the switch on the right; a refusal under it. A mouse
+ *  turns it as its button goes down (`pressOnDown`), on the label too: one more press turns it back. */
 export const switchView = <Message>(
   {
     id,
@@ -52,11 +55,15 @@ export const switchView = <Message>(
               [h.Class(rowClass)],
               [
                 h.label(
-                  [...attributes.label, h.Class('text-sm select-none')],
+                  [
+                    ...attributes.label,
+                    pressOnDown(h),
+                    h.Class('text-sm select-none'),
+                  ],
                   [label],
                 ),
                 h.button(
-                  [...attributes.button, h.Class(trackClass)],
+                  [...attributes.button, pressOnDown(h), h.Class(trackClass)],
                   [
                     h.span([
                       h.Class(

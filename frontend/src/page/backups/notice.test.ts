@@ -55,6 +55,11 @@ describe('backup notice', () => {
         'href',
         '/backups',
       ),
+      expect(role('link', { name: 'Open backups' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
+      expect(role('button', { name: 'Dismiss' })).not.toHaveAttr('data-press'),
       ...changedTo(3, keyChanged),
       expect(text(keyChangedText)).toExist(),
       expect(text(notSavedText)).not.toExist(),

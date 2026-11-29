@@ -3,6 +3,7 @@ import { AsyncData } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 import { ArrowDownUp, MonitorSmartphone, Plus, Settings, X } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
 import { input } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
@@ -96,6 +97,7 @@ export const sidebarView = (
                   size: 'icon-sm',
                   attributes: [
                     h.Id(drawerCloseId),
+                    pressOnDown(h),
                     h.AriaLabel('Close calendars'),
                   ],
                 },
@@ -131,6 +133,7 @@ const footLink = (
   h.a(
     [
       h.Href(href),
+      pressOnDown(h),
       h.Class(
         cn(
           'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-12 phone:[&_svg]:size-6',
@@ -155,6 +158,7 @@ export const drawerBackdropView = (
         h.AriaHidden(true),
         h.Class('fixed inset-0 z-45 bg-black/40'),
         h.OnClick(Message.ClickedDrawerBackdrop()),
+        pressOnDown(h),
       ])
     : h.empty
 
@@ -345,6 +349,7 @@ const colorButtonView = (
       className: 'hover:bg-transparent',
       attributes: [
         h.Id(colorButtonId(type.id)),
+        pressOnDown(h),
         h.AriaLabel(`Colour and reminder of ${type.name}`),
         h.AriaDescription(
           `${String.capitalize(type.color)}, ${describeDefault(defaultLeadOf(type)).toLowerCase()}`,

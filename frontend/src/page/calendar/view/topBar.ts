@@ -11,6 +11,7 @@ import {
   RefreshCwOff,
 } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
@@ -51,6 +52,7 @@ const syncView = (
   h.a(
     [
       h.Href(devicesHref),
+      pressOnDown(h),
       h.AriaLabel(`Sync: ${indicator.label}`),
       h.Title(`${indicator.label}\n${indicator.detail}`),
       h.Class(
@@ -111,6 +113,7 @@ export const topBarView = (
           className: isRoomy ? 'hidden' : '',
           attributes: [
             h.Id(drawerButtonId),
+            pressOnDown(h),
             h.AriaLabel('Calendars'),
             h.AriaExpanded(Drawer.guards.Open(model.drawer)),
             h.AriaControls(typesDrawerId),
@@ -134,7 +137,10 @@ export const topBarView = (
               variant: 'secondary',
               size: 'sm',
               className: 'phone:px-3',
-              attributes: shortcutAttributes(h, 'Today (T)', 'T'),
+              attributes: [
+                pressOnDown(h),
+                ...shortcutAttributes(h, 'Today (T)', 'T'),
+              ],
             },
             'Today',
             h,
@@ -147,6 +153,7 @@ export const topBarView = (
               className: 'phone:-order-1',
               attributes: [
                 h.AriaLabel(`Previous ${unit}`),
+                pressOnDown(h),
                 ...shortcutAttributes(
                   h,
                   `Previous ${unit} (← or K)`,
@@ -164,6 +171,7 @@ export const topBarView = (
               size: 'icon-sm',
               attributes: [
                 h.AriaLabel(`Next ${unit}`),
+                pressOnDown(h),
                 ...shortcutAttributes(
                   h,
                   `Next ${unit} (→ or J)`,
@@ -263,6 +271,7 @@ export const topBarView = (
                       ),
                       attributes: [
                         h.AriaPressed(String(isShown)),
+                        pressOnDown(h),
                         ...shortcutAttributes(h, `${label} (${key})`, key),
                       ],
                     },

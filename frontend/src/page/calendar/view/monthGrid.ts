@@ -2,6 +2,7 @@ import { Array, Effect, Option, Queue, Stream } from 'effect'
 import { Mount } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { cn } from '@/lib/utils'
 
 import {
@@ -54,6 +55,8 @@ export type MonthGridInputs = Readonly<{
   maybeDraft: Option.Option<MonthDraft>
   /** The occurrence open in the panel, marked on the grid. */
   maybeOpenOccurrence: Option.Option<Occurrence>
+  /** Whether the panel holds changes another event's opening would put at stake. */
+  holdsChanges: boolean
   /** Lines a day has for its events, bars included; past them a "+N" takes the last line. Three on
    *  a wide window, which keep six weeks on screen 600 pixels tall; on a phone-narrow one as many as
    *  fit (`isMeasured`). */
@@ -285,6 +288,7 @@ const dayNumberView = (
             ),
           ),
           h.OnClick(Message.ClickedDayNumber({ date })),
+          pressOnDown(h),
         ],
         [String(dayOfMonth(date))],
       ),
@@ -499,6 +503,8 @@ const chipButtonView = (
       ),
       h.Style(colorStyle(inputs.colorOf(occurrence.typeId))),
       h.OnClick(Message.ClickedEvent({ occurrence, elementId })),
+      // NOTE: opens as a mouse's button goes down, unless the panel holds changes: then the click.
+      ...(inputs.holdsChanges ? [] : [pressOnDown(h)]),
       h.OnKeyDownPreventDefault(key =>
         key === 'Backspace' || key === 'Delete'
           ? Option.some(Message.PressedEventDelete({ occurrence, elementId }))
@@ -530,6 +536,7 @@ const moreView = (date: string, count: number, h: HtmlBuilder<Message>): Html =>
         'pointer-events-auto rounded-sm px-0.5 text-left text-[0.625rem] leading-4 font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring phone:text-xs sm:px-1',
       ),
       h.OnClick(Message.ClickedDayNumber({ date })),
+      pressOnDown(h),
     ],
     [`+${count}`, h.span([h.Class('hidden sm:inline')], [' more'])],
   )

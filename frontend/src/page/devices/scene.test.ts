@@ -58,6 +58,17 @@ describe('view', () => {
       ),
       expect(role('button', { name: 'Show a code' })).toBeAbsent(),
       expect(codeField).toBeAbsent(),
+      // A mouse opens the ways to pair, and leaves, as its button goes down; closing them (a code
+      // shown stops), showing a code and renaming wait for the click, and so does leaving once
+      // something is begun.
+      expect(role('button', { name: 'Pair a device' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
+      expect(role('link', { name: 'Calendar' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
       openPairing,
       expect(role('button', { name: 'Pair a device' })).toHaveAttr(
         'aria-expanded',
@@ -66,6 +77,21 @@ describe('view', () => {
       expect(role('button', { name: 'Show a code' })).toExist(),
       expect(codeField).toExist(),
       expect(role('button', { name: 'Scan a QR code' })).toBeAbsent(),
+      expect(role('button', { name: 'Pair a device' })).not.toHaveAttr(
+        'data-press',
+      ),
+      expect(role('button', { name: 'Show a code' })).not.toHaveAttr(
+        'data-press',
+      ),
+      expect(role('button', { name: 'Rename Desk' })).not.toHaveAttr(
+        'data-press',
+      ),
+      expect(role('link', { name: 'Calendar' })).toHaveAttr(
+        'data-press',
+        'down',
+      ),
+      type(codeField, 'ABCD'),
+      expect(role('link', { name: 'Calendar' })).not.toHaveAttr('data-press'),
     )
   })
 

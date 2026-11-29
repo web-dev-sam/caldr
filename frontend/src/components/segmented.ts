@@ -1,6 +1,8 @@
 import { Array } from 'effect'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
+import { pressOnDown } from './pressOnDown'
+
 // VIEW
 
 export type Choice<Value extends string> = Readonly<{
@@ -26,7 +28,8 @@ export type SegmentedConfig<Message, Value extends string> = Readonly<{
  *  NOTE: native radios rather than Foldkit's RadioGroup Submodel: the browser already gives arrow
  *  keys between them and a tap picks one, while the Submodel would add a Model of its own (its id
  *  and a roving focus cursor), its Messages and their wiring to every group, for no behaviour the
- *  native radios lack. */
+ *  native radios lack. A mouse chooses as its button goes down (`pressOnDown`): one more press
+ *  chooses again. */
 export const segmentedView = <Message, Value extends string>(
   config: SegmentedConfig<Message, Value>,
   h: HtmlBuilder<Message>,
@@ -47,6 +50,7 @@ export const segmentedView = <Message, Value extends string>(
       h.label(
         [
           h.For(`${config.name}-${choice.value}`),
+          pressOnDown(h),
           h.Class(
             'flex h-7 flex-1 cursor-pointer items-center justify-center rounded-[5px] px-2.5 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground has-checked:bg-background has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-ring sm:flex-none pointer-coarse:h-12 phone:text-sm',
           ),

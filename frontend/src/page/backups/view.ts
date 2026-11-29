@@ -3,6 +3,7 @@ import { AsyncData, Submodel } from 'foldkit'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { ChevronLeft } from 'lucide'
 
+import { pressOnDown } from '@/components/pressOnDown'
 import { segmentedView } from '@/components/segmented'
 import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
@@ -15,7 +16,7 @@ import { copiesView } from './copiesView'
 import { folderView } from './folderView'
 import { keyView, wordsView } from './keyView'
 import { Message } from './message'
-import { Change, type Model, NewKey } from './model'
+import { Change, type Model, NewKey, Restore } from './model'
 import { restoreView } from './restoreView'
 import { chosenDeviceId, deviceLine, isBackupDevice } from './state'
 
@@ -39,7 +40,16 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
           [h.Class('flex flex-col gap-3')],
           [
             h.a(
-              [h.Href(settingsHref), h.Class(backLinkClass)],
+              [
+                h.Href(settingsHref),
+                // NOTE: leaving drops the words shown or the backup key being typed: then the way
+                // back waits for the click.
+                ...(NewKey.guards.Shown(model.newKey) ||
+                Restore.isAnyOf(['Keying', 'Previewing'])(model.restore)
+                  ? []
+                  : [pressOnDown(h)]),
+                h.Class(backLinkClass),
+              ],
               [icon(h, ChevronLeft), 'Settings'],
             ),
             NewKey.guards.Shown(model.newKey)
