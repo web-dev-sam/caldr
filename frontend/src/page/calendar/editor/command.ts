@@ -28,6 +28,10 @@ export const titleInputId = 'event-title'
 export const saveButtonId = 'event-save'
 export const deleteButtonId = 'event-delete'
 export const locationInputId = 'event-location'
+/** The start, the length and a reminder's amount: the mouse wheel and the flick columns set them too. */
+export const timeFieldId = 'event-time'
+export const durationFieldId = 'event-duration'
+export const reminderAmountId = 'reminder-amount'
 /** Starts the ids of the panel's "which occurrences?" buttons. */
 export const scopeChoiceId = 'event-scope'
 

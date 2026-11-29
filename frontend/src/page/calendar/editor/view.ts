@@ -3,6 +3,7 @@ import { Submodel } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
 import { pressOnDown } from '@/components/pressOnDown'
+import * as TimePicker from '@/components/timePicker'
 import { button } from '@/components/ui/button'
 import {
   input,
@@ -18,11 +19,14 @@ import { defaultLeadOf } from '../reminder'
 import { scopeChoiceView } from '../view/scopeChoice'
 import {
   deleteButtonId,
+  durationFieldId,
   eventPanelId,
   saveButtonId,
   scopeChoiceId,
+  timeFieldId,
   titleInputId,
 } from './command'
+import { clockDial, lengthDial, toPanelMessage } from './controls'
 import { linksIn } from './links'
 import { locationView, refusalView } from './locationView'
 import { Message } from './message'
@@ -136,9 +140,9 @@ const panelView = (
             h,
           ),
           typesView(fields, inputs.types, h),
-          timingView(fields, inputs.homeZone, h),
+          timingView(fields, open.timePicker, inputs.homeZone, h),
           repeatView(fields, open.preview, h),
-          reminderView(fields.reminder, maybeTypeDefault, h),
+          reminderView(fields.reminder, open.timePicker, maybeTypeDefault, h),
           completableView(open, h),
           locationView(open, h),
           descriptionView(open, h),
@@ -425,10 +429,26 @@ const typeOptionId = (typeId: string) => `event-type-${typeId}`
 
 const timingView = (
   fields: Fields,
+  timePicker: TimePicker.Model,
   homeZone: string,
   h: HtmlBuilder<Message>,
-): Html =>
-  h.div(
+): Html => {
+  const startPicker: TimePicker.FieldConfig<Message> = {
+    fieldId: timeFieldId,
+    dial: clockDial,
+    text: fields.time,
+    // NOTE: no numeric keypad: a phone's lacks the ':' a time needs.
+    inputMode: 'text',
+    toParentMessage: toPanelMessage,
+  }
+  const lengthPicker: TimePicker.FieldConfig<Message> = {
+    fieldId: durationFieldId,
+    dial: lengthDial,
+    text: fields.duration,
+    inputMode: 'numeric',
+    toParentMessage: toPanelMessage,
+  }
+  return h.div(
     [h.Class('flex flex-col gap-3')],
     [
       h.label(
@@ -456,24 +476,33 @@ const timingView = (
               dateFieldView('Date', fields.date, h),
               input(
                 {
-                  id: 'event-time',
+                  id: timeFieldId,
                   label: 'Start',
                   placeholder: 'HH:MM',
                   value: fields.time,
                   onInput: value => Message.UpdatedTime({ value }),
-                  // NOTE: no numeric keypad: a phone's lacks the ':' a time needs.
-                  attributes: [h.Autocomplete('off')],
+                  attributes: [
+                    h.Autocomplete('off'),
+                    ...TimePicker.fieldAttributes(timePicker, startPicker, h),
+                  ],
+                  labelAttributes: TimePicker.labelAttributes(startPicker, h),
                 },
                 h,
               ),
               input(
                 {
-                  id: 'event-duration',
+                  id: durationFieldId,
                   label: 'Minutes',
-                  type: 'number',
+                  // NOTE: text, not a number field: Android brings its keyboard up for a number field
+                  // whatever `inputmode` says, so the flick columns would sit under it.
                   value: fields.duration,
                   onInput: value => Message.UpdatedDuration({ value }),
-                  attributes: [h.InputMode('numeric')],
+                  attributes: TimePicker.fieldAttributes(
+                    timePicker,
+                    lengthPicker,
+                    h,
+                  ),
+                  labelAttributes: TimePicker.labelAttributes(lengthPicker, h),
                 },
                 h,
               ),
@@ -493,6 +522,28 @@ const timingView = (
               ),
             ],
       ),
+      ...(fields.kind === 'timed'
+        ? [
+            TimePicker.pickerView(
+              timePicker,
+              {
+                fieldId: timeFieldId,
+                label: 'Start',
+                toParentMessage: toPanelMessage,
+              },
+              h,
+            ),
+            TimePicker.pickerView(
+              timePicker,
+              {
+                fieldId: durationFieldId,
+                label: 'Minutes',
+                toParentMessage: toPanelMessage,
+              },
+              h,
+            ),
+          ]
+        : []),
       fields.kind === 'timed' && fields.zone !== homeZone
         ? h.p(
             [h.Class('text-xs text-muted-foreground')],
@@ -501,6 +552,7 @@ const timingView = (
         : h.empty,
     ],
   )
+}
 
 /** A date as text, `YYYY-MM-DD`: a date picker would show it in the device's own order. */
 const dateFieldView = (

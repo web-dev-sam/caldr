@@ -2,6 +2,8 @@ import { Option, Result } from 'effect'
 import { Command, given, message, model, story } from 'foldkit/story'
 import { describe, expect, test } from 'vitest'
 
+import * as TimePicker from '@/components/timePicker'
+
 import {
   LoadActiveHours,
   LoadSettings,
@@ -41,6 +43,7 @@ const loaded: Model = {
   }),
   maybeTypedHours: Option.none(),
   hoursChange: HoursChange.Idle(),
+  timePicker: TimePicker.idle,
   backups: BackupStatusData.Loading(),
 }
 

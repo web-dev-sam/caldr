@@ -61,7 +61,8 @@ changed). Never write your own seeder or input script; extend `just seed` or `sc
   week). Debug builds only read it (`CALDR_DEV_ROUTE`).
 - Steps (`scripts/drive`, XTEST on the 1200x800 screen), inline with `;` or a file, one per line: `key
   <keysym>` (`n`, `Delete`, `Escape`, `ctrl+z`), `type <text>`, `click <x> <y>`, `move <x> <y>`, `drag <x1>
-  <y1> <x2> <y2>`, `wait <ms>`, `shot <png>` (an extra picture on the way). The first step waits until the
+  <y1> <x2> <y2>`, `wheel <x> <y> <up|down> [shift]` (one mouse wheel notch), `wait <ms>`, `shot <png>`
+  (an extra picture on the way). The first step waits until the
   window has painted; every `shot` waits until the screen is still.
 - `--dark` for the dark theme; light otherwise (the desktop's own GTK settings never leak in).
 

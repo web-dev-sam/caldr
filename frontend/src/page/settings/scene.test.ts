@@ -4,14 +4,19 @@ import {
   change,
   click,
   expect,
+  expectIgnored,
   given,
+  pointerUp,
   role,
   scene,
   text,
   withViewInputs,
+  within,
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
+import * as TimePicker from '@/components/timePicker'
+import { ScrollColumn } from '@/components/timePicker/command'
 import { Switch } from '@foldkit/ui'
 
 import {
@@ -60,6 +65,7 @@ const showing = (settings: typeof SettingsData.schema.Type): Model => ({
   }),
   maybeTypedHours: Option.none(),
   hoursChange: HoursChange.Idle(),
+  timePicker: TimePicker.idle,
   backups: BackupStatusData.Loading(),
 })
 
@@ -272,6 +278,57 @@ describe('view', () => {
       expect(role('textbox', { name: 'Active hours start' })).toHaveValue(
         '08:00',
       ),
+    )
+  })
+
+  test('a finger on an active hours field opens its hours and quarter hours, and a tapped one is saved', () => {
+    const scrolled = [
+      ScrollColumn,
+      TimePicker.Message.CompletedScrollColumn(),
+    ] as const
+    const start = role('textbox', { name: 'Active hours start' })
+    scene(
+      { update, view: sceneView },
+      given(showing(SettingsData.Success({ data: phone }))),
+      expect(start).toHaveAttr('inputmode', 'none'),
+      pointerUp(start, { pointerType: 'touch' }),
+      Command.resolveAll(scrolled, scrolled),
+      expect(role('option', { name: '08', selected: true })).toExist(),
+      expect(
+        within(
+          role('listbox', { name: 'Minutes' }),
+          role('option', { name: '45' }),
+        ),
+      ).toExist(),
+      expect(
+        within(
+          role('listbox', { name: 'Minutes' }),
+          role('option', { name: '10' }),
+        ),
+      ).toBeAbsent(),
+      click(role('option', { name: '07' })),
+      Command.expectHas(
+        SetActiveHours({ hours: { start: '07:00', end: '21:00' } }),
+      ),
+      Command.resolveAll(scrolled, [
+        SetActiveHours,
+        Message.SucceededSetActiveHours({
+          hours: { startMinute: 420, endMinute: 1260 },
+        }),
+      ]),
+      expect(start).toHaveValue('07:00'),
+      click(role('button', { name: 'Done' })),
+      expect(role('listbox', { name: 'Hours' })).toBeAbsent(),
+    )
+  })
+
+  test('a mouse in an active hours field types into it, with no columns', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(SettingsData.Success({ data: phone }))),
+      pointerUp(role('textbox', { name: 'Active hours start' })),
+      expectIgnored(),
+      expect(role('listbox', { name: 'Hours' })).toBeAbsent(),
     )
   })
 

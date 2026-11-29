@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from 'lucide'
 import { pressOnDown } from '@/components/pressOnDown'
 import { type Choice, segmentedView } from '@/components/segmented'
 import { switchView } from '@/components/switch'
+import * as TimePicker from '@/components/timePicker'
 import { button } from '@/components/ui/button'
 import { inputClass } from '@/components/ui/input'
 import { icon } from '@/lib/icons'
@@ -19,12 +20,14 @@ import {
 } from '../../backend'
 import { deviceNoun } from '../../domain/backupDevice'
 import { missingFolderLine } from '../../domain/backupFolder'
+import { activeEndId, activeStartId } from './command'
 import { Message } from './message'
 import {
   Change,
   HoursChange,
   MapsChange,
   type Model,
+  activeHoursDial,
   shownHours,
 } from './model'
 
@@ -200,8 +203,11 @@ const settingsView = (
     ],
   )
 
-/** The active hours as two times, each saved as it is changed (on leaving the field, or Enter); Rust's
- *  refusal shows under them. */
+const toPageMessage = (message: TimePicker.Message): Message =>
+  Message.GotTimePickerMessage({ message })
+
+/** The active hours as two times, each saved as it is changed (on leaving the field, or Enter, or as
+ *  its flick columns come to rest); Rust's refusal shows under them. */
 const activeHoursRow = (model: Model, h: HtmlBuilder<Message>): Html => {
   const isRefused = HoursChange.guards.Failed(model.hoursChange)
   const shown = Option.getOrElse(shownHours(model), () => ({
@@ -227,6 +233,17 @@ const activeHoursRow = (model: Model, h: HtmlBuilder<Message>): Html => {
       ...(isRefused
         ? [h.AriaDescribedBy('active-hours-refusal'), h.AriaInvalid(true)]
         : []),
+      ...TimePicker.fieldAttributes(
+        model.timePicker,
+        {
+          fieldId: id,
+          dial: activeHoursDial,
+          text: value,
+          inputMode: 'text',
+          toParentMessage: toPageMessage,
+        },
+        h,
+      ),
       h.Value(value),
       h.Class(cn(inputClass, 'h-7 w-16 text-center tabular-nums')),
       h.OnChange(onChange),
@@ -264,21 +281,36 @@ const activeHoursRow = (model: Model, h: HtmlBuilder<Message>): Html => {
             [h.Class('flex items-center gap-1.5 text-sm')],
             [
               timeField(
-                'active-hours-start',
+                activeStartId,
                 'Active hours start',
                 shown.start,
                 value => Message.ChangedActiveStart({ value }),
               ),
               h.span([h.AriaHidden(true)], ['to']),
-              timeField(
-                'active-hours-end',
-                'Active hours end',
-                shown.end,
-                value => Message.ChangedActiveEnd({ value }),
+              timeField(activeEndId, 'Active hours end', shown.end, value =>
+                Message.ChangedActiveEnd({ value }),
               ),
             ],
           ),
         ],
+      ),
+      TimePicker.pickerView(
+        model.timePicker,
+        {
+          fieldId: activeStartId,
+          label: 'Active hours start',
+          toParentMessage: toPageMessage,
+        },
+        h,
+      ),
+      TimePicker.pickerView(
+        model.timePicker,
+        {
+          fieldId: activeEndId,
+          label: 'Active hours end',
+          toParentMessage: toPageMessage,
+        },
+        h,
       ),
       HoursChange.guards.Failed(model.hoursChange)
         ? h.p(

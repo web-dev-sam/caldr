@@ -16,6 +16,10 @@ import { TypedHours } from './model'
 
 // COMMAND
 
+/** The active hours fields, which the mouse wheel and the flick columns set too. */
+export const activeStartId = 'active-hours-start'
+export const activeEndId = 'active-hours-end'
+
 export const LoadSettings = Command.define('LoadSettings', {
   messages: [Message.SettledLoadSettings],
   execute: loadSettings.pipe(

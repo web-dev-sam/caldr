@@ -4,6 +4,8 @@ import { Command, given, message, model, story } from 'foldkit/story'
 import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
+import * as TimePicker from '@/components/timePicker'
+
 import {
   LayOutDraft,
   LocatePress,
@@ -85,6 +87,7 @@ const lunchDraft = {
   maybeOpenRefusal: Option.none(),
   elsewhere: 'unchanged' as const,
   opener: newEventButtonId,
+  timePicker: TimePicker.idle,
 }
 
 const withEditor = (panel: Panel, lastSaveRequest: number): Model =>

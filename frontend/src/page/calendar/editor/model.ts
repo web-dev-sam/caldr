@@ -2,6 +2,8 @@ import { Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { LatLon, Occurrence, PlaceSuggestions, Scope } from '../../../backend'
 import { ReminderFields } from './reminder'
 import { RepeatFields } from './repeat'
@@ -108,6 +110,8 @@ export const Panel = defineTaggedUnion({
     maybeOpenRefusal: Schema.Option(OpenRefusal),
     elsewhere: Elsewhere,
     opener: Schema.String,
+    /** The flick columns of a time or minutes field, on a touch screen. */
+    timePicker: TimePicker.Model,
   },
 })
 export type Panel = typeof Panel.Type

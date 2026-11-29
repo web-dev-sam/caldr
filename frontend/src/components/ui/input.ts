@@ -39,6 +39,8 @@ export type InputConfig<M> = Readonly<{
   wrapperClass?: string
   /** Extra attributes merged onto the input element (aria links, autocomplete, …). */
   attributes?: ReadonlyArray<Attribute<M>>
+  /** Extra attributes merged onto the label element. */
+  labelAttributes?: ReadonlyArray<Attribute<M>>
 }>
 
 /** Styled text input with label and optional description, built on the
@@ -53,6 +55,7 @@ export const input = <M>(config: InputConfig<M>, h: HtmlBuilder<M>): Html => {
     descriptionClass,
     wrapperClass,
     attributes: inputAttributes,
+    labelAttributes,
     ...inputConfig
   } = config
   return FoldkitInput.view<M>(
@@ -70,6 +73,7 @@ export const input = <M>(config: InputConfig<M>, h: HtmlBuilder<M>): Html => {
               [
                 ...attributes.label,
                 h.DataAttribute('slot', 'label'),
+                ...(labelAttributes ?? []),
                 h.Class(cn(inputLabelClass, labelClass)),
               ],
               [label],

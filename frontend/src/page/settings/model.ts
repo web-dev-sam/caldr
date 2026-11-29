@@ -2,10 +2,16 @@ import { Option, Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { defineTaggedUnion } from 'foldkit/schema'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { ActiveHours, BackupStatus, MapsChoice, Settings } from '../../backend'
 import { clockTime } from '../../domain/clockTime'
 
 // MODEL
+
+// NOTE: a quarter hour a step, not the 10 minutes of the event panel: Rust refuses active hours off a
+// quarter hour.
+export const activeHoursDial: TimePicker.Dial = { kind: 'clock', grain: 15 }
 
 export const SettingsData = AsyncData.Schema(Settings, Schema.String)
 
@@ -61,6 +67,8 @@ export const Model = Schema.Struct({
    *  taken, or refused. */
   maybeTypedHours: Schema.Option(TypedHours),
   hoursChange: HoursChange,
+  /** The active hours fields' flick columns, on a touch screen. */
+  timePicker: TimePicker.Model,
   backups: BackupStatusData.schema,
 })
 export type Model = typeof Model.Type

@@ -9,6 +9,7 @@ import {
   keydown,
   label,
   pointerDown,
+  pointerUp,
   role,
   scene,
   selector,
@@ -20,6 +21,9 @@ import {
 } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
+
+import * as TimePicker from '@/components/timePicker'
+import { ScrollColumn } from '@/components/timePicker/command'
 
 import {
   LayOutDraft,
@@ -536,4 +540,46 @@ describe('the panel', () => {
       expect(label('Days')).toHaveValue('1'),
     )
   })
+
+  test('a finger on the start opens its hours and minutes instead of the keyboard; a tapped hour sets it', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      expect(label('Start')).toHaveAttr('inputmode', 'none'),
+      pointerUp(label('Start'), { pointerType: 'touch' }),
+      Command.resolveAll(scrolled, scrolled),
+      expect(
+        within(
+          role('group', { name: 'Start' }),
+          role('option', { name: '14', selected: true }),
+        ),
+      ).toExist(),
+      click(role('option', { name: '16' })),
+      Command.resolveAll(scrolled, [LayOutDraft, laidOutDraft(2)]),
+      expect(role('textbox', { name: 'Start' })).toHaveValue('16:10'),
+      expect(role('textbox', { name: 'Minutes' })).toHaveValue('20'),
+    )
+  })
+
+  test('the columns go with the field they belong to', () => {
+    scene(
+      { update, view },
+      given(shown),
+      ...pressFridayAfternoon,
+      pointerUp(label('Minutes'), { pointerType: 'touch' }),
+      Command.resolveAll(scrolled, scrolled),
+      expect(role('listbox', { name: 'Hours' })).toExist(),
+      click(role('checkbox', { name: 'All day' })),
+      click(role('checkbox', { name: 'All day' })),
+      Command.resolve(LayOutDraft, laidOutDraft(3)),
+      expect(role('textbox', { name: 'Minutes' })).toExist(),
+      expect(role('listbox', { name: 'Hours' })).toBeAbsent(),
+    )
+  })
 })
+
+const scrolled = [
+  ScrollColumn,
+  TimePicker.Message.CompletedScrollColumn(),
+] as const

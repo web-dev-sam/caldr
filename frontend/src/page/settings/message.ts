@@ -1,6 +1,8 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { ActiveHours, BackupStatus, MapsChoice, Settings } from '../../backend'
 
 // MESSAGE
@@ -32,5 +34,6 @@ export const Message = defineMessageUnion({
   ChangedActiveEnd: { value: Schema.String },
   SucceededSetActiveHours: { hours: ActiveHours },
   FailedSetActiveHours: { reason: Schema.String },
+  GotTimePickerMessage: { message: TimePicker.Message },
 })
 export type Message = typeof Message.Type

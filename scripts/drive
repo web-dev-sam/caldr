@@ -8,6 +8,7 @@
     click <x> <y>                left click at a screen point
     move <x> <y>                 the pointer to a point (hover)
     drag <x1> <y1> <x2> <y2>     press at the first point, move in small steps, release at the second
+    wheel <x> <y> <up|down> [shift]  one wheel notch over a screen point, with Shift held after `shift`
     wait <ms>                    pause
     shot <png>                   waits for the screen to settle, then saves it (ImageMagick `import`)
     time                         prints the wall-clock time in ms (`time 1764262800123`), to measure
@@ -99,6 +100,19 @@ def button(down):
     flush()
 
 
+def wheel(x, y, direction, shift):
+    move(x, y)
+    held = [keycode("Shift_L")[0]] if shift else []
+    for code in held:
+        xtst.XTestFakeKeyEvent(display, code, 1, 0)
+    notch = 4 if direction == "up" else 5
+    xtst.XTestFakeButtonEvent(display, notch, 1, 0)
+    xtst.XTestFakeButtonEvent(display, notch, 0, 0)
+    for code in held:
+        xtst.XTestFakeKeyEvent(display, code, 0, 0)
+    flush()
+
+
 def drag(x1, y1, x2, y2):
     move(x1, y1)
     button(True)
@@ -182,6 +196,14 @@ def parse(line):
         return lambda: drag(*numbers)
     if command == "wait" and len(numbers) == 1:
         return lambda: time.sleep(numbers[0] / 1000)
+    if (
+        command == "wheel"
+        and len(parts) in (3, 4)
+        and all(part.isdigit() for part in parts[:2])
+        and parts[2] in ("up", "down")
+        and parts[3:] in ([], ["shift"])
+    ):
+        return lambda: wheel(int(parts[0]), int(parts[1]), parts[2], parts[3:] == ["shift"])
     if command == "shot" and rest.strip():
         return lambda: shot(rest.strip())
     raise ValueError(f"cannot read the step {line.strip()!r}; see `scripts/drive` for the steps")

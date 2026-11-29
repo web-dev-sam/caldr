@@ -6,7 +6,7 @@ import * as LatestRequest from '../../../domain/latestRequest'
 import { type Cases, type PanelReturn } from './cases'
 import { WaitForPreviewPause } from './command'
 import { type Fields, type Model, type PreviewData, Saving } from './model'
-import { whenOpen } from './panel'
+import { whenOpen, withoutPicker } from './panel'
 import { isSamePreviewInput, previewInputOf } from './preview'
 import { type ReminderFields } from './reminder'
 
@@ -64,7 +64,7 @@ export const edit = (
 const modifyReminder = makeModifyFieldsFor<ReminderFields>()
 
 /** Changes the reminder fields. */
-const editReminder = (
+export const editReminder = (
   model: Model,
   changes: Parameters<typeof modifyReminder>[1],
 ): PanelReturn =>
@@ -76,8 +76,10 @@ export const fieldCases = (model: Model) =>
     UpdatedTitle: ({ value }) => edit(model, { title: () => value }),
     SelectedType: ({ typeId }) =>
       edit(model, { maybeTypeId: () => Option.some(typeId) }),
+    // NOTE: the flick columns go with the fields they belong to: the all-day switch, the reminder's
+    // mode and its unit can each take theirs away.
     ToggledAllDay: () =>
-      edit(model, {
+      edit(withoutPicker(model), {
         kind: kind => (kind === 'timed' ? 'allDay' : 'timed'),
       }),
     UpdatedDate: ({ value }) => edit(model, { date: () => value }),
@@ -85,11 +87,11 @@ export const fieldCases = (model: Model) =>
     UpdatedDuration: ({ value }) => edit(model, { duration: () => value }),
     UpdatedDays: ({ value }) => edit(model, { days: () => value }),
     SelectedReminderMode: ({ mode }) =>
-      editReminder(model, { mode: () => mode }),
+      editReminder(withoutPicker(model), { mode: () => mode }),
     UpdatedReminderAmount: ({ value }) =>
       editReminder(model, { amount: () => value }),
     SelectedReminderUnit: ({ unit }) =>
-      editReminder(model, { unit: () => unit }),
+      editReminder(withoutPicker(model), { unit: () => unit }),
     UpdatedDescription: ({ value }) =>
       edit(model, { description: () => value }),
     ToggledCompletable: () =>

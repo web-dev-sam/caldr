@@ -2,6 +2,8 @@ import { Option } from 'effect'
 import { AsyncData, Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { type MapsChoice } from '../../backend'
 import {
   LoadActiveHours,
@@ -11,6 +13,8 @@ import {
   SetCloseToTray,
   SetMaps,
   SetStartAtLogin,
+  activeEndId,
+  activeStartId,
 } from './command'
 import { Message } from './message'
 import {
@@ -40,6 +44,7 @@ export const init = (): UpdateReturn => ({
     activeHours: ActiveHoursData.Loading(),
     maybeTypedHours: Option.none(),
     hoursChange: HoursChange.Idle(),
+    timePicker: TimePicker.idle,
     backups: BackupStatusData.Loading(),
   },
   commands: [LoadSettings(), LoadActiveHours(), LoadBackupStatus()],
@@ -177,7 +182,28 @@ export const update = (model: Model, message: Message) =>
         }),
         model.hoursChange,
       ),
+
+    GotTimePickerMessage: ({ message }) => foldTimePicker(model, message),
   })
+
+/** A picked time goes into its field as one typed does, and is saved. */
+const foldTimePicker = Update.foldChild({
+  update: TimePicker.update,
+  read: (model: Model) => Option.some(model.timePicker),
+  write: (model, timePicker) =>
+    modifyFields(model, { timePicker: () => timePicker }),
+  toParentMessage: message => Message.GotTimePickerMessage({ message }),
+  foldOutMessage: TimePicker.OutMessage.match<Update.Step<Model, Message>>({
+    PickedTime:
+      ({ fieldId, text }) =>
+      model =>
+        fieldId === activeStartId
+          ? changeHours(model, shown => ({ ...shown, start: text }))
+          : fieldId === activeEndId
+            ? changeHours(model, shown => ({ ...shown, end: text }))
+            : { model },
+  }),
+})
 
 /** Sends `maps` to Rust, the only maps request in flight. */
 const saveMaps = (model: Model, maps: MapsChoice): UpdateReturn => ({

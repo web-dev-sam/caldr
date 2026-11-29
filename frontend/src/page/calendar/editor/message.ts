@@ -1,6 +1,8 @@
 import { Schema } from 'effect'
 import { defineMessageUnion } from 'foldkit/message'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { LeadUnit, PlaceSuggestions, Scope } from '../../../backend'
 import { Deleted } from '../series'
 import { ReminderMode } from './reminder'
@@ -69,6 +71,7 @@ export const Message = defineMessageUnion({
   CompletedFocusTitle: {},
   CompletedFocusOpener: {},
   CompletedFocusPanelControl: {},
+  GotTimePickerMessage: { message: TimePicker.Message },
 })
 export type Message = typeof Message.Type
 

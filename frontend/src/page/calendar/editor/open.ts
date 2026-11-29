@@ -2,6 +2,8 @@ import { Option } from 'effect'
 import { AsyncData, type Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { type Occurrence, type WhenInput } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { type Undo, isDeletedBy, isSameOccurrence } from '../series'
@@ -40,7 +42,12 @@ const open = (
   model: Model,
   panel: Omit<
     Open,
-    '_tag' | 'preview' | 'places' | 'maybeOpenRefusal' | 'elsewhere'
+    | '_tag'
+    | 'preview'
+    | 'places'
+    | 'maybeOpenRefusal'
+    | 'elsewhere'
+    | 'timePicker'
   >,
   focus: Update.Commands<Message> = [FocusTitle()],
 ): Update.Return<Model, Message> => {
@@ -60,6 +67,7 @@ const open = (
           places: PlaceList.Hidden(),
           maybeOpenRefusal: Option.none(),
           elsewhere: 'unchanged',
+          timePicker: TimePicker.idle,
         }),
     }),
     commands: [...focus, ...askPreview(panel.fields, panel.target, request)],

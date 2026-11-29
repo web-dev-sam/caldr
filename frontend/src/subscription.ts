@@ -3,14 +3,20 @@ import { Subscription } from 'foldkit'
 
 import { Message } from './message'
 import { type Model } from './model'
-import { Backups, Calendar, Devices, Transfer } from './page'
+import { Backups, Calendar, Devices, Settings, Transfer } from './page'
 import { AppRoute } from './route'
 
 // SUBSCRIPTION
 
-/** The calendar's keyboard shortcuts, while the calendar is the page shown; copies of backups kept
- *  here, while the backups page is; what another device changed, files dropped on the window and
- *  sync's status, on every page. */
+const isCalendarShown = ({ route }: Model): boolean =>
+  AppRoute.guards.Home(route) ||
+  AppRoute.guards.Calendar(route) ||
+  AppRoute.guards.Month(route)
+
+/** The calendar's keyboard shortcuts and the editor panel's wheel, while the calendar is the page
+ *  shown; the active hours' wheel, while settings are; copies of backups kept here, while the backups
+ *  page is; what another device changed, files dropped on the window and sync's status, on every
+ *  page. */
 export const subscriptions = Subscription.aggregate(
   Subscription.lift(Backups.Notice.subscriptions)<Model, Message>({
     read: model => Option.some(model.backupNotice),
@@ -18,11 +24,18 @@ export const subscriptions = Subscription.aggregate(
   }),
   Subscription.lift(Calendar.subscriptions)<Model, Message>({
     read: model => Option.some(model.calendar),
-    when: ({ route }) =>
-      AppRoute.guards.Home(route) ||
-      AppRoute.guards.Calendar(route) ||
-      AppRoute.guards.Month(route),
+    when: isCalendarShown,
     toParentMessage: message => Message.GotCalendarMessage({ message }),
+  }),
+  Subscription.lift(Calendar.editorSubscriptions)<Model, Message>({
+    read: model => Option.some(model.calendar),
+    when: isCalendarShown,
+    toParentMessage: message => Message.GotCalendarMessage({ message }),
+  }),
+  Subscription.lift(Settings.subscriptions)<Model, Message>({
+    read: model => Option.some(model.settings),
+    when: ({ route }) => AppRoute.guards.Settings(route),
+    toParentMessage: message => Message.GotSettingsMessage({ message }),
   }),
   Subscription.lift(Calendar.documentSubscriptions)<Model, Message>({
     read: model => Option.some(model.calendar),

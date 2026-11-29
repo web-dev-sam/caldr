@@ -2,13 +2,21 @@ import { Array, Option } from 'effect'
 import { Html, HtmlBuilder } from 'foldkit/html'
 
 import { type Choice, segmentedView } from '@/components/segmented'
+import * as TimePicker from '@/components/timePicker'
 import { inputLabelClass } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 import { type LeadUnit } from '../../../backend'
 import { describeDefault } from '../reminder'
 import { nativeSelectView } from '../view/nativeSelect'
-import { numberView, rowClass, unitSelectClass } from './controls'
+import { reminderAmountId } from './command'
+import {
+  lengthDial,
+  numberView,
+  rowClass,
+  toPanelMessage,
+  unitSelectClass,
+} from './controls'
 import { Message } from './message'
 import { type ReminderFields, type ReminderMode } from './reminder'
 import { countOf } from './repeat'
@@ -33,13 +41,14 @@ const units: ReadonlyArray<LeadUnit> = ['minutes', 'hours', 'days']
  *  before the start. How long before is read by Rust on save. */
 export const reminderView = (
   reminder: ReminderFields,
+  timePicker: TimePicker.Model,
   maybeTypeDefault: Option.Option<number>,
   h: HtmlBuilder<Message>,
 ): Html => {
   const modeViews: Record<ReminderMode, () => Html> = {
     typeDefault: () => typeDefaultView(maybeTypeDefault, h),
     none: () => h.empty,
-    before: () => beforeView(reminder, h),
+    before: () => beforeView(reminder, timePicker, h),
   }
   return h.fieldset(
     [h.Class('flex flex-col gap-2.5')],
@@ -69,39 +78,73 @@ const typeDefaultView = (
     [`Calendar default: ${describeDefault(maybeTypeDefault).toLowerCase()}`],
   )
 
-/** "[10] [minutes] before the start", the amount as typed. */
+/** "[10] [minutes] before the start", the amount as typed; counted in minutes, the flick columns under
+ *  it on a touch screen. */
 const beforeView = (
   reminder: ReminderFields,
+  timePicker: TimePicker.Model,
   h: HtmlBuilder<Message>,
 ): Html => {
   const isOne = countOf(reminder.amount) === 1
+  const isInMinutes = reminder.unit === 'minutes'
   return h.div(
-    [h.Class(rowClass)],
+    [h.Class('flex flex-col gap-2')],
     [
-      numberView(
-        {
-          id: 'reminder-amount',
-          label: 'How long before',
-          value: reminder.amount,
-          onInput: value => Message.UpdatedReminderAmount({ value }),
-        },
-        h,
+      h.div(
+        [h.Class(rowClass)],
+        [
+          numberView(
+            {
+              id: reminderAmountId,
+              label: 'How long before',
+              value: reminder.amount,
+              onInput: value => Message.UpdatedReminderAmount({ value }),
+              ...(isInMinutes
+                ? {
+                    attributes: TimePicker.fieldAttributes(
+                      timePicker,
+                      {
+                        fieldId: reminderAmountId,
+                        dial: lengthDial,
+                        text: reminder.amount,
+                        inputMode: 'numeric',
+                        toParentMessage: toPanelMessage,
+                      },
+                      h,
+                    ),
+                  }
+                : {}),
+            },
+            h,
+          ),
+          nativeSelectView(
+            {
+              id: 'reminder-unit',
+              choices: Array.map(units, unit => ({
+                value: unit,
+                label: unitLabels[unit][isOne ? 0 : 1],
+              })),
+              chosen: reminder.unit,
+              onChoose: unit => Message.SelectedReminderUnit({ unit }),
+              className: unitSelectClass,
+              attributes: [h.AriaLabel('Reminder unit')],
+            },
+            h,
+          ),
+          'before the start',
+        ],
       ),
-      nativeSelectView(
-        {
-          id: 'reminder-unit',
-          choices: Array.map(units, unit => ({
-            value: unit,
-            label: unitLabels[unit][isOne ? 0 : 1],
-          })),
-          chosen: reminder.unit,
-          onChoose: unit => Message.SelectedReminderUnit({ unit }),
-          className: unitSelectClass,
-          attributes: [h.AriaLabel('Reminder unit')],
-        },
-        h,
-      ),
-      'before the start',
+      isInMinutes
+        ? TimePicker.pickerView(
+            timePicker,
+            {
+              fieldId: reminderAmountId,
+              label: 'How long before',
+              toParentMessage: toPanelMessage,
+            },
+            h,
+          )
+        : h.empty,
     ],
   )
 }

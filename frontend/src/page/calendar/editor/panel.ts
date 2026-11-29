@@ -1,6 +1,8 @@
 import { type Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
+import * as TimePicker from '@/components/timePicker'
+
 import { type PanelReturn, type UpdateReturn } from './cases'
 import { FocusOpener } from './command'
 import { type Message } from './message'
@@ -14,6 +16,15 @@ export const whenOpen = <Return extends UpdateReturn>(
   Panel.match(model.panel, {
     Closed: () => ({ model }),
     Open: onOpen,
+  })
+
+/** The panel with its flick columns put away: by Back, or as the field they belong to goes. */
+export const withoutPicker = (model: Model): Model =>
+  modifyFields(model, {
+    panel: panel =>
+      Panel.guards.Open(panel)
+        ? modifyFields(panel, { timePicker: () => TimePicker.idle })
+        : panel,
   })
 
 /** Puts the panel away and gives focus back to the control that opened it. */
