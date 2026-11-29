@@ -749,6 +749,9 @@ def run(step, rest):
         name = args[0].upper()
         if not name.startswith("KEYCODE_") and not name.isdigit():
             name = "KEYCODE_" + name
+        # A paste, like `type`, goes to the focused field only once one has taken the focus.
+        if name == "KEYCODE_PASTE" and not text_field_focused():
+            raise StepFailed("key PASTE: no text field took focus within 10 s")
         shell("input keyevent " + name)
     elif step == "wait":
         time.sleep(numbers(args, 1, step)[0] / 1000)
