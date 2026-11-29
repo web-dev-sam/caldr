@@ -39,6 +39,7 @@ import {
   home,
   refetchedWeek,
   seriesShown,
+  seriesWeek,
   standup,
   weekShown,
 } from './fixture'
@@ -264,10 +265,10 @@ describe('setting up a repeat in the panel', () => {
     )
   })
 
-  test("a weekly repeat starts on the draft's weekday, takes more weekdays, and ends on a date picked", () => {
+  test("Weekly starts on the draft's weekday, takes other weekdays, and saves a series on them from its start", () => {
     const repeat = rule('week', 1, [
       { ordinal: null, weekday: 'monday' },
-      { ordinal: null, weekday: 'thursday' },
+      { ordinal: null, weekday: 'tuesday' },
     ])
     const end = { kind: 'until', date: '2027-02-28' } as const
     const series = {
@@ -277,28 +278,43 @@ describe('setting up a repeat in the panel', () => {
       repeatEnd: end,
       completable: false,
     }
-    const dates = ['2026-11-26', '2026-11-30', '2026-12-03']
+    const dates = [
+      '2026-11-26',
+      '2026-11-30',
+      '2026-12-01',
+      '2026-12-07',
+      '2026-12-08',
+    ]
     scene(
       { update, view },
       given(monthShown),
       ...openDraft,
       type(label('Title'), 'Gym'),
-      change(role('radio', { name: 'Every' }), 'every'),
-      ...settlePreview(2, at1010(['2026-11-26'])),
-      change(label('Unit'), 'week'),
-      ...settlePreview(3, at1010(['2026-11-26', '2026-12-03'])),
+      change(role('radio', { name: 'Weekly' }), 'weekly'),
+      ...settlePreview(2, at1010(['2026-11-26', '2026-12-03'])),
       expect(role('checkbox', { name: 'Thursday' })).toBeChecked(),
       expect(role('checkbox', { name: 'Monday' })).not.toBeChecked(),
+      expect(label('Every how many')).toBeAbsent(),
       click(role('checkbox', { name: 'Monday' })),
-      ...settlePreview(4, at1010(dates)),
-      expect(role('checkbox', { name: 'Monday' })).toBeChecked(),
-      expect(role('checkbox', { name: 'Thursday' })).toBeChecked(),
-      change(role('radio', { name: 'On date' }), 'until'),
+      ...settlePreview(3, at1010(['2026-11-26', '2026-11-30'])),
+      click(role('checkbox', { name: 'Tuesday' })),
+      ...settlePreview(4, at1010(['2026-11-26', '2026-11-30'])),
+      click(role('checkbox', { name: 'Thursday' })),
       ...settlePreview(5, at1010(dates)),
+      expect(role('checkbox', { name: 'Monday' })).toBeChecked(),
+      expect(role('checkbox', { name: 'Tuesday' })).toBeChecked(),
+      expect(role('checkbox', { name: 'Thursday' })).not.toBeChecked(),
+      change(role('radio', { name: 'On date' }), 'until'),
+      ...settlePreview(6, at1010(dates)),
       expect(label('Last date')).toHaveValue('2027-02-01'),
       type(label('Last date'), '2027-02-28'),
-      ...settlePreview(6, at1010([...dates, '2026-12-07', '2026-12-10'])),
-      expect(text('Mon 30 Nov, 10:10')).toExist(),
+      ...settlePreview(7, at1010(dates)),
+      inside(
+        role('region', { name: 'Next dates' }),
+        expect(text('Thu 26 Nov, 10:10')).toExist(),
+        expect(text('Mon 30 Nov, 10:10')).toExist(),
+        expect(text('Tue 1 Dec, 10:10')).toExist(),
+      ),
       ...saveAndRefetch(
         {
           typeId: home.id,
@@ -315,7 +331,57 @@ describe('setting up a repeat in the panel', () => {
       expectChip('Gym', '2026-11-26', true),
       expectChip('Gym', '2026-11-27', false),
       expectChip('Gym', '2026-11-30', true),
-      expectChip('Gym', '2026-12-03', true),
+      expectChip('Gym', '2026-12-01', true),
+      expectChip('Gym', '2026-12-03', false),
+    )
+  })
+
+  test('Every 1 week on chosen days saves the same rule as Weekly', () => {
+    const repeat = rule('week', 1, [
+      { ordinal: null, weekday: 'monday' },
+      { ordinal: null, weekday: 'thursday' },
+    ])
+    scene(
+      { update, view },
+      given(monthShown),
+      ...openDraft,
+      type(label('Title'), 'Gym'),
+      change(role('radio', { name: 'Every' }), 'every'),
+      ...settlePreview(2, at1010(['2026-11-26'])),
+      change(label('Unit'), 'week'),
+      ...settlePreview(3, at1010(['2026-11-26', '2026-12-03'])),
+      click(role('checkbox', { name: 'Monday' })),
+      ...settlePreview(4, at1010(['2026-11-26', '2026-11-30'])),
+      ...saveAndRefetch(
+        {
+          typeId: home.id,
+          title: 'Gym',
+          when: draftWhen,
+          completable: false,
+          location: '',
+          description: '',
+          repeat,
+          end: { kind: 'never' },
+        },
+        monthOf([]),
+      ),
+    )
+  })
+
+  test('Every after Weekly counts in weeks, with the days picked still on', () => {
+    scene(
+      { update, view },
+      given(monthShown),
+      ...openDraft,
+      change(role('radio', { name: 'Weekly' }), 'weekly'),
+      ...settlePreview(2, at1010(['2026-11-26'])),
+      click(role('checkbox', { name: 'Monday' })),
+      ...settlePreview(3, at1010(['2026-11-26', '2026-11-30'])),
+      change(role('radio', { name: 'Every' }), 'every'),
+      expect(label('Every how many')).toHaveValue('1'),
+      expect(label('Unit')).toHaveValue('week'),
+      expect(role('checkbox', { name: 'Monday' })).toBeChecked(),
+      expect(role('checkbox', { name: 'Thursday' })).toBeChecked(),
     )
   })
 
@@ -379,7 +445,7 @@ describe('setting up a repeat in the panel', () => {
       given(monthShown),
       ...openDraft,
       type(label('Title'), 'Water plants'),
-      change(role('radio', { name: 'After completed' }), 'afterCompleted'),
+      change(role('radio', { name: 'After done' }), 'afterCompleted'),
       ...settlePreview(2, at1010(['2026-11-26'])),
       expect(role('checkbox', { name: 'Can be checked off' })).toBeChecked(),
       expect(role('checkbox', { name: 'Can be checked off' })).toBeDisabled(),
@@ -517,6 +583,96 @@ describe('changing the repeat of a series', () => {
             location: null,
             description: null,
             repeat: everyOther,
+          },
+          request: 1,
+        }),
+      ),
+      Command.resolve(
+        EditOccurrence,
+        Editor.Message.SucceededSaveEvent({ request: 1 }),
+      ),
+      Command.resolve(FocusOpener, Editor.Message.CompletedFocusOpener()),
+      Command.resolveAll(...refetchedWeek),
+    )
+  })
+
+  test('a series every week on Monday and Tuesday, started on a Sunday, opens as Weekly with its days', () => {
+    const days = (
+      ...weekdays: ReadonlyArray<'monday' | 'tuesday' | 'wednesday'>
+    ) =>
+      rule(
+        'week',
+        1,
+        Array.map(weekdays, weekday => ({ ordinal: null, weekday })),
+      )
+    const tuesday = '2026-11-24T11:00:00'
+    // NOTE: the standup's series starts on Sunday 1 November.
+    const weeklyStandup: Occurrence = {
+      ...standup,
+      key: tuesday,
+      start: tuesday,
+      end: addMinutes(tuesday, 20),
+      when: {
+        kind: 'timed',
+        start: tuesday,
+        zone: 'Europe/Amsterdam',
+        duration: 20,
+      },
+      repeat: days('monday', 'tuesday'),
+    }
+    const grid: TimeGrid = {
+      ...seriesWeek,
+      timed: Array.map(seriesWeek.timed, block =>
+        block.occurrence === standup
+          ? { ...block, occurrence: weeklyStandup, day: 1 }
+          : block,
+      ),
+    }
+    scene(
+      { update, view },
+      given(
+        modifyFields(seriesShown, {
+          grid: () => GridData.Success({ data: grid }),
+          cache: () => [grid],
+        }),
+      ),
+      click(role('button', { name: 'Standup, 11:00–11:20' })),
+      Command.resolve(FocusTitle, Editor.Message.CompletedFocusTitle()),
+      Command.resolve(
+        PreviewRepeat,
+        Editor.Message.SucceededPreviewRepeat({
+          request: 1,
+          starts: [tuesday, '2026-11-30T11:00:00'],
+        }),
+      ),
+      expect(role('radio', { name: 'Weekly' })).toBeChecked(),
+      expect(role('checkbox', { name: 'Monday' })).toBeChecked(),
+      expect(role('checkbox', { name: 'Tuesday' })).toBeChecked(),
+      expect(role('checkbox', { name: 'Sunday' })).not.toBeChecked(),
+      click(role('checkbox', { name: 'Wednesday' })),
+      ...settlePreview(2, [tuesday, '2026-11-25T11:00:00']),
+      submit(role('form', { name: 'Edit event' })),
+      Command.resolve(
+        FocusPanelControl,
+        Editor.Message.CompletedFocusPanelControl(),
+      ),
+      inside(
+        role('group', { name: 'This event repeats. Save the changes for:' }),
+        click(role('button', { name: 'All' })),
+      ),
+      Command.expectExact(
+        EditOccurrence({
+          id: standup.eventId,
+          key: tuesday,
+          scope: 'all',
+          patch: {
+            typeId: null,
+            title: null,
+            when: null,
+            completable: null,
+            location: null,
+            description: null,
+            repeat: days('monday', 'tuesday', 'wednesday'),
           },
           request: 1,
         }),

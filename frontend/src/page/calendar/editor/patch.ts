@@ -40,6 +40,18 @@ const isSameWhen = (left: WhenInput, right: WhenInput): boolean =>
       ? left.date === right.date && left.days === right.days
       : false
 
+/** The saved repeat stands while the fields are as it opened or make the same rule (Weekly and Every
+ *  1 week write one), so a rule with parts the fields cannot show survives a switch between them. */
+export const isRepeatKept = (original: Fields, fields: Fields): boolean =>
+  isSameRepeatFields(original.repeat, fields.repeat) ||
+  isSameRepeat(
+    repeatOf(original.repeat, repeatDateOf(original)),
+    repeatOf(fields.repeat, repeatDateOf(fields)),
+  )
+
+export const isEndKept = (original: Fields, fields: Fields): boolean =>
+  isSameEnd(endOf(original.repeat), endOf(fields.repeat))
+
 /** Where the place is, sent only for one picked from the suggestions. */
 const latLonOf = (fields: Fields): { locationLatLon?: LatLon } =>
   Option.match(fields.maybeLatLon, {
@@ -90,11 +102,6 @@ const placePatchOf = (
  *  not rewrite its rule. */
 export const patchOf = (original: Fields, fields: Fields): EventPatch => {
   const when = whenOf(fields)
-  const repeat = repeatOf(fields.repeat, repeatDateOf(fields))
-  const end = endOf(fields.repeat)
-  const isRepeatKept =
-    isSameRepeatFields(original.repeat, fields.repeat) ||
-    isSameRepeat(repeatOf(original.repeat, repeatDateOf(original)), repeat)
   return {
     typeId: Option.isSome(fields.maybeTypeId)
       ? changedOrNull(
@@ -107,9 +114,11 @@ export const patchOf = (original: Fields, fields: Fields): EventPatch => {
     completable: changedOrNull(original.completable, fields.completable),
     ...placePatchOf(original, fields),
     description: changedOrNull(original.description, fields.description),
-    ...(isRepeatKept ? {} : { repeat }),
+    ...(isRepeatKept(original, fields)
+      ? {}
+      : { repeat: repeatOf(fields.repeat, repeatDateOf(fields)) }),
     ...reminderPatchOf(original, fields),
-    ...(isSameEnd(endOf(original.repeat), end) ? {} : { end }),
+    ...(isEndKept(original, fields) ? {} : { end: endOf(fields.repeat) }),
   }
 }
 

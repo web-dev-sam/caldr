@@ -33,9 +33,10 @@ import {
 
 const modeChoices: ReadonlyArray<Choice<RepeatMode>> = [
   { value: 'none', label: 'None' },
+  { value: 'weekly', label: 'Weekly' },
   { value: 'every', label: 'Every' },
   { value: 'pattern', label: 'Pattern' },
-  { value: 'afterCompleted', label: 'After completed' },
+  { value: 'afterCompleted', label: 'After done' },
 ]
 
 const endChoices: ReadonlyArray<Choice<EndMode>> = [
@@ -79,7 +80,8 @@ export const repeatView = (
         h,
       ),
       modeFieldsView(fields, h),
-      fields.repeat.hasUnshownParts && fields.repeat.mode === 'every'
+      fields.repeat.hasUnshownParts &&
+      (fields.repeat.mode === 'weekly' || fields.repeat.mode === 'every')
         ? h.p(
             [h.Class('text-xs text-muted-foreground')],
             [
@@ -94,12 +96,20 @@ export const repeatView = (
 const modeFieldsView = (fields: Fields, h: HtmlBuilder<Message>): Html => {
   const views: Record<RepeatMode, () => Html> = {
     none: () => h.empty,
+    weekly: () => weeklyView(fields, h),
     every: () => everyView(fields, h),
     pattern: () => patternView(fields, h),
     afterCompleted: () => afterCompletedView(fields, h),
   }
   return views[fields.repeat.mode]()
 }
+
+/** Every week on the days picked: Every 1 week under its own name, the days at once. */
+const weeklyView = (fields: Fields, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-2.5')],
+    [weekdaysView(fields, h), endView(fields, h)],
+  )
 
 const everyView = (fields: Fields, h: HtmlBuilder<Message>): Html => {
   const { repeat } = fields

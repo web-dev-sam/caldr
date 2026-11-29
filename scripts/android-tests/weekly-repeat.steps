@@ -1,0 +1,18 @@
+# Repeat's Weekly shows the weekdays at once, the start's own on: a draft on Monday made weekly on
+# Monday and Tuesday shows on both days and not on Wednesday.
+# scenario: week
+# route: /day/2026-11-23
+tap New event
+type Climbing
+reveal Weekly
+tap Weekly
+tap Tuesday
+reveal Tue 24 Nov
+tap Save
+expect Climbing
+tap Next day
+expect Tuesday, 24 November 2026
+expect Climbing
+tap Next day
+expect Wednesday, 25 November 2026
+expect-no Climbing

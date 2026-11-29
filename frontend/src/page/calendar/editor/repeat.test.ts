@@ -3,11 +3,13 @@ import { describe, expect, test } from 'vitest'
 
 import { type Repeat } from '../../../backend'
 import {
+  type RepeatFields,
   effectiveMonthlyOn,
   endOf,
   noRepeat,
   repeatFieldsOf,
   repeatOf,
+  shownWeekdays,
   toggleWeekday,
 } from './repeat'
 
@@ -91,5 +93,50 @@ describe('the repeat fields', () => {
         'thursday',
       ),
     ).toEqual(Option.none())
+  })
+
+  test('a rule every 1 week opens as Weekly with its days, one every 2 weeks as Every', () => {
+    const moTuEvery = (interval: number) =>
+      monthly({
+        freq: 'week',
+        interval,
+        byWeekday: [
+          { ordinal: null, weekday: 'monday' },
+          { ordinal: null, weekday: 'tuesday' },
+        ],
+      })
+    const moTu = moTuEvery(1)
+    // NOTE: 1 November 2026 is a Sunday: the series does not start on one of its days.
+    const weekly = repeatFieldsOf(moTu, { kind: 'never' }, '2026-11-01')
+    expect(weekly.mode).toBe('weekly')
+    expect(weekly.hasUnshownParts).toBe(false)
+    expect(shownWeekdays(weekly, '2026-11-01')).toEqual(['monday', 'tuesday'])
+    expect(repeatOf(weekly, '2026-11-01')).toEqual(moTu)
+    expect(repeatOf({ ...weekly, mode: 'every' }, '2026-11-01')).toEqual(moTu)
+    expect(
+      repeatFieldsOf(moTuEvery(2), { kind: 'never' }, '2026-11-01').mode,
+    ).toBe('every')
+  })
+
+  test("Weekly is every 1 week on the days picked, whatever Every's fields hold", () => {
+    const fields: RepeatFields = {
+      ...noRepeat,
+      mode: 'weekly',
+      interval: '3',
+      freq: 'month',
+      maybeWeekdays: Option.some(['monday', 'tuesday']),
+    }
+    expect(repeatOf(fields, '2026-11-26')).toEqual(
+      monthly({
+        freq: 'week',
+        byWeekday: [
+          { ordinal: null, weekday: 'monday' },
+          { ordinal: null, weekday: 'tuesday' },
+        ],
+      }),
+    )
+    expect(
+      repeatOf({ ...fields, maybeWeekdays: Option.none() }, '2026-11-26'),
+    ).toEqual(monthly({ freq: 'week' }))
   })
 })

@@ -2,7 +2,7 @@ import { Array, Option, Schema } from 'effect'
 import { AsyncData } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
-import { EndInput, type Occurrence, Repeat } from '../../../backend'
+import { EndInput, Repeat } from '../../../backend'
 import * as LatestRequest from '../../../domain/latestRequest'
 import { dateOf, timeOf } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
@@ -15,7 +15,8 @@ import {
   Target,
 } from './model'
 import { whenOpen } from './panel'
-import { endOf, isSameRepeatFields, repeatDateOf, repeatOf } from './repeat'
+import { isEndKept, isRepeatKept } from './patch'
+import { endOf, repeatDateOf, repeatOf } from './repeat'
 
 /** What the preview asks Rust: the repeat and end with the start as typed. An occurrence of a saved
  *  series counts from the series' own start, from that occurrence on, so its end and its cycle line
@@ -33,18 +34,27 @@ export const isSamePreviewInput = Schema.toEquivalence(
   Schema.Option(PreviewInput),
 )
 
-/** The saved occurrence whose repeat fields are as it opened with: its own repeat and end stand, even
- *  ones the fields cannot show. */
-const untouchedRepeatOf = (
+/** The repeat and end previewed: a saved occurrence's own, even parts the fields cannot show, where
+ *  a save would keep them; the fields' otherwise. */
+const repeatInputOf = (
   fields: Fields,
   target: Open['target'],
-): Option.Option<Occurrence> =>
-  Target.guards.Existing(target) &&
-  isSameRepeatFields(target.original.repeat, fields.repeat)
-    ? Option.some(target.occurrence)
-    : Option.none()
+): Pick<PreviewInput, 'repeat' | 'end'> => {
+  const repeat = repeatOf(fields.repeat, repeatDateOf(fields))
+  const end = endOf(fields.repeat)
+  return Target.guards.Existing(target)
+    ? {
+        repeat: isRepeatKept(target.original, fields)
+          ? target.occurrence.repeat
+          : repeat,
+        end: isEndKept(target.original, fields)
+          ? target.occurrence.repeatEnd
+          : end,
+      }
+    : { repeat, end }
+}
 
-/** An untouched repeat previews as saved; a changed one as the fields make it. */
+/** A kept repeat previews as saved; a changed one as the fields make it. */
 export const previewInputOf = (
   fields: Fields,
   target: Open['target'],
@@ -52,13 +62,7 @@ export const previewInputOf = (
   fields.repeat.mode === 'none'
     ? Option.none()
     : Option.some({
-        ...Option.match(untouchedRepeatOf(fields, target), {
-          onNone: () => ({
-            repeat: repeatOf(fields.repeat, repeatDateOf(fields)),
-            end: endOf(fields.repeat),
-          }),
-          onSome: ({ repeat, repeatEnd }) => ({ repeat, end: repeatEnd }),
-        }),
+        ...repeatInputOf(fields, target),
         ...(Target.guards.Existing(target) &&
         target.occurrence.series &&
         fields.repeat.mode !== 'afterCompleted'

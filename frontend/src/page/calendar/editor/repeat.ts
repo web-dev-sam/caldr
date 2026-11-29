@@ -26,6 +26,7 @@ export const weekdays: ReadonlyArray<Weekday> = [
 
 export const RepeatMode = Schema.Literals([
   'none',
+  'weekly',
   'every',
   'pattern',
   'afterCompleted',
@@ -172,30 +173,42 @@ export const repeatOf = (fields: RepeatFields, date: string): Repeat =>
       kind: 'afterCompleted',
       days: countOf(fields.afterDays),
     })),
-    Match.when('every', () => ({
-      kind: 'rule',
-      freq: fields.freq,
-      interval: countOf(fields.interval),
-      byWeekday: byWeekdayOf(fields, date),
-      byMonthDay: [],
-      byMonth: [],
-      bySetPos: [],
-      weekStart: 'monday',
-    })),
+    Match.when('weekly', () => ruleOf(fields, 'week', 1, date)),
+    Match.when('every', () =>
+      ruleOf(fields, fields.freq, countOf(fields.interval), date),
+    ),
     Match.exhaustive,
   )
 
+/** Weekly is Every 1 week under its own name: both write this rule. */
+const ruleOf = (
+  fields: RepeatFields,
+  freq: Freq,
+  interval: number,
+  date: string,
+): RuleRepeat => ({
+  kind: 'rule',
+  freq,
+  interval,
+  byWeekday: byWeekdayOf(fields, freq, date),
+  byMonthDay: [],
+  byMonth: [],
+  bySetPos: [],
+  weekStart: 'monday',
+})
+
 const byWeekdayOf = (
   fields: RepeatFields,
+  freq: Freq,
   date: string,
 ): RuleRepeat['byWeekday'] => {
-  if (fields.freq === 'week') {
+  if (freq === 'week') {
     return Option.match(fields.maybeWeekdays, {
       onNone: () => [],
       onSome: Array.map(weekday => ({ ordinal: null, weekday })),
     })
   }
-  if (fields.freq !== 'month') {
+  if (freq !== 'month') {
     return []
   }
   const monthlyOn = effectiveMonthlyOn(fields.monthlyOn, date)
@@ -272,7 +285,7 @@ const ruleFieldsOf = (
   const fields: RepeatFields = {
     ...noRepeat,
     ...endFieldsOf(end),
-    mode: 'every',
+    mode: rule.freq === 'week' && rule.interval === 1 ? 'weekly' : 'every',
     interval: String(rule.interval),
     freq: rule.freq,
     maybeWeekdays:

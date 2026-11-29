@@ -381,7 +381,7 @@ describe('deleting with Backspace and undoing it', () => {
           starts: ['2026-11-27T18:00:00'],
         }),
       ),
-      expect(role('radio', { name: 'After completed' })).toBeChecked(),
+      expect(role('radio', { name: 'After done' })).toBeChecked(),
       expect(label('Days after checking off')).toHaveValue('3'),
       expect(text('Fri 27 Nov, 18:00')).toExist(),
       expect(text('Then 3 days after each check-off.')).toExist(),

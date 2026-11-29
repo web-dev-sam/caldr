@@ -24,7 +24,15 @@ const editRepeat = (
 /** The repeat editor's fields (see `repeatView`). */
 export const repeatCases = (model: Model) =>
   ({
-    SelectedRepeatMode: ({ mode }) => editRepeat(model, { mode: () => mode }),
+    // NOTE: Every after Weekly counts in weeks, so the days picked stay in sight.
+    SelectedRepeatMode: ({ mode }) =>
+      whenOpen(model, ({ fields }) =>
+        editRepeat(model, {
+          mode: () => mode,
+          freq: freq =>
+            fields.repeat.mode === 'weekly' && mode === 'every' ? 'week' : freq,
+        }),
+      ),
     UpdatedRepeatInterval: ({ value }) =>
       editRepeat(model, { interval: () => value }),
     SelectedRepeatFreq: ({ freq }) => editRepeat(model, { freq: () => freq }),
