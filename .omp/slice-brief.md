@@ -87,7 +87,8 @@ On the phone, the same through the `caldr` emulator (`just emulator` starts it; 
   middle of what shows the text: a label or an aria-label), `longpress <x> <y> | <text>`, `swipe <x1> <y1>
   <x2> <y2> [ms]`, `reveal <text>` (slow drags until what shows the text is on screen with nothing of the
   page over it: before tapping a control a sheet may hold under its bar), `drag <x1> <y1> <x2> <y2>` (a
-  long press, then moved), `type <text>` (ASCII), `key BACK`
+  long press, then moved), `type <text>` (ASCII, into the text field with focus, waiting up to 10 s
+  for one to take it), `key BACK`
   (`ENTER`, `TAB`, `DEL`), `wait <ms>`, `shot <png>`, `expect <text>` (shown on screen),
   `expect-announced <text>` (a screen reader's line drawn nowhere, e.g. the `sr-only` status),
   `expect-no <text>` and `expect-clear <text>` (nothing of the page drawn over it, e.g. a field under a

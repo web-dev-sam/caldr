@@ -10,7 +10,7 @@ import {
 import { AsyncData, Dom, Subscription } from 'foldkit'
 
 import { backPresses, calendarChanges, zoneChanges } from '../../backend'
-import { gridScrollerId, locateGridPoint } from './command'
+import { gridScrollerId, locateGridPoint, slotDayAttribute } from './command'
 import * as Editor from './editor'
 import { holdOpenMillis } from './hold'
 import { Message, type Shortcut } from './message'
@@ -187,6 +187,61 @@ const gestureCancels = (
     }),
   )
 
+const droppedAfterSlotTouch = ['mousedown', 'mouseup', 'click'] as const
+
+/** The mouse events and click the browser sends after a finger's press that started on free space
+ *  of the time grid are dropped. Emits nothing.
+ *  NOTE: a finger's tap there opens a draft as it lifts, and those events arrive after the touch
+ *  ends, aimed at whatever is drawn under the finger by then: the bottom sheet, whose control there
+ *  (a repeat choice, say) they would press, taking focus from the title. Nothing on the slot layer
+ *  takes a click. The touch's end itself is left alone: cancelling it keeps Android from showing the
+ *  keyboard for the title. Every press brings its own pointerdown, which arms this for a finger on
+ *  the slot layer and disarms it for anything else, so a touch that ended without a click (a
+ *  scroll, a hold) never costs a later mouse its click. Plain listeners on the window, in the
+ *  capture phase, so the click is stopped before any control's own handler; a keyboard's click
+ *  (`detail` 0) always goes through. A finger's tap on the grid therefore moves no focus: the
+ *  location field of an open draft holding changes keeps focus and its place suggestions stay open
+ *  (its leave handler does not run), which is harmless: they go with the next press elsewhere. */
+export const slotTouchMouseEvents: Stream.Stream<never> =
+  Stream.callback<never>(() =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let isAfterSlotTouch = false
+        const onPointerDown = (event: PointerEvent) => {
+          isAfterSlotTouch =
+            event.pointerType === 'touch' &&
+            event.target instanceof Element &&
+            event.target.matches(`[data-${slotDayAttribute}]`)
+        }
+        const drop = (event: MouseEvent) => {
+          if (!isAfterSlotTouch || event.detail === 0) {
+            return
+          }
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (event.type === 'click') {
+            isAfterSlotTouch = false
+          }
+        }
+        window.addEventListener('pointerdown', onPointerDown, {
+          capture: true,
+        })
+        for (const type of droppedAfterSlotTouch) {
+          window.addEventListener(type, drop, { capture: true })
+        }
+        return () => {
+          window.removeEventListener('pointerdown', onPointerDown, {
+            capture: true,
+          })
+          for (const type of droppedAfterSlotTouch) {
+            window.removeEventListener(type, drop, { capture: true })
+          }
+        }
+      }),
+      remove => Effect.sync(remove),
+    ),
+  )
+
 /** The browser's own touch scrolling and long-press menu, kept away while a finger holds them. Emits
  *  nothing. */
 const heldDefaults = (
@@ -218,8 +273,9 @@ const heldDefaults = (
  *  the moves of the pointer a gesture follows (with where on the time grid it is), and Escape or the
  *  window losing focus while a gesture is under way. The listeners stay for as long as a grid is on
  *  screen, so a quick click is not let go before they listen. A finger dragging out a new event or a
- *  lifted one keeps the grid from scrolling, and a finger down keeps the long-press menu away. While
- *  dragging, the grid scrolls near its edges.
+ *  lifted one keeps the grid from scrolling, and a finger down keeps the long-press menu away. The
+ *  mouse events and click that follow a finger's press on free space are dropped, so they cannot
+ *  press the bottom sheet a tap there just opened. While dragging, the grid scrolls near its edges.
  *
  *  The window's width: narrow, medium or wide, as the calendar shows and whenever a resize crosses a
  *  line, so an event opened on a narrow one focuses its bottom sheet, and the types sidebar sits
@@ -366,6 +422,7 @@ export const subscriptions = Subscription.make<Model, Message>()(entry => ({
               pointerReleases(),
               gestureCancels(readDependencies),
               heldDefaults(readDependencies),
+              slotTouchMouseEvents,
             ],
             { concurrency: 'unbounded' },
           ),

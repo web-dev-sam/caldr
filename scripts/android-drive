@@ -13,7 +13,8 @@ are the screen's pixels (1080x2400 on the `caldr` AVD), the same as a shot's PNG
                                       nothing of the page over it (as expect-clear), or fails; use it
                                       before tapping what a sheet or page may hold below its bars
     drag <x1> <y1> <x2> <y2>          a long press at the first point, then moved to the second and lifted
-    type <text>                       types the rest of the line into what has focus (ASCII)
+    type <text>                       waits up to 10 s until a text field has focus, then types the rest
+                                      of the line into it (ASCII), or fails
     key <name>                        a key press: BACK, ENTER, DEL, TAB, ESCAPE (Android's KEYCODE_ names);
                                       it reaches the view with focus, which the page may not have right
                                       after the start: a page shortcut (`key W`) wants a tap or `key TAB` first
@@ -212,6 +213,17 @@ def shows(node, text):
 def visible(node):
     bounds = node.bounds
     return len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]
+
+
+def text_field_focused(timeout=EXPECT_SECONDS):
+    """Whether a text field holds the focus, waiting up to `timeout` for one to take it."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        found = nodes()
+        if found and any(node.focused and node.kind.endswith("EditText") for node in found):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def find(text, timeout=EXPECT_SECONDS):
@@ -726,6 +738,10 @@ def run(step, rest):
     elif step == "type":
         if not rest or not rest.isascii():
             raise StepFailed("type needs ASCII text (Android's `input text` takes nothing else)")
+        # A field the page focuses itself (a new event's title) takes focus a few frames after it shows;
+        # keys sent before that reach the page, not the field.
+        if not text_field_focused():
+            raise StepFailed("type: no text field took focus within 10 s")
         shell("input text " + shlex.quote(rest.replace(" ", "%s")))
     elif step == "key":
         if len(args) != 1:
