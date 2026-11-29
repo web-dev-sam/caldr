@@ -91,6 +91,7 @@ export const Message = defineMessageUnion({
   ClickedCancelRestore: {},
 
   CompletedFocus: {},
+  CompletedOpenRow: {},
 })
 export type Message = typeof Message.Type
 

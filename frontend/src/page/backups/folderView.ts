@@ -15,6 +15,8 @@ export const folderView = (
   folder: BackupStatus['folder'],
   change: Change,
   h: HtmlBuilder<Message>,
+  /** Outline next to a more pressing action (a key to save). */
+  variant: 'default' | 'outline' = 'default',
 ): Html => {
   const isDisabled = Change.guards.Saving(change)
   if (folder.kind !== 'chosen') {
@@ -22,6 +24,7 @@ export const folderView = (
       {
         onClick: Message.ClickedChooseFolder(),
         isDisabled,
+        variant,
         className: 'self-start',
       },
       [

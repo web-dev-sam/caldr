@@ -1,17 +1,24 @@
 import { Option, Result } from 'effect'
 import {
   Command,
+  Mount,
+  all,
   change,
   click,
   expect,
+  expectAll,
+  first,
   given,
   label,
+  last,
   role,
   scene,
+  selector,
   submit,
   text,
   type,
   withViewInputs,
+  within,
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
@@ -30,6 +37,7 @@ import {
   SetKeepCopies,
   UseNewBackupKey,
 } from './command'
+import { OpenRow } from './disclosure'
 import {
   backingUp,
   deviceChanged,
@@ -170,7 +178,7 @@ describe('view', () => {
     )
   })
 
-  test('"Make a new key" while a key exists asks first, in place; Cancel keeps the key', () => {
+  test('"Make a new key" while a key exists asks first, on top, with one button to make it; Cancel keeps the key', () => {
     const asked =
       "A new key replaces the current one on every device. Your saved words won't open new backups."
     scene(
@@ -181,13 +189,17 @@ describe('view', () => {
       Command.resolve(Focus, Message.CompletedFocus()),
       expect(text(asked)).toExist(),
       expect(role('dialog')).not.toExist(),
+      expectAll(all.role('button', { name: 'Make a new key' })).toHaveCount(2),
+      expect(
+        last(all.role('button', { name: 'Make a new key' })),
+      ).toBeDisabled(),
       click(role('button', { name: 'Cancel' })),
       Command.expectExact(Focus({ elementId: 'make-backup-key' })),
       Command.resolve(Focus, Message.CompletedFocus()),
       expect(text(asked)).not.toExist(),
       click(role('button', { name: 'Make a new key' })),
       Command.resolve(Focus, Message.CompletedFocus()),
-      click(role('button', { name: 'Make a new key' })),
+      click(first(all.role('button', { name: 'Make a new key' }))),
       Command.expectExact(MakeBackupKey({ request: 1 })),
       Command.resolve(
         MakeBackupKey,
@@ -270,6 +282,23 @@ describe('view', () => {
     )
   })
 
+  test('with the key changed elsewhere, the notice makes the new key, and Cancel returns to its button', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(keyChanged)),
+      expect(text('Saved')).not.toExist(),
+      click(role('button', { name: 'Make a new key' })),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      click(role('button', { name: 'Cancel' })),
+      Command.expectExact(Focus({ elementId: 'make-backup-key' })),
+      Command.resolve(Focus, Message.CompletedFocus()),
+      expect(selector('#make-backup-key')).toHaveText('Make a new key'),
+      expect(
+        within(role('status'), role('button', { name: 'Make a new key' })),
+      ).toExist(),
+    )
+  })
+
   test('a backup device chosen elsewhere says which device backs up now', () => {
     scene(
       { update, view: sceneView },
@@ -322,6 +351,24 @@ describe('view', () => {
           'Pixel 8 is the backup device but has no backup folder yet, so no backups are made: choose a folder there, or this device below.',
         ),
       ).toExist(),
+      Mount.resolve(OpenRow, Message.CompletedOpenRow()),
+    )
+  })
+
+  test('the rows under the status are opened by a press going down, and open themselves only to ask for a device', () => {
+    scene(
+      { update, view: sceneView },
+      given(showing(backingUp)),
+      expect(text('Saved')).toExist(),
+      expect(first(all.selector('summary'))).toHaveAttr('data-press', 'down'),
+      Mount.expectNone(),
+    )
+    scene(
+      { update, view: sceneView },
+      given(showing(phoneChosen)),
+      Mount.expectExact(OpenRow),
+      Mount.resolve(OpenRow, Message.CompletedOpenRow()),
+      expect(role('radio', { name: 'Desk (this device)' })).toExist(),
     )
   })
 
@@ -385,6 +432,7 @@ describe('view', () => {
         ),
       ).toExist(),
       expect(role('radio', { name: 'Pixel 8 (this device)' })).toExist(),
+      Mount.resolve(OpenRow, Message.CompletedOpenRow()),
     )
   })
 
@@ -513,6 +561,7 @@ describe('view', () => {
           'No copies arrive: the backup device is no longer paired with this one. Last copy 3 h ago.',
         ),
       ).toExist(),
+      Mount.resolve(OpenRow, Message.CompletedOpenRow()),
     )
   })
 

@@ -379,6 +379,7 @@ export const update = (model: Model, message: Message) =>
       ChangedBackups: () => load(model),
 
       CompletedFocus: () => ({ model }),
+      CompletedOpenRow: () => ({ model }),
 
       // NOTE: last, so a restore Message handled above too fails to compile (ts2783).
       ...restoreCases(model),

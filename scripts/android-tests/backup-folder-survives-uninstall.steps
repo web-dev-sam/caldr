@@ -15,8 +15,9 @@ expect Choose a folder for the backups: none are made until then.
 tap Choose a folder…
 tap USE THIS FOLDER
 tap ALLOW
-expect Documents/caldr dev
 expect Backing up on this device
+tap Backup device
+expect Documents/caldr dev
 expect-file Documents/caldr dev/caldr-*.age
 uninstall
 expect-file Documents/caldr dev/caldr-*.age
@@ -40,8 +41,9 @@ expect Choose a folder for the backups: none are made until then.
 tap Choose a folder…
 tap USE THIS FOLDER
 tap ALLOW
-expect Documents/caldr dev
 expect Backing up on this device
+tap Backup device
+expect Documents/caldr dev
 start /day/2026-11-23
 expect Design review
 delete Documents/caldr dev

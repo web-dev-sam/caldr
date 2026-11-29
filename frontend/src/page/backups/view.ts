@@ -10,11 +10,18 @@ import { icon } from '@/lib/icons'
 
 import { type BackupStatus } from '../../backend'
 import { deviceNoun } from '../../domain/backupDevice'
-import { refusalClass, sectionHeadingClass } from './classes'
+import { noteClass, refusalClass, rowsClass } from './classes'
 import { headingId } from './command'
 import { copiesView } from './copiesView'
+import { disclosureView } from './disclosure'
 import { folderView } from './folderView'
-import { keyView, wordsView } from './keyView'
+import {
+  confirmView,
+  keyNeed,
+  keyRowView,
+  makeKeyButton,
+  wordsView,
+} from './keyView'
 import { Message } from './message'
 import { Change, type Model, NewKey, Restore } from './model'
 import { restoreView } from './restoreView'
@@ -93,44 +100,94 @@ const loadFailureView = (reason: string, h: HtmlBuilder<Message>): Html =>
     ],
   )
 
-/** The state on top: a notice, where the backups are made, a refused change; then the sections. */
+/** The state on top (a notice, then what matters: what the backups need or where they are made,
+ *  with the one action it calls for), then short rows for the rest, then restoring. */
 const statusView = (
   status: BackupStatus,
   model: Model,
   h: HtmlBuilder<Message>,
-): Html => {
-  const maybeLine = deviceLine(status, model.maybeNow)
-  const hasTop =
-    status.notice !== null ||
-    Option.isSome(maybeLine) ||
-    Change.guards.Failed(model.change)
-  return h.div(
+): Html =>
+  h.div(
     [h.Class('flex flex-col gap-6')],
     [
-      hasTop
-        ? h.div(
-            [h.Class('flex flex-col gap-3')],
-            [
-              noticeView(status, model.change, model.newKey, h),
-              Option.match(maybeLine, {
-                onNone: () => h.empty,
-                onSome: line => h.p([h.Class('text-sm')], [line]),
-              }),
-              Change.guards.Failed(model.change)
-                ? h.p(
-                    [h.Role('alert'), h.Class(refusalClass)],
-                    [model.change.reason],
-                  )
-                : h.empty,
-            ],
-          )
-        : h.empty,
-      keyView(status, model.newKey, model.change, h),
-      deviceView(status, model.change, h),
-      copiesView(status, model.change, model.maybeNow, h),
+      noticeView(status, model.change, model.newKey, h),
+      topView(status, model, h),
+      rowsView(status, model, h),
       restoreView(model.restore, h),
     ],
   )
+
+/** The line that matters and the action for it: a key to make or save, else where the backups are
+ *  made, with "Choose a folder…" while this device makes them without one. */
+const topView = (
+  status: BackupStatus,
+  model: Model,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const maybeDeviceLine = deviceLine(status, model.maybeNow)
+  const needsFolder =
+    status.key !== 'none' &&
+    isBackupDevice(status) &&
+    status.folder.kind !== 'chosen'
+  const [lines, actions] = Option.match(
+    keyNeed(status, model.newKey, model.change, h),
+    {
+      onSome: ([keyLine, keyActions]) => [
+        [keyLine, ...Option.toArray(maybeDeviceLine)],
+        needsFolder
+          ? [
+              ...keyActions,
+              folderView(status.folder, model.change, h, 'outline'),
+            ]
+          : keyActions,
+      ],
+      onNone: () => [
+        Option.toArray(maybeDeviceLine),
+        needsFolder ? [folderView(status.folder, model.change, h)] : [],
+      ],
+    },
+  )
+  return h.div(
+    [h.Class('flex flex-col items-start gap-3')],
+    [
+      ...lines.map((line, index) =>
+        h.p([h.Class(index === 0 ? 'text-base' : noteClass)], [line]),
+      ),
+      NewKey.guards.Confirming(model.newKey)
+        ? confirmView(h)
+        : Array.match(actions, {
+            onEmpty: () => h.empty,
+            onNonEmpty: buttons =>
+              h.div([h.Class('flex flex-wrap gap-2')], buttons),
+          }),
+      NewKey.guards.Failed(model.newKey)
+        ? h.p([h.Role('alert'), h.Class(refusalClass)], [model.newKey.reason])
+        : h.empty,
+      Change.guards.Failed(model.change)
+        ? h.p([h.Role('alert'), h.Class(refusalClass)], [model.change.reason])
+        : h.empty,
+    ],
+  )
+}
+
+/** Backup device and folder, copies, the saved key: one short row each, those there are. The key
+ *  row stays out while the key-changed notice offers a new key itself. */
+const rowsView = (
+  status: BackupStatus,
+  model: Model,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const rows = Array.getSomes([
+    deviceView(status, model.change, h),
+    copiesView(status, model.change, model.maybeNow, h),
+    status.key === 'saved' && status.notice?.kind !== 'keyChanged'
+      ? Option.some(keyRowView(model.newKey, model.change, h))
+      : Option.none(),
+  ])
+  return Array.match(rows, {
+    onEmpty: () => h.empty,
+    onNonEmpty: some => h.div([h.Class(rowsClass)], some),
+  })
 }
 
 /** What this device waits on the person for: a key or a backup device changed on another device. */
@@ -159,16 +216,7 @@ const noticeView = (
               'Use the new key',
               h,
             ),
-            button(
-              {
-                onClick: Message.ClickedMakeKey(),
-                variant: 'outline',
-                isDisabled:
-                  NewKey.guards.Making(newKey) || Change.guards.Saving(change),
-              },
-              'Make a new key',
-              h,
-            ),
+            makeKeyButton('Make a new key', 'outline', newKey, change, h),
           ],
         ]
       : [
@@ -212,36 +260,45 @@ const noticeView = (
   )
 }
 
-/** Which device makes the backups, and the folder this device writes them to. */
+/** Which device makes the backups, and the folder this device writes them to, behind a row;
+ *  opened on arrival while no paired device can make them. */
 const deviceView = (
   status: BackupStatus,
   change: Change,
   h: HtmlBuilder<Message>,
-): Html => {
+): Option.Option<Html> => {
   // A device to choose other than the chosen one: a paired one, or this one, even alone, taking
   // over from a device no longer paired.
   const hasChoice = Array.some(
     status.devices,
     device => device.id !== status.backupDevice?.id,
   )
-  // NOTE: a folder still to choose matters only on the backup device; a device keeping copies
-  // shows its folder with them.
+  // NOTE: a folder still to choose is asked for on top; a device keeping copies shows its folder
+  // with them.
   const showsFolder =
-    isBackupDevice(status) ||
-    (status.folder.kind === 'chosen' && !status.keepsCopies)
+    status.folder.kind === 'chosen' &&
+    (isBackupDevice(status) || !status.keepsCopies)
+  const chosen = status.backupDevice
   if (status.key === 'none' || (!hasChoice && !showsFolder)) {
-    return h.empty
+    return Option.none()
   }
-  return h.section(
-    [h.AriaLabelledBy('backup-device-heading'), h.Class('flex flex-col gap-3')],
-    [
-      h.h2(
-        [h.Id('backup-device-heading'), h.Class(sectionHeadingClass)],
-        ['Backup device'],
-      ),
-      hasChoice ? deviceChoiceView(status, change, h) : h.empty,
-      showsFolder ? folderView(status.folder, change, h) : h.empty,
-    ],
+  return Option.some(
+    disclosureView(
+      'Backup device',
+      chosen === null || chosen.name === null
+        ? 'None'
+        : chosen.thisDevice
+          ? 'This device'
+          : chosen.name,
+      [
+        hasChoice ? deviceChoiceView(status, change, h) : h.empty,
+        showsFolder ? folderView(status.folder, change, h) : h.empty,
+      ],
+      h,
+      chosen === null ||
+        chosen.name === null ||
+        (!chosen.thisDevice && !chosen.canBackUp),
+    ),
   )
 }
 

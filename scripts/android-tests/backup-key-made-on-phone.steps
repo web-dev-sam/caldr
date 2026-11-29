@@ -13,6 +13,7 @@ tap I saved it
 expect-no Your backup key
 expect Choose a folder for the backups: none are made until then.
 expect Choose a folder…
-expect The backup key is saved. A new key locks the backups from now on; earlier ones still need the old key.
+tap Backup key
+expect A new key locks the backups from now on; earlier ones still need the old key.
 key BACK
 expect No backups: choose a backup folder

@@ -119,13 +119,13 @@ kept_in_b() {
     grep -q "kept a copy of $1 " "$work/b/app.log"
 }
 
-# 1. Pairing.
+# 1. Pairing: "Pair a device" opens the ways to pair; A shows a code, B enters it.
 start_app a /devices
 start_app b /devices
-drive a 'click 386 411' >/dev/null
+drive a 'click 399 276; wait 500; click 404 337' >/dev/null
 wait_until 10 grep -q 'showing the pairing code' "$work/a/app.log" || fail "A shows no pairing code"
 code=$(sed -n 's/.*showing the pairing code \([0-9 ]*\)$/\1/p' "$work/a/app.log" | tail -1)
-drive b "click 423 570; type $code; key Return" >/dev/null
+drive b "click 399 276; wait 500; click 457 438; type $code; key Return" >/dev/null
 wait_until 30 compare_quietly || fail "B did not take A's calendar within 30 s: $(cat "$work/compare.txt")"
 
 # 2. A makes the backup key, and with it its first backup.
@@ -137,12 +137,13 @@ wait_until 10 bash -c "[[ -n \$(find '$folder_a' -maxdepth 1 -name 'caldr-*.age'
 first=$(newest "$folder_a")
 drive a "shot $work/a-key.png" >/dev/null
 
-# 3. B keeps copies.
+# 3. B keeps copies: the switch in the copies row, under the key not saved here and the Backup
+# device row.
 stop_app b
 start_app b /backups
 drive b "wait 1500; shot $work/b-backups.png" >/dev/null
 switched=$(now_ms)
-drive b 'click 853 434' >/dev/null
+drive b 'click 841 310' >/dev/null
 wait_until 15 same_in_b "$first" || fail "A's backup $first was not in B's folder, the same, within 15 s of keeping copies: $(grep 'caldr backup' "$work/b/app.log" | tail -3)"
 first_ms=$(($(now_ms) - switched))
 drive b "wait 500; shot $work/b-copies.png" >/dev/null

@@ -1,4 +1,4 @@
-import { Match, Redacted } from 'effect'
+import { Match, Option, Redacted } from 'effect'
 import { type Html, type HtmlBuilder } from 'foldkit/html'
 import { Copy as CopyIcon, Download } from 'lucide'
 
@@ -6,78 +6,97 @@ import { button } from '@/components/ui/button'
 import { icon } from '@/lib/icons'
 
 import { type BackupStatus } from '../../backend'
-import { refusalClass, sectionHeadingClass } from './classes'
+import { noteClass, refusalClass } from './classes'
 import { confirmMakeKeyId, makeKeyButtonId, wordsHeadingId } from './command'
+import { disclosureView } from './disclosure'
 import { Message } from './message'
 import { Change, Copy, NewKey, Save } from './model'
 
-/** The backup key's state and the way to make one; until the person says they saved it, a quiet
- *  reminder with "I saved it". Nothing else is sent while a key is made or a change saved. */
-export const keyView = (
+/** "Make a backup key" or "Make a new key"; one at a time, with the id focus returns to. Off
+ *  while a key is made, a change saved, or a new key asked about. */
+export const makeKeyButton = (
+  label: string,
+  variant: 'default' | 'outline',
+  newKey: NewKey,
+  change: Change,
+  h: HtmlBuilder<Message>,
+): Html =>
+  button(
+    {
+      onClick: Message.ClickedMakeKey(),
+      isDisabled:
+        NewKey.isAnyOf(['Making', 'Confirming'])(newKey) ||
+        Change.guards.Saving(change),
+      variant,
+      attributes: [h.Id(makeKeyButtonId)],
+    },
+    label,
+    h,
+  )
+
+/** What the key still needs, for the top of the page: one to make, or one made and not yet saved
+ *  ("I saved it" foremost, unless a notice above asks first). Nothing once it is saved. */
+export const keyNeed = (
   status: BackupStatus,
   newKey: NewKey,
   change: Change,
   h: HtmlBuilder<Message>,
-): Html => {
-  const isMaking = NewKey.guards.Making(newKey)
-  const makeButton = (label: string, variant: 'default' | 'outline') =>
-    button(
-      {
-        onClick: Message.ClickedMakeKey(),
-        isDisabled: isMaking || Change.guards.Saving(change),
-        variant,
-        attributes: [h.Id(makeKeyButtonId)],
-      },
-      label,
-      h,
-    )
-  const [text, actions] = Match.value(status.key).pipe(
-    Match.withReturnType<readonly [string, ReadonlyArray<Html>]>(),
-    Match.when('none', () => [
-      'No backup key yet. The key locks the backups, so only you can read them.',
-      [makeButton('Make a backup key', 'default')],
-    ]),
-    Match.when('notSaved', () => [
-      "You haven't saved the backup key yet. Without it, the backups can't be read.",
-      [
-        button(
-          {
-            onClick: Message.ClickedKeySaved(),
-            variant: 'outline',
-            isDisabled: isMaking || Change.guards.Saving(change),
-          },
-          'I saved it',
-          h,
-        ),
-        makeButton('Make a new key', 'outline'),
-      ],
-    ]),
-    Match.when('saved', () => [
-      'The backup key is saved. A new key locks the backups from now on; earlier ones still need the old key.',
-      [makeButton('Make a new key', 'outline')],
-    ]),
+): Option.Option<readonly [string, ReadonlyArray<Html>]> =>
+  Match.value(status.key).pipe(
+    Match.withReturnType<
+      Option.Option<readonly [string, ReadonlyArray<Html>]>
+    >(),
+    Match.when('none', () =>
+      Option.some([
+        'No backup key yet. The key locks the backups, so only you can read them.',
+        [makeKeyButton('Make a backup key', 'default', newKey, change, h)],
+      ]),
+    ),
+    Match.when('notSaved', () =>
+      Option.some([
+        "You haven't saved the backup key yet. Without it, the backups can't be read.",
+        [
+          button(
+            {
+              onClick: Message.ClickedKeySaved(),
+              variant: status.notice === null ? 'default' : 'outline',
+              isDisabled:
+                NewKey.guards.Making(newKey) || Change.guards.Saving(change),
+            },
+            'I saved it',
+            h,
+          ),
+          makeKeyButton('Make a new key', 'outline', newKey, change, h),
+        ],
+      ]),
+    ),
+    Match.when('saved', () => Option.none()),
     Match.exhaustive,
   )
-  return h.section(
-    [h.AriaLabelledBy('backup-key-heading'), h.Class('flex flex-col gap-3')],
-    [
-      h.h2(
-        [h.Id('backup-key-heading'), h.Class(sectionHeadingClass)],
-        ['Backup key'],
-      ),
-      h.p([h.Class('text-sm')], [text]),
-      NewKey.guards.Confirming(newKey)
-        ? confirmView(h)
-        : h.div([h.Class('flex flex-wrap gap-2')], actions),
-      NewKey.guards.Failed(newKey)
-        ? h.p([h.Role('alert'), h.Class(refusalClass)], [newKey.reason])
-        : h.empty,
-    ],
-  )
-}
 
-/** "Make a new key" while a key exists asks first, in place of the key's buttons. */
-const confirmView = (h: HtmlBuilder<Message>): Html =>
+/** A saved key, behind a disclosure: making a new one is rare. */
+export const keyRowView = (
+  newKey: NewKey,
+  change: Change,
+  h: HtmlBuilder<Message>,
+): Html =>
+  disclosureView(
+    'Backup key',
+    'Saved',
+    [
+      h.p(
+        [h.Class(noteClass)],
+        [
+          'A new key locks the backups from now on; earlier ones still need the old key.',
+        ],
+      ),
+      makeKeyButton('Make a new key', 'outline', newKey, change, h),
+    ],
+    h,
+  )
+
+/** "Make a new key" while a key exists asks first, on top, in place of what the page needs. */
+export const confirmView = (h: HtmlBuilder<Message>): Html =>
   h.div(
     [
       h.Class(
