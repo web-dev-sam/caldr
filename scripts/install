@@ -65,6 +65,14 @@ Icon=caldr
 Categories=Office;Calendar;
 Terminal=false
 EOF
+    # A desktop keeps icons it drew by name, so a new picture under the same name shows only after it
+    # is told: KDE reloads on KIconLoader's signal, menus re-read their entries.
+    touch "$data/icons/hicolor"
+    if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
+    if command -v dbus-send >/dev/null; then
+        dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 \
+            >/dev/null 2>&1 || true
+    fi
     echo "Installed $bin"
 
     # The setting writes this entry with the path of the build that set it; one set from a dev build
