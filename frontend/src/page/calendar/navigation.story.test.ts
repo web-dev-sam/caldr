@@ -72,6 +72,7 @@ describe('loading the grid', () => {
     const opened = init(Option.some(thursday))
     expect(opened.commands?.map(({ name }) => name)).toEqual([
       'ListTypes',
+      'LoadHiddenTypes',
       'LoadClock',
       'LoadGrid',
       'LoadGrid',

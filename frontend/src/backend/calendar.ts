@@ -32,6 +32,7 @@ import {
   ScopeSchema,
   SettingsSchema,
   TimeGridSchema,
+  TypeIdSchema,
   TypeSchema,
   WhenInputSchema,
   WhenSchema,
@@ -331,6 +332,16 @@ export const setStartAtLogin = (isOn: boolean) =>
 /** Chooses where "Open in maps" shows a place. */
 export const setMaps = (maps: MapsChoice) =>
   call(Settings, () => commands.setMaps(maps))
+
+/** The calendars this device hides from its views, by type id: Rust leaves their events out of every
+ *  grid; their reminders still fire. */
+export const HiddenTypes = Schema.Array(TypeIdSchema)
+
+export const loadHiddenTypes = call(HiddenTypes, () => commands.hiddenTypes())
+
+/** Hides type `id` from this device's views, or shows it again; answers every hidden type. */
+export const setTypeHidden = (id: string, isHidden: boolean) =>
+  call(HiddenTypes, () => commands.setTypeHidden(id, isHidden))
 
 /** Opens the system's file picker for a `.ics` file or Google's export `.zip`: its path (on Android a
  *  `content://` address to import right away), or `null` when nothing was picked. */

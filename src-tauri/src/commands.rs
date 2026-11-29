@@ -52,6 +52,8 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         crate::settings::set_close_to_tray,
         crate::settings::set_start_at_login,
         crate::settings::set_maps,
+        crate::settings::hidden_types,
+        crate::settings::set_type_hidden,
         crate::transfer::choose_import_file,
         crate::transfer::import_file,
         crate::transfer::export_to,
@@ -181,17 +183,20 @@ pub(crate) fn clock() -> Clock {
     }
 }
 
-/// The day, week or month view around `date`, on the home zone's clock. With `draft`, the new event
-/// in the panel is laid out among the events as if it were saved (`TimeGrid::draft`).
+/// The day, week or month view around `date`, on the home zone's clock, without the calendars this
+/// device hides. With `draft`, the new event in the panel is laid out among the events as if it were
+/// saved (`TimeGrid::draft`).
 #[tauri::command]
 #[specta::specta]
 async fn occurrences(
     shared: State<'_, Shared>,
+    device: State<'_, DeviceState>,
     view: GridView,
     date: Date,
     draft: Option<WhenInput>,
 ) -> Result<TimeGrid, AppError> {
     let shared = shared.inner().clone();
+    let device = device.inner().clone();
     on_worker(move || {
         let draft = draft.map(|when| when.check(&SystemZones)).transpose()?;
         let (_, home) = zones::home();
@@ -200,18 +205,38 @@ async fn occurrences(
         let draft = draft
             .as_ref()
             .and_then(|when| Draft::new(when, &SystemZones, &home));
-        Ok(TimeGrid::lay_out(view, date, range, occurrences, draft))
+        let device = device.lock();
+        Ok(TimeGrid::lay_out(
+            view,
+            date,
+            range,
+            occurrences,
+            device.hidden_types(),
+            draft,
+        ))
     })
     .await
 }
 
+/// Adds an event. Its calendar, if this device hides it, is shown again: a new event never vanishes
+/// as it is saved.
 #[tauri::command]
 #[specta::specta]
-async fn add_event(shared: State<'_, Shared>, event: EventInput) -> Result<Event, AppError> {
+async fn add_event(
+    shared: State<'_, Shared>,
+    device: State<'_, DeviceState>,
+    event: EventInput,
+) -> Result<Event, AppError> {
     let shared = shared.inner().clone();
+    let device = device.inner().clone();
     on_worker(move || {
         let new = event.check(&SystemZones)?;
-        shared.change(|store| Ok(store.add_event(new)?))
+        let added = shared.change(|store| Ok(store.add_event(new)?))?;
+        // NOTE: the event is saved either way; a calendar left hidden only keeps it out of view.
+        if let Err(error) = device.lock().set_type_hidden(added.type_id, false) {
+            eprintln!("caldr: couldn't show the new event's calendar again: {error}");
+        }
+        Ok(added)
     })
     .await
 }

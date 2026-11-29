@@ -1,6 +1,6 @@
 # On a phone a tap makes an event and a hold opens a day or week
 
-- Status: accepted
+- Status: superseded by 2026-11-29-a-hold-opens-a-day-or-week-after-a-300-ms-fill
 - Date: 2026-11-29
 - Trace: omp session 01a22452-5df7-75a9-a9f8-1955c192b43f
 - Supersedes: 2026-11-28-a-long-press-on-a-slot-opens-the-draft-when-the-fi

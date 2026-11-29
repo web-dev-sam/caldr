@@ -7,6 +7,7 @@ import {
   Color,
   FoundOccurrence,
   GridView,
+  HiddenTypes,
   Occurrence,
   Scope,
   TimeGrid,
@@ -85,6 +86,19 @@ export const Message = defineMessageUnion({
   ClickedConfirmDeleteType: {},
   SucceededDeleteType: { id: Schema.String, name: Schema.String },
   FailedDeleteType: { id: Schema.String, reason: Schema.String },
+  /** The eye beside a type: hides it from this device's views, or shows it again. */
+  ClickedTypeVisibility: { id: Schema.String },
+  /** `request` numbers the hidden types' reads and changes (`Model.hiddenRequest`). */
+  SucceededSetTypeHidden: { request: Schema.Number, hidden: HiddenTypes },
+  FailedSetTypeHidden: {
+    id: Schema.String,
+    request: Schema.Number,
+    reason: Schema.String,
+  },
+  SettledLoadHiddenTypes: {
+    request: Schema.Number,
+    result: Schema.Result(HiddenTypes, Schema.String),
+  },
 
   /** Escape anywhere in the sidebar: puts away the rename field or the palette, else the drawer. */
   PressedSidebarEscape: {},

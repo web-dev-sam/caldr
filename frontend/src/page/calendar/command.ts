@@ -16,6 +16,7 @@ import {
   editOccurrence,
   findOccurrence,
   listTypes,
+  loadHiddenTypes,
   logNavTiming,
   nowAndZone,
   occurrences,
@@ -23,6 +24,7 @@ import {
   recolorType,
   renameType,
   setTypeDefaultReminder,
+  setTypeHidden,
   tickHaptic,
   uncompleteOccurrence,
   updateEvent,
@@ -388,6 +390,30 @@ export const SetTypeReminder = Command.define('SetTypeReminder', {
       Effect.catch(reason =>
         Effect.succeed(Message.FailedSetTypeReminder({ id, request, reason })),
       ),
+    ),
+})
+
+/** Hides type `id` from this device's views (`isHidden`), or shows it again. */
+export const SetTypeHidden = Command.define('SetTypeHidden', {
+  args: { id: Schema.String, isHidden: Schema.Boolean, request: Schema.Number },
+  messages: [Message.SucceededSetTypeHidden, Message.FailedSetTypeHidden],
+  execute: ({ id, isHidden, request }) =>
+    setTypeHidden(id, isHidden).pipe(
+      Effect.map(hidden => Message.SucceededSetTypeHidden({ request, hidden })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetTypeHidden({ id, request, reason })),
+      ),
+    ),
+})
+
+/** Reads which types this device hides; `request` comes back with the answer. */
+export const LoadHiddenTypes = Command.define('LoadHiddenTypes', {
+  args: { request: Schema.Number },
+  messages: [Message.SettledLoadHiddenTypes],
+  execute: ({ request }) =>
+    loadHiddenTypes.pipe(
+      Effect.result,
+      Effect.map(result => Message.SettledLoadHiddenTypes({ request, result })),
     ),
 })
 

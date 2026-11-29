@@ -1,9 +1,9 @@
-//! The settings page's commands: this device's own settings, kept in `device.json` beside the
-//! document and never synced.
+//! This device's own settings, kept in `device.json` beside the document and never synced: the
+//! settings page's, and the calendars the calendar's views hide.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use caldr_core::MapsChoice;
+use caldr_core::{MapsChoice, TypeId};
 use caldr_store::{Device, DeviceSettings};
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -92,6 +92,32 @@ pub(crate) async fn set_maps(
         let mut device = device.lock();
         device.set_maps(maps)?;
         Ok(device.settings().into())
+    })
+    .await
+}
+
+/// The calendars this device hides from its views (none while `device.json` is unreadable).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn hidden_types(device: State<'_, DeviceState>) -> Result<Vec<TypeId>, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || Ok(device.lock().hidden_types().to_vec())).await
+}
+
+/// Hides calendar `id` from this device's views, or shows it again; its reminders fire either way.
+/// Answers every hidden calendar.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_type_hidden(
+    device: State<'_, DeviceState>,
+    id: TypeId,
+    hidden: bool,
+) -> Result<Vec<TypeId>, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || {
+        let mut device = device.lock();
+        device.set_type_hidden(id, hidden)?;
+        Ok(device.hidden_types().to_vec())
     })
     .await
 }

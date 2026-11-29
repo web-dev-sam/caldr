@@ -89,6 +89,49 @@ fn keeping_copies_survives_reopening() {
     assert_eq!(written.get("keeps_copies"), None, "off is left out");
 }
 
+/// No calendar is hidden in a file from before hiding (it opens as it did); hidden ones survive
+/// reopening and another setting's change, and showing one again leaves the rest hidden.
+#[test]
+fn hidden_calendars_survive_reopening() {
+    let (_dir, path) = folder();
+    fs::write(&path, r#"{"version":1,"close_to_tray":false}"#).unwrap();
+    let work = TypeId::parse("00000000-0000-0000-0000-000000000002").unwrap();
+    let home = TypeId::parse("00000000-0000-0000-0000-000000000003").unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(device.hidden_types(), []);
+    assert!(!device.settings().close_to_tray);
+    device.set_type_hidden(work, true).unwrap();
+    device.set_type_hidden(home, true).unwrap();
+    device.set_type_hidden(work, true).unwrap();
+    device.set_close_to_tray(true).unwrap();
+    let mut reopened = Device::open(&path);
+    assert_eq!(reopened.hidden_types(), [work, home]);
+    reopened.set_type_hidden(work, false).unwrap();
+    assert_eq!(Device::open(&path).hidden_types(), [home]);
+    reopened.set_type_hidden(home, false).unwrap();
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written.get("hidden_types"), None, "none hidden is left out");
+}
+
+/// Hiding a calendar in a file refused at start reads the mended file first, so what it hid stays.
+#[test]
+fn hiding_in_a_mended_file_keeps_what_it_hid() {
+    let (_dir, path) = folder();
+    fs::write(&path, "{not json").unwrap();
+    let work = TypeId::parse("00000000-0000-0000-0000-000000000002").unwrap();
+    let home = TypeId::parse("00000000-0000-0000-0000-000000000003").unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(device.hidden_types(), [], "refused: nothing hidden");
+    fs::write(
+        &path,
+        r#"{"version":1,"hidden_types":["00000000-0000-0000-0000-000000000002"]}"#,
+    )
+    .unwrap();
+    device.set_type_hidden(work, true).unwrap();
+    device.set_type_hidden(home, true).unwrap();
+    assert_eq!(Device::open(&path).hidden_types(), [work, home]);
+}
+
 #[test]
 fn when_reminders_were_shown_up_to_survives_reopening_and_a_setting_change() {
     let (_dir, path) = folder();

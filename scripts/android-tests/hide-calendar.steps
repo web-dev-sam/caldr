@@ -1,0 +1,39 @@
+# The eye beside a calendar in the drawer hides its events from the day (here Work's design review,
+# while Personal's lunch stays), and the calendar stays hidden after caldr starts again, being this
+# device's own setting; the eye shows the events again. With every calendar hidden, an event made by
+# a tap on free space (17:00 at y 1745: 07:00 at 373, 136 px an hour, no all-day row) goes into the
+# first calendar, Family, which shows again as the event is saved.
+# scenario: week
+# route: /day/2026-11-23
+expect Design review, 14:00
+tap Calendars
+tap Hide Work
+expect Show Work
+key BACK
+expect-no Design review, 14:00
+expect Lunch with Sam, 12:30
+start /day/2026-11-23
+expect Lunch with Sam, 12:30
+expect-no Design review, 14:00
+tap Calendars
+tap Show Work
+expect Hide Work
+key BACK
+expect Design review, 14:00
+tap Calendars
+tap Hide Family
+tap Hide Health
+tap Hide Personal
+tap Hide Work
+expect Show Work
+key BACK
+expect-no Lunch with Sam, 12:30
+tap 600 1745
+expect Discard
+type Haircut
+tap Save
+expect-no Discard
+expect Haircut, 17:00–17:20
+tap Calendars
+expect Hide Family
+expect Show Work

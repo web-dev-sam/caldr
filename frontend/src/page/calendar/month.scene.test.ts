@@ -230,7 +230,7 @@ describe('the month view', () => {
     )
   })
 
-  test("a finger's hold on a week fills that week from its left edge while it opens", () => {
+  test("a finger's hold on a week fills that week from its left edge in 300 ms while it opens", () => {
     scene(
       { update, view },
       given(
@@ -244,7 +244,10 @@ describe('the month view', () => {
             }),
         }),
       ),
-      expect(selector('.origin-left')).toExist(),
+      expect(selector('.origin-left')).toHaveStyle(
+        'transition-duration',
+        '300ms',
+      ),
     )
   })
 })

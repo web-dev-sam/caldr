@@ -25,8 +25,9 @@ export const commands = {
 	 */
 	nowAndZone: (options?: InvokeOptions) => __TAURI_INVOKE<Clock>("now_and_zone", undefined, options),
 	/**
-	 *  The day, week or month view around `date`, on the home zone's clock. With `draft`, the new event
-	 *  in the panel is laid out among the events as if it were saved (`TimeGrid::draft`).
+	 *  The day, week or month view around `date`, on the home zone's clock, without the calendars this
+	 *  device hides. With `draft`, the new event in the panel is laid out among the events as if it were
+	 *  saved (`TimeGrid::draft`).
 	 */
 	occurrences: (view: GridView, date: string, draft: WhenInput | null, options?: InvokeOptions) => __TAURI_INVOKE<TimeGrid_Serialize>("occurrences", { view, date, draft }, options),
 	/**
@@ -34,6 +35,10 @@ export const commands = {
 	 *  where it shows now, deleted, or gone.
 	 */
 	findOccurrence: (id: EventId, key: OccurrenceKey, options?: InvokeOptions) => __TAURI_INVOKE<FoundOccurrence_Serialize>("find_occurrence", { id, key }, options),
+	/**
+	 *  Adds an event. Its calendar, if this device hides it, is shown again: a new event never vanishes
+	 *  as it is saved.
+	 */
 	addEvent: (event: EventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("add_event", { event }, options),
 	/**  Changes the fields `patch` carries; one sent as `null` stays as it is. */
 	updateEvent: (id: EventId, patch: EventPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Event_Serialize>("update_event", { id, patch }, options),
@@ -86,6 +91,13 @@ export const commands = {
 	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_start_at_login", { on }, options),
 	/**  Where "Open in maps" shows a place. Answers every setting. */
 	setMaps: (maps: MapsChoice, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_maps", { maps }, options),
+	/**  The calendars this device hides from its views (none while `device.json` is unreadable). */
+	hiddenTypes: (options?: InvokeOptions) => __TAURI_INVOKE<TypeId[]>("hidden_types", undefined, options),
+	/**
+	 *  Hides calendar `id` from this device's views, or shows it again; its reminders fire either way.
+	 *  Answers every hidden calendar.
+	 */
+	setTypeHidden: (id: TypeId, hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<TypeId[]>("set_type_hidden", { id, hidden }, options),
 	/**
 	 *  Opens the system's file picker for a `.ics` file or Google's export `.zip`; answers its path
 	 *  (on Android a `content://` URI, readable for a while only), or `None` when nothing was picked.

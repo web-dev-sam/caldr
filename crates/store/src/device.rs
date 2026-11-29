@@ -1,7 +1,7 @@
 //! This device's own state, never synced: `device.json` beside the document. It holds settings that
 //! only make sense on one device (the tray, starting at login, the maps it opens places in, the
-//! folder it writes backups to), when reminders were shown up to, and its sync keys and paired
-//! devices (see [`pairing`]).
+//! folder it writes backups to, the calendars it hides), when reminders were shown up to, and its
+//! sync keys and paired devices (see [`pairing`]).
 //!
 //! Fields this build does not know are kept when it rewrites the file, so a newer build's state
 //! survives an older one. A file that does not read whole is refused and left as it is: caldr then runs
@@ -13,7 +13,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use caldr_core::MapsChoice;
+use caldr_core::{MapsChoice, TypeId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -98,6 +98,10 @@ struct DeviceFile {
     /// This device keeps copies of the backups the backup device sends, in its backup folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     keeps_copies: bool,
+    /// The calendars (types) this device leaves out of its views; an id no calendar has (one
+    /// deleted, or not synced here yet) hides nothing. Their reminders still fire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hidden_types: Vec<TypeId>,
     /// Whatever a newer build wrote, written back unchanged.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -122,6 +126,7 @@ impl Default for DeviceFile {
             backup_key_used: None,
             backup_device_known: None,
             keeps_copies: false,
+            hidden_types: Vec::new(),
             rest: Map::new(),
         }
     }
@@ -251,6 +256,26 @@ impl Device {
 
     pub fn set_keeps_copies(&mut self, on: bool) -> Result<(), DeviceError> {
         self.change(|file| file.keeps_copies = on)
+    }
+
+    /// The calendars this device leaves out of its views.
+    #[must_use]
+    pub fn hidden_types(&self) -> &[TypeId] {
+        &self.file.hidden_types
+    }
+
+    /// Hides calendar `id` from this device's views, or shows it again; already so, nothing is
+    /// written.
+    pub fn set_type_hidden(&mut self, id: TypeId, hidden: bool) -> Result<(), DeviceError> {
+        if self.file.hidden_types.contains(&id) == hidden {
+            return Ok(());
+        }
+        self.change(|file| {
+            file.hidden_types.retain(|hidden_id| *hidden_id != id);
+            if hidden {
+                file.hidden_types.push(id);
+            }
+        })
     }
 
     /// Writes the changed state, then keeps it: a failed write leaves memory as the disk is.

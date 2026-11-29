@@ -6,7 +6,7 @@ import { type Clock, type Occurrence } from '../../../backend'
 import { gridScrollerId, monthGridId, newEventButtonId } from '../command'
 import * as Editor from '../editor'
 import { Message } from '../message'
-import { Gesture, type Model, Screen } from '../model'
+import { Gesture, type Model, Screen, isTypeHidden } from '../model'
 import { isSameOccurrence } from '../series'
 import {
   clockTime,
@@ -18,6 +18,7 @@ import {
 } from '../time'
 import { type Cases, type UpdateReturn } from './cases'
 import { refetch } from './grid'
+import { rereadHiddenTypesAfterSave } from './hiddenTypes'
 import { showDeleted } from './toast'
 
 const openEvent = (
@@ -44,8 +45,9 @@ const openEvent = (
       ),
   })
 
-/** A draft on `date` in the home zone, `minutes` long, of the first type in the list. `opener` is the
- *  id of the control that asked for it. */
+/** A draft on `date` in the home zone, `minutes` long, of the first type this device shows (the first
+ *  type when it hides them all: saved, the event shows it again). `opener` is the id of the control
+ *  that asked for it. */
 const openDraft = (
   model: Model,
   clock: Clock,
@@ -61,7 +63,12 @@ const openDraft = (
     Editor.openNew(model.editor, {
       ...draft,
       maybeTypeId: Option.map(
-        Option.flatMap(AsyncData.getData(model.types), Array.head),
+        Option.flatMap(AsyncData.getData(model.types), types =>
+          Option.orElse(
+            Array.findFirst(types, type => !isTypeHidden(model, type.id)),
+            () => Array.head(types),
+          ),
+        ),
         type => type.id,
       ),
       zone: clock.zone,
@@ -151,7 +158,8 @@ const foldEditor = Update.foldChild({
     modifyFields(model, { editor: () => nextEditor }),
   toParentMessage: message => Message.GotEditorMessage({ message }),
   foldOutMessage: Editor.OutMessage.match<Update.Step<Model, Message>>({
-    SavedEvent: () => refetch,
+    SavedEvent: () => model =>
+      Update.combine(model, [refetch, rereadHiddenTypesAfterSave]),
     DeletedEvent: ({ deleted }) => showDeleted(deleted),
   }),
 })

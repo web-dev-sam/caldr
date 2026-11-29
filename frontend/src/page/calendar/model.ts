@@ -5,6 +5,7 @@ import { defineTaggedUnion } from 'foldkit/schema'
 import {
   Clock,
   GridView,
+  HiddenTypes,
   Occurrence,
   Scope,
   TimeGrid,
@@ -361,6 +362,15 @@ export const Model = Schema.Struct({
    *  the same type is dropped, one for another type is not. */
   reminderRequests: Schema.Record(Schema.String, Schema.Number),
   typeDeleting: TypeDeleting,
+  /** The types this device hides, by id: as last pressed, until Rust's answer to the latest read or
+   *  change replaces it. Rust leaves their events out of the grids itself. */
+  hiddenTypes: HiddenTypes,
+  /** Numbers the hidden types' reads and changes: only the latest answer lands. */
+  hiddenRequest: Schema.Number,
+  /** Why hiding or showing a type failed, said under it until its eye is pressed again. */
+  maybeHideRefusal: Schema.Option(
+    Schema.Struct({ id: Schema.String, reason: Schema.String }),
+  ),
   /** `None` at `/`, until the page has chosen the view and date to open. Prev, Next, Today and the
    *  view switch set it as they ask for the new address, so a second press steps from there. */
   maybePlace: Schema.Option(Place),
@@ -414,3 +424,7 @@ export const isSidebarBeside = (model: Model): boolean =>
   Screen.guards.Wide(model.screen) ||
   (Screen.guards.Medium(model.screen) &&
     Editor.Panel.guards.Closed(model.editor.panel))
+
+/** Whether this device hides type `id` from its views. */
+export const isTypeHidden = (model: Model, id: string): boolean =>
+  model.hiddenTypes.includes(id)

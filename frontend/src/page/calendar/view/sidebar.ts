@@ -26,6 +26,7 @@ import {
   Reminding,
   Renaming,
   isSidebarBeside,
+  isTypeHidden,
 } from '../model'
 import {
   defaultLeadOf,
@@ -35,6 +36,7 @@ import {
 } from '../reminder'
 import { nativeSelectView } from './nativeSelect'
 import { typeDeleteView } from './typeDelete'
+import { hideRefusalId, visibilityButtonView } from './visibility'
 
 // VIEW
 
@@ -203,6 +205,11 @@ const typeListView = (
 
 const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
   const { editing, renaming, recoloring, reminding } = model
+  const isHidden = isTypeHidden(model, type.id)
+  const maybeHideRefusal = Option.map(
+    Option.filter(model.maybeHideRefusal, refusal => refusal.id === type.id),
+    refusal => refusal.reason,
+  )
   const isChoosingColor =
     Editing.guards.Color(editing) && editing.id === type.id
   const maybeRenameRefusal =
@@ -232,6 +239,7 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
             type,
             isChoosingColor,
             Option.isSome(maybeRecolorRefusal),
+            isHidden,
             h,
           ),
           Editing.guards.Name(editing) && editing.id === type.id
@@ -241,7 +249,13 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
                 Option.isSome(maybeRenameRefusal),
                 h,
               )
-            : nameButtonView(type, renaming, h),
+            : nameButtonView(type, renaming, isHidden, h),
+          visibilityButtonView(
+            type,
+            isHidden,
+            Option.isSome(maybeHideRefusal),
+            h,
+          ),
         ],
       ),
       isChoosingColor
@@ -270,6 +284,10 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
       Option.match(maybeReminderRefusal, {
         onNone: () => h.empty,
         onSome: reason => alertView(reminderRefusalId(type.id), reason, h),
+      }),
+      Option.match(maybeHideRefusal, {
+        onNone: () => h.empty,
+        onSome: reason => alertView(hideRefusalId(type.id), reason, h),
       }),
     ],
   )
@@ -339,6 +357,7 @@ const colorButtonView = (
   type: Type,
   isChoosingColor: boolean,
   isRefused: boolean,
+  isHidden: boolean,
   h: HtmlBuilder<Message>,
 ): Html =>
   button(
@@ -359,7 +378,7 @@ const colorButtonView = (
         ...(isRefused ? [h.AriaDescribedBy(recolorRefusalId(type.id))] : []),
       ],
     },
-    dotView(type.color, 'size-2.5', h),
+    dotView(type.color, cn('size-2.5', isHidden && 'opacity-40'), h),
     h,
   )
 
@@ -369,10 +388,12 @@ const dotView = (color: Color, size: string, h: HtmlBuilder<Message>): Html =>
     h.Style({ backgroundColor: `var(--type-${color}-strong)` }),
   ])
 
-/** While a rename is on its way, and until a fresh list carries it, the name already reads as typed. */
+/** While a rename is on its way, and until a fresh list carries it, the name already reads as typed.
+ *  A type this device hides is dimmed. */
 const nameButtonView = (
   type: Type,
   renaming: typeof Renaming.Type,
+  isHidden: boolean,
   h: HtmlBuilder<Message>,
 ): Html => {
   const name =
@@ -384,8 +405,10 @@ const nameButtonView = (
     {
       onClick: Message.ClickedTypeName({ id: type.id, name }),
       variant: 'ghost',
-      className:
+      className: cn(
         'min-w-0 flex-1 justify-start truncate pl-0 font-normal hover:bg-transparent',
+        isHidden && 'text-muted-foreground',
+      ),
       attributes: [h.Id(nameButtonId(type.id)), h.AriaLabel(`Rename ${name}`)],
     },
     name,

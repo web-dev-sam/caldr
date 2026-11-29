@@ -16,8 +16,9 @@ import { Gesture, type GridPoint, type Place, PressTarget } from './model'
 
 // HOLD
 
-/** How long a hold on a day or a week runs, its animation drawn, before that place opens. */
-export const holdOpenMillis = 500
+/** How long a hold on a day or a week runs, its animation drawn, once the long press is recognised
+ *  (400 ms in), before that place opens. */
+export const holdOpenMillis = 300
 
 /** A finger's long press on a slot in column `day`: a new event of the default length from the 10
  *  minutes `point` falls in, held until the finger drags it out or lets go. */

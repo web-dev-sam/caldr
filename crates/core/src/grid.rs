@@ -345,18 +345,22 @@ impl Draft {
 }
 
 impl TimeGrid {
-    /// Lays `occurrences` out on the days `view` shows around `date`. A timed event crossing midnight
-    /// becomes one block per day; all-day events and timed ones of a day or more become bars in the
-    /// all-day lane, cut at the end of each week in the month view. A `draft` takes its columns among
-    /// the timed blocks where the saved event would, however long it is.
+    /// Lays `occurrences` out on the days `view` shows around `date`, leaving out those of the
+    /// calendars this device hides (`hidden`; an id no calendar has matches nothing). A timed event
+    /// crossing midnight becomes one block per day; all-day events and timed ones of a day or more
+    /// become bars in the all-day lane, cut at the end of each week in the month view. A `draft`
+    /// takes its columns among the timed blocks where the saved event would, however long it is,
+    /// whatever its calendar.
     #[must_use]
     pub fn lay_out(
         view: GridView,
         date: Date,
         range: DayRange,
         mut occurrences: Vec<Occurrence>,
+        hidden: &[TypeId],
         draft: Option<Draft>,
     ) -> Self {
+        occurrences.retain(|occurrence| !hidden.contains(&occurrence.type_id));
         occurrences.sort_by(|a, b| {
             (a.start, b.end, a.title.as_str(), a.event_id).cmp(&(
                 b.start,

@@ -3,7 +3,7 @@ import { Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
 import * as LatestRequest from '../../../domain/latestRequest'
-import { ListTypes, LoadClock } from '../command'
+import { ListTypes, LoadClock, LoadHiddenTypes } from '../command'
 import * as Editor from '../editor'
 import { cancel } from '../gesture'
 import { type ExpectNone, type HandledTwice } from '../handledOnce'
@@ -43,6 +43,7 @@ import { scopeCases } from './scope'
 import { reloadTypes, sidebarCases } from './sidebar'
 import { toastCases } from './toast'
 import { typeDeleteCases } from './typeDelete'
+import { visibilityCases } from './visibility'
 
 // INIT
 
@@ -60,6 +61,9 @@ export const init = (
     reminding: Reminding.Idle(),
     reminderRequests: {},
     typeDeleting: TypeDeleting.Idle(),
+    hiddenTypes: [],
+    hiddenRequest: LatestRequest.none,
+    maybeHideRefusal: Option.none(),
     maybePlace,
     clock: ClockData.Loading(),
     clockRequest: LatestRequest.none,
@@ -89,7 +93,11 @@ export const init = (
   return Update.combine(model, [
     stepModel => ({
       model: stepModel,
-      commands: [ListTypes(), LoadClock({ request: LatestRequest.none })],
+      commands: [
+        ListTypes(),
+        LoadHiddenTypes({ request: LatestRequest.none }),
+        LoadClock({ request: LatestRequest.none }),
+      ],
     }),
     ...Array.fromOption(
       Option.map(maybePlace, place => fetchGrids(around(place))),
@@ -117,6 +125,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       ...elsewhereCases(model),
       ...backCases(model),
       ...typeDeleteCases(model),
+      ...visibilityCases(model),
     }),
   )
 
@@ -164,6 +173,7 @@ type _HandledOnce = ExpectNone<
       ReturnType<typeof elsewhereCases>,
       ReturnType<typeof backCases>,
       ReturnType<typeof typeDeleteCases>,
+      ReturnType<typeof visibilityCases>,
     ]
   >
 >

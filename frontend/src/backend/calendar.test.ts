@@ -15,6 +15,7 @@ import {
   findOccurrence,
   importFile,
   listTypes,
+  loadHiddenTypes,
   loadSettings,
   nowAndZone,
   occurrences,
@@ -32,6 +33,7 @@ import {
   setMaps,
   setStartAtLogin,
   setTypeDefaultReminder,
+  setTypeHidden,
   uncompleteOccurrence,
   updateEvent,
 } from './calendar'
@@ -623,6 +625,22 @@ describe('calendar backend', () => {
     ).resolves.toBe(
       "Couldn't save the setting: cannot write device.json: read-only file system",
     )
+  })
+
+  test('the hidden types decode, and hiding one sends its id', async () => {
+    const sent: Array<unknown> = []
+    mockIPC((command, args) => {
+      sent.push([command, args])
+      return [work.id]
+    })
+    await expect(Effect.runPromise(loadHiddenTypes)).resolves.toEqual([work.id])
+    await expect(
+      Effect.runPromise(setTypeHidden(work.id, true)),
+    ).resolves.toEqual([work.id])
+    expect(sent).toEqual([
+      ['hidden_types', {}],
+      ['set_type_hidden', { id: work.id, hidden: true }],
+    ])
   })
 
   test('a picked file is imported by its path, and the report decodes', async () => {

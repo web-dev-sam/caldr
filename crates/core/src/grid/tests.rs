@@ -48,6 +48,18 @@ fn grid_with_draft(
     draft: Option<WhenInput>,
     zones: &TestZones,
 ) -> TimeGrid {
+    grid_hiding(view, on, events, &[], draft, zones)
+}
+
+/// As [`grid_with_draft`], leaving out the calendars in `hidden`.
+fn grid_hiding(
+    view: GridView,
+    on: Date,
+    events: Vec<Event>,
+    hidden: &[TypeId],
+    draft: Option<WhenInput>,
+    zones: &TestZones,
+) -> TimeGrid {
     let home = zones.zone(HOME);
     let window = view.range(on, Weekday::Monday).window(&home);
     let occurrences = events
@@ -60,6 +72,7 @@ fn grid_with_draft(
         on,
         view.range(on, Weekday::Monday),
         occurrences,
+        hidden,
         draft,
     )
 }
@@ -401,6 +414,53 @@ fn a_draft_across_midnight_is_a_piece_per_day_and_one_for_the_all_day_lane_none(
         &zones,
     );
     assert_eq!(draft_pieces(&day_long), []);
+}
+
+/// A hidden calendar's events, timed and all-day, are left out and take no column; the draft shows
+/// whatever its calendar. An id no calendar has hides nothing.
+#[test]
+fn the_events_of_a_hidden_calendar_are_left_out() {
+    let zones = TestZones::new();
+    let on = date(2026, 11, 26);
+    let work = TypeId::new(Uuid::from_u128(2));
+    let in_work = |mut event: Event| {
+        event.type_id = work;
+        event
+    };
+    let events = || {
+        vec![
+            event(1, "Lunch", timed(on.at(12, 0, 0, 0), HOME, 60), &zones),
+            in_work(event(
+                2,
+                "Review",
+                timed(on.at(12, 0, 0, 0), HOME, 60),
+                &zones,
+            )),
+            in_work(event(
+                3,
+                "Offsite",
+                WhenInput::AllDay {
+                    date: on.to_string(),
+                    days: 1,
+                },
+                &zones,
+            )),
+        ]
+    };
+    let draft = || Some(timed(on.at(12, 0, 0, 0), HOME, 30));
+    let hidden = grid_hiding(GridView::Week, on, events(), &[work], draft(), &zones);
+    assert_eq!(spans(&hidden), [("Lunch", 3, 720, 780)]);
+    assert_eq!(hidden.all_day.len(), 0);
+    assert_eq!(hidden.all_day_rows, 0);
+    assert_eq!(
+        hidden.timed[0].columns, 2,
+        "Lunch shares its time with the draft alone"
+    );
+    assert_eq!(draft_pieces(&hidden).len(), 1);
+    let unknown = TypeId::new(Uuid::from_u128(9));
+    let shown = grid_hiding(GridView::Week, on, events(), &[unknown], draft(), &zones);
+    assert_eq!(spans(&shown).len(), 2);
+    assert_eq!(shown.all_day.len(), 1);
 }
 
 #[test]
