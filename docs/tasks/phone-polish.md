@@ -33,6 +33,7 @@ Written 2026-11-28 from the owner's answers and list. Ready: every item is the o
 
 Owner's answers kept as they are: Android Back during a restore leaves the page; pairing may time out
 if the backup folder hangs.
+
 ## Status
 
 Finished 2026-11-29; every item reviewed, blockers fixed, `just check-head` green after each commit, full
@@ -51,4 +52,3 @@ Finished 2026-11-29; every item reviewed, blockers fixed, `just check-head` gree
 Left open: a tap that stops a fling on free grid space still makes a draft (telling it apart needs the
 grid's scroll in the model); the scanner fix has no automated test (the phone driver can't drive a release
 build); on a 360 px phone with a paired device the week title truncates.
-Nothing done yet.
