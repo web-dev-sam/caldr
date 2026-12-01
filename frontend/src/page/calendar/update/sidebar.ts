@@ -1,4 +1,4 @@
-import { Option, Record, Result } from 'effect'
+import { Array, Option, Record, Result } from 'effect'
 import { AsyncData, type Update } from 'foldkit'
 import { modifyFields } from 'foldkit/struct'
 
@@ -10,12 +10,14 @@ import {
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
+  MoveType,
   RecolorType,
   RenameType,
   SetTypeReminder,
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
+  moveTypeButtonId,
   nameButtonId,
 } from '../command'
 import { Message } from '../message'
@@ -29,6 +31,7 @@ import {
   RenameTrigger,
   Renaming,
   TypeDeleting,
+  TypeMoving,
 } from '../model'
 import { type Cases, type UpdateReturn } from './cases'
 
@@ -160,6 +163,22 @@ const closeDrawer = (model: Model): UpdateReturn =>
       }
     : { model }
 
+/** Focus back on the move button pressed, once the list carrying the move arrives, while that type's
+ *  settings are still open: moving its row may have taken focus away. */
+const maybeRefocusMoveButton = (model: Model) =>
+  TypeMoving.guards.Moved(model.typeMoving) &&
+  Editing.guards.Color(model.editing) &&
+  model.editing.id === model.typeMoving.id
+    ? Option.some(
+        FocusTypeControl({
+          elementId: moveTypeButtonId(
+            model.typeMoving.id,
+            model.typeMoving.step,
+          ),
+        }),
+      )
+    : Option.none()
+
 /** Escape in the sidebar, or Android's Back over the drawer: puts away the rename field or the
  *  palette, else the drawer. */
 export const stepBackInSidebar = (model: Model): UpdateReturn =>
@@ -175,7 +194,8 @@ export const stepBackInSidebar = (model: Model): UpdateReturn =>
     Nothing: () => closeDrawer(model),
   })
 
-/** The types sidebar (the list, a new type, rename, recolour) and, on a narrow window, its drawer. */
+/** The types sidebar (the list, a new type, rename, recolour, moving up and down) and, on a narrow
+ *  window, its drawer. */
 export const sidebarCases = (model: Model) =>
   ({
     ClickedRetryListTypes: () => reloadTypes(model),
@@ -192,7 +212,10 @@ export const sidebarCases = (model: Model) =>
           Result.isSuccess(result) && Reminding.guards.Saved(reminding)
             ? Reminding.Idle()
             : reminding,
+        typeMoving: typeMoving =>
+          TypeMoving.guards.Moved(typeMoving) ? TypeMoving.Idle() : typeMoving,
       }),
+      commands: Array.fromOption(maybeRefocusMoveButton(model)),
     }),
 
     // NOTE: the list stays Loading or Refreshing through the cancel; only its request is replaced.
@@ -289,6 +312,7 @@ export const sidebarCases = (model: Model) =>
         recoloring: () => Recoloring.Idle(),
         reminding: clearReminderRefusal,
         typeDeleting: () => TypeDeleting.Idle(),
+        typeMoving: () => TypeMoving.Idle(),
       }),
     }),
 
@@ -361,6 +385,25 @@ export const sidebarCases = (model: Model) =>
             }),
           }
         : { model },
+
+    ClickedMoveType: ({ id, step }) => ({
+      model: modifyFields(model, { typeMoving: () => TypeMoving.Idle() }),
+      commands: [MoveType({ id, step })],
+    }),
+
+    // NOTE: the order is Rust's, so the moved type arrives in a fresh list.
+    SucceededMoveType: ({ id, step }) =>
+      reloadTypes(
+        modifyFields(model, {
+          typeMoving: () => TypeMoving.Moved({ id, step }),
+        }),
+      ),
+
+    FailedMoveType: ({ id, reason }) => ({
+      model: modifyFields(model, {
+        typeMoving: () => TypeMoving.Failed({ id, reason }),
+      }),
+    }),
 
     PressedSidebarEscape: () => stepBackInSidebar(model),
 

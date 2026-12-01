@@ -184,7 +184,7 @@ fn bringing_back_restores_what_is_missing_and_keeps_what_changed() {
     );
     let expected = ["Added since", "After", "Climbing", "Deleted", "Purged"];
     assert_eq!(titles(&store), expected);
-    assert_eq!(type_names(&store), ["Hobby", "Personal"]);
+    assert_eq!(type_names(&store), ["Personal", "Hobby"]);
     // Saved, and nothing is brought back twice.
     let mut reopened = open(folder.path().join("caldr.automerge"));
     assert_eq!(titles(&reopened), expected);

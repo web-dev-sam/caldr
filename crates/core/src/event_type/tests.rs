@@ -22,30 +22,6 @@ fn the_length_limit_counts_characters_not_bytes() {
 }
 
 #[test]
-fn types_list_by_name_ignoring_case_then_by_id() {
-    let kind = |id: u128, name: &str| Type {
-        id: TypeId::new(Uuid::from_u128(id)),
-        name: TypeName::parse(name).unwrap(),
-        color: Color::Blue,
-        default_reminder: None,
-    };
-    let mut types = vec![kind(3, "work"), kind(2, "Home"), kind(1, "Work")];
-    sort_for_display(&mut types);
-    let order: Vec<_> = types
-        .iter()
-        .map(|kind| (kind.name.as_str(), kind.id))
-        .collect();
-    assert_eq!(
-        order,
-        [
-            ("Home", TypeId::new(Uuid::from_u128(2))),
-            ("Work", TypeId::new(Uuid::from_u128(1))),
-            ("work", TypeId::new(Uuid::from_u128(3))),
-        ]
-    );
-}
-
-#[test]
 fn a_default_reminder_is_checked_and_left_out_when_there_is_none() {
     let input: DefaultReminderInput =
         serde_json::from_str(r#"{"kind":"at","minutesBefore":15}"#).unwrap();

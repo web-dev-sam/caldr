@@ -40,6 +40,7 @@ import {
   Screen,
   Toast,
   TypeDeleting,
+  TypeMoving,
   TypesData,
   noDraftLayout,
 } from './model'
@@ -281,6 +282,7 @@ export const weekShown: Model = {
   reminding: Reminding.Idle(),
   reminderRequests: {},
   typeDeleting: TypeDeleting.Idle(),
+  typeMoving: TypeMoving.Idle(),
   ...gridAtRest,
   maybePlace: Option.some(thursday),
   clock: AsyncData.Success({ data: clock }),

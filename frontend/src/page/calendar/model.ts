@@ -6,6 +6,7 @@ import {
   Clock,
   GridView,
   HiddenTypes,
+  MoveStep,
   Occurrence,
   Scope,
   TimeGrid,
@@ -81,6 +82,14 @@ export const TypeDeleting = defineTaggedUnion({
   Counting: { id: Schema.String },
   Asking: { id: Schema.String, events: Schema.Number },
   Deleting: { id: Schema.String },
+  Failed: { id: Schema.String, reason: Schema.String },
+})
+
+/** A move up or down the list. Moving a row can take focus from the button pressed, so once a
+ *  fresh list carries the move (`Moved`), focus goes back to it. */
+export const TypeMoving = defineTaggedUnion({
+  Idle: {},
+  Moved: { id: Schema.String, step: MoveStep },
   Failed: { id: Schema.String, reason: Schema.String },
 })
 
@@ -373,6 +382,7 @@ export const Model = Schema.Struct({
    *  the same type is dropped, one for another type is not. */
   reminderRequests: Schema.Record(Schema.String, Schema.Number),
   typeDeleting: TypeDeleting,
+  typeMoving: TypeMoving,
   /** The types this device hides, by id: as last pressed, until Rust's answer to the latest read or
    *  change replaces it. Rust leaves their events out of the grids itself. */
   hiddenTypes: HiddenTypes,

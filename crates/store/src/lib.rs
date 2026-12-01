@@ -21,6 +21,7 @@ mod events;
 mod latest;
 mod sync;
 mod transfer;
+mod type_order;
 pub use backup::{BackupSummary, BroughtBack, summarize_backup};
 pub use chunks::{ChunkError, MAX_INFLATED, check_chunks, leb128};
 pub use device::{Device, DeviceError, DeviceKeys, DeviceSettings, KEY_LEN, PairedDevice};
@@ -39,7 +40,8 @@ use automerge::{
 };
 use autosurgeon::{Reconcile, ReconcileError, reconcile_prop};
 use caldr_core::{
-    Color, EventError, EventId, Reminder, Type, TypeId, TypeName, Zones, sort_for_display,
+    Color, EventError, EventId, ListPlace, Reminder, Type, TypeId, TypeName, Zones,
+    sort_for_display,
 };
 use jiff::Timestamp;
 use latest::{EditTimes, Latest};
@@ -51,6 +53,9 @@ const NAME: &str = "name";
 const COLOR: &str = "color";
 /// Minutes before, as a number; absent or null for a type whose events have no reminder by default.
 const DEFAULT_REMINDER: &str = "default_reminder";
+/// Where the type sits in the list, a float (see [`ListPlace`]); absent in types written before the
+/// list had an order, which list first by name.
+const PLACE: &str = "place";
 /// The type a fresh document starts with (see [`Store::add_first_type`]).
 pub const FIRST_TYPE: &str = "Personal";
 
@@ -115,15 +120,18 @@ struct StoredType {
     /// Minutes, or `None` for none or a value this build cannot read (a shape a newer build wrote),
     /// which stays as it is in the document.
     default_reminder: Option<u32>,
+    /// `None` for none or one this build cannot read.
+    place: Option<ListPlace>,
     /// Whether the type is deleted (see [`Store::delete_type`]): it is not listed.
     deleted: bool,
 }
 
-/// A new type's fields as first written: it has no default reminder yet.
+/// A new type's fields as first written: it has no default reminder yet, and sits last.
 #[derive(Reconcile)]
 struct NewType {
     name: String,
     color: String,
+    place: f64,
 }
 
 /// Type `kind`'s fields in one pass, each its latest edit.
@@ -132,6 +140,7 @@ fn read_type(doc: &AutoCommit, latest: Latest<'_>, kind: &ObjId) -> StoredType {
         name: None,
         color: None,
         default_reminder: None,
+        place: None,
         deleted: false,
     };
     for field in latest.fields(doc, kind) {
@@ -144,6 +153,9 @@ fn read_type(doc: &AutoCommit, latest: Latest<'_>, kind: &ObjId) -> StoredType {
             }
             (DEFAULT_REMINDER, ValueRef::Scalar(minutes)) => {
                 stored.default_reminder = events::whole_number(minutes);
+            }
+            (PLACE, ValueRef::Scalar(ScalarValueRef::F64(place))) => {
+                stored.place = ListPlace::new(*place);
             }
             (events::DELETED_AT, _) => stored.deleted = true,
             _ => {}
@@ -215,6 +227,15 @@ impl Store {
     }
 
     pub fn list_types(&self) -> Result<Vec<Type>, StoreError> {
+        Ok(self
+            .placed_types()?
+            .into_iter()
+            .map(|(_, kind)| kind)
+            .collect())
+    }
+
+    /// The types as listed, each with its place.
+    fn placed_types(&self) -> Result<Vec<(Option<ListPlace>, Type)>, StoreError> {
         let Some(types) = self.types_map()? else {
             return Ok(Vec::new());
         };
@@ -229,14 +250,15 @@ impl Store {
             };
             let stored = read_type(&self.doc, latest, &item.id());
             if !stored.deleted {
-                listed.push(type_from(&item.key, &stored)?);
+                listed.push((stored.place, type_from(&item.key, &stored)?));
             }
         }
         sort_for_display(&mut listed);
         Ok(listed)
     }
 
-    /// Adds a type under a fresh id, in the palette colour fewest types use, and saves the document.
+    /// Adds a type under a fresh id, last in the list, in the palette colour fewest types use, and
+    /// saves the document.
     pub fn add_type(&mut self, name: TypeName) -> Result<Type, StoreError> {
         let added = self.insert_type(name)?;
         self.save()?;
@@ -284,14 +306,14 @@ impl Store {
 
     /// Adds a type as [`Store::add_type`] does, without saving.
     fn insert_type(&mut self, name: TypeName) -> Result<Type, StoreError> {
-        let mut in_use = Vec::new();
+        let (mut in_use, mut places) = (Vec::new(), Vec::new());
         if let Some(types) = self.types_map()? {
             let latest = self.latest();
             for item in self.doc.map_range(&types, ..) {
-                if matches!(item.value, ValueRef::Object(ObjType::Map))
-                    && let Some(color) = events::read_string(&self.doc, latest, &item.id(), COLOR)?
-                {
-                    in_use.extend(Color::from_name(&color));
+                if matches!(item.value, ValueRef::Object(ObjType::Map)) {
+                    let stored = read_type(&self.doc, latest, &item.id());
+                    in_use.extend(stored.color.as_deref().and_then(Color::from_name));
+                    places.extend(stored.place);
                 }
             }
         }
@@ -305,6 +327,7 @@ impl Store {
             NewType {
                 name: name.as_str().to_owned(),
                 color: color.name().to_owned(),
+                place: ListPlace::after(places).get(),
             },
         )?;
         Ok(Type {

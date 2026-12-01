@@ -13,6 +13,8 @@ export const commands = {
 	 *  it is (`defaultReminder: { kind: "none" }` removes the default).
 	 */
 	updateType: (id: TypeId, name: string | null, color: Color | null, defaultReminder: DefaultReminderInput | null, options?: InvokeOptions) => __TAURI_INVOKE<Type_Serialize>("update_type", { id, name, color, defaultReminder }, options),
+	/**  Moves type `id` one step up or down the list; the first type shown is where new events go. */
+	moveType: (id: TypeId, step: MoveStep, options?: InvokeOptions) => __TAURI_INVOKE<null>("move_type", { id, step }, options),
 	/**  How many events type `id` holds: what deleting it would take along, for the question before. */
 	typeEventCount: (id: TypeId, options?: InvokeOptions) => __TAURI_INVOKE<number>("type_event_count", { id }, options),
 	/**  Deletes type `id` with its events, undoably (`restore_type`); the last type is refused. */
@@ -802,6 +804,9 @@ export type MapsChoice = "system" | "google";
 
 /**  How long a timed event lasts: at least a minute, at most [`MAX_DAYS`]. */
 export type Minutes = number;
+
+/**  One step up or down the list. */
+export type MoveStep = "up" | "down";
 
 export type NameError = { kind: "empty" } | { kind: "tooLong"; max: number };
 

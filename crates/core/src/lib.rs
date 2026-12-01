@@ -10,15 +10,14 @@ mod place;
 mod reminder;
 mod repeat;
 mod series;
+mod type_order;
 
 pub use active_hours::{ActiveHours, ActiveHoursError};
 pub use event::{
     Days, EndInput, Event, EventChange, EventError, EventId, EventInput, EventPatch, MAX_DAYS,
     Minutes, NewEvent, TimeZoneName, Timing, Title, When, WhenInput, Zones, parse_start,
 };
-pub use event_type::{
-    Color, DefaultReminderInput, NameError, Type, TypeId, TypeName, sort_for_display,
-};
+pub use event_type::{Color, DefaultReminderInput, NameError, Type, TypeId, TypeName};
 pub use grid::{
     AllDayBar, DayRange, Draft, DraftBlock, FoundOccurrence, GridView, Occurrence, TimeGrid,
     TimedBlock, Window,
@@ -39,3 +38,4 @@ pub use series::{
     Override, PREVIEW_COUNT, Schedule, Scope, SeriesEdit, Slot, delete_scope, edit_scope,
     edit_series, expand, preview_starts, settle_series,
 };
+pub use type_order::{ListPlace, MoveStep, places_for_move, sort_for_display};

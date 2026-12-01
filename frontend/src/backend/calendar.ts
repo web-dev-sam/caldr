@@ -22,6 +22,7 @@ import {
   LeadUnitSchema,
   MapsChoiceSchema,
   MapsSchema,
+  MoveStepSchema,
   OccurrenceSchema,
   PlaceSchema,
   PlaceSuggestionsSchema,
@@ -51,6 +52,10 @@ export type Color = typeof Color.Type
 export const palette: ReadonlyArray<Color> = ColorSchema.members.map(
   member => member.literal,
 )
+
+/** One step up or down the calendar list. */
+export const MoveStep = MoveStepSchema
+export type MoveStep = typeof MoveStep.Type
 
 /** The time on the home zone's clock (`YYYY-MM-DDTHH:MM:SS…`) and that zone's name. */
 export const Clock = ClockSchema
@@ -204,6 +209,11 @@ export const setTypeDefaultReminder = (
   id: string,
   defaultReminder: DefaultReminderInput,
 ) => call(Type, () => commands.updateType(id, null, null, defaultReminder))
+
+/** Moves type `id` one step up or down the list; at that end already, it stays. The first type
+ *  shown is where a new event goes. */
+export const moveType = (id: string, step: MoveStep) =>
+  call(Schema.Null, () => commands.moveType(id, step))
 
 /** How many events type `id` holds: what deleting it would take along. */
 export const countTypeEvents = (id: string) =>

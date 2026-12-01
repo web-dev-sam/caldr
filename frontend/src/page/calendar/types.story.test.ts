@@ -11,6 +11,7 @@ import {
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
+  MoveType,
   RecolorType,
   RenameType,
   SetTypeReminder,
@@ -34,6 +35,7 @@ import {
   Renaming,
   Screen,
   TypeDeleting,
+  TypeMoving,
   TypesData,
 } from './model'
 import { init, update } from './update'
@@ -48,6 +50,7 @@ const loaded = (newName = ''): Model => ({
   reminding: Reminding.Idle(),
   reminderRequests: {},
   typeDeleting: TypeDeleting.Idle(),
+  typeMoving: TypeMoving.Idle(),
   ...gridAtRest,
 })
 
@@ -567,6 +570,53 @@ describe('update', () => {
             reason: 'That calendar no longer exists.',
           }),
         )
+      }),
+    )
+  })
+
+  test('a move whose list arrives after the settings were put away moves no focus', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedTypeColor({ id: home.id })),
+      message(Message.ClickedMoveType({ id: home.id, step: 'down' })),
+      Command.expectExact(MoveType({ id: home.id, step: 'down' })),
+      Command.resolve(
+        MoveType,
+        Message.SucceededMoveType({ id: home.id, step: 'down' }),
+      ),
+      message(Message.PressedSidebarEscape()),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([work, home]) }),
+      ),
+      model(model => {
+        expect(model.typeMoving).toEqual(TypeMoving.Idle())
+        expect(model.types).toEqual(TypesData.Success({ data: [work, home] }))
+      }),
+    )
+  })
+
+  test('a refused move is said until the settings open again', () => {
+    story(
+      update,
+      given(loaded()),
+      message(Message.ClickedTypeColor({ id: home.id })),
+      message(Message.ClickedMoveType({ id: home.id, step: 'down' })),
+      Command.resolve(
+        MoveType,
+        Message.FailedMoveType({ id: home.id, reason: 'Could not save.' }),
+      ),
+      model(model => {
+        expect(model.typeMoving).toEqual(
+          TypeMoving.Failed({ id: home.id, reason: 'Could not save.' }),
+        )
+      }),
+      message(Message.ClickedTypeColor({ id: home.id })),
+      message(Message.ClickedTypeColor({ id: home.id })),
+      model(model => {
+        expect(model.typeMoving).toEqual(TypeMoving.Idle())
       }),
     )
   })

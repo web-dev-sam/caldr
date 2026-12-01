@@ -7,6 +7,7 @@ import {
   Color,
   DefaultReminderInput,
   EventPatch,
+  MoveStep,
   Occurrence,
   Scope,
   addType,
@@ -18,6 +19,7 @@ import {
   listTypes,
   loadHiddenTypes,
   logNavTiming,
+  moveType,
   nowAndZone,
   occurrences,
   occurrencesWithDraft,
@@ -402,6 +404,19 @@ export const SetTypeReminder = Command.define('SetTypeReminder', {
     ),
 })
 
+/** Moves type `id` one `step` along the list. */
+export const MoveType = Command.define('MoveType', {
+  args: { id: Schema.String, step: MoveStep },
+  messages: [Message.SucceededMoveType, Message.FailedMoveType],
+  execute: ({ id, step }) =>
+    moveType(id, step).pipe(
+      Effect.as(Message.SucceededMoveType({ id, step })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedMoveType({ id, reason })),
+      ),
+    ),
+})
+
 /** Hides type `id` from this device's views (`isHidden`), or shows it again. */
 export const SetTypeHidden = Command.define('SetTypeHidden', {
   args: { id: Schema.String, isHidden: Schema.Boolean, request: Schema.Number },
@@ -431,6 +446,8 @@ export const nameButtonId = (id: string) => `type-name-${id}`
 export const colorButtonId = (id: string) => `type-color-${id}`
 export const deleteTypeButtonId = (id: string) => `type-delete-${id}`
 export const cancelDeleteTypeId = (id: string) => `type-delete-cancel-${id}`
+export const moveTypeButtonId = (id: string, step: MoveStep) =>
+  `type-move-${step}-${id}`
 
 /** Counts the events deleting type `id` would take along, for the question asked first. */
 export const CountTypeEvents = Command.define('CountTypeEvents', {

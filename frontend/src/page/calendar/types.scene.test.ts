@@ -33,6 +33,7 @@ import {
   FocusRenameInput,
   FocusTypeControl,
   ListTypes,
+  MoveType,
   RecolorType,
   RenameType,
   SetTypeReminder,
@@ -41,6 +42,7 @@ import {
   colorButtonId,
   drawerButtonId,
   drawerCloseId,
+  moveTypeButtonId,
   nameButtonId,
 } from './command'
 import * as Editor from './editor'
@@ -56,6 +58,7 @@ import {
   Screen,
   Toast,
   TypeDeleting,
+  TypeMoving,
   TypesData,
 } from './model'
 import { Undo } from './series'
@@ -84,6 +87,7 @@ const withTypes = (types: typeof TypesData.schema.Type): Model => ({
   reminding: Reminding.Idle(),
   reminderRequests: {},
   typeDeleting: TypeDeleting.Idle(),
+  typeMoving: TypeMoving.Idle(),
   ...gridAtRest,
 })
 
@@ -689,6 +693,73 @@ describe('deleting a type', () => {
       ),
       expect(role('alert')).toHaveText(
         "The last calendar can't be deleted: every event needs one.",
+      ),
+    )
+  })
+})
+
+describe('moving a type', () => {
+  test('Move up moves it in the list Rust sends back, and focus stays on the button', () => {
+    scene(
+      { update, view },
+      given(loaded),
+      click(role('button', { name: 'Colour and reminder of Work' })),
+      expect(role('button', { name: 'Move down' })).toHaveAttr(
+        'aria-disabled',
+        'true',
+      ),
+      click(role('button', { name: 'Move up' })),
+      Command.expectExact(MoveType({ id: work.id, step: 'up' })),
+      Command.resolve(
+        MoveType,
+        Message.SucceededMoveType({ id: work.id, step: 'up' }),
+      ),
+      Command.resolve(
+        ListTypes,
+        Message.SettledListTypes({ result: Result.succeed([work, home]) }),
+      ),
+      Command.expectExact(
+        FocusTypeControl({ elementId: moveTypeButtonId(work.id, 'up') }),
+      ),
+      Command.resolve(FocusTypeControl, Message.CompletedFocusTypeControl()),
+      expect(role('button', { name: 'Move up' })).toHaveAttr(
+        'aria-disabled',
+        'true',
+      ),
+      expect(role('button', { name: 'Move down' })).not.toHaveAttr(
+        'aria-disabled',
+        'true',
+      ),
+    )
+  })
+
+  test('a lone calendar offers no move', () => {
+    scene(
+      { update, view },
+      given(withTypes(TypesData.Success({ data: [work] }))),
+      click(role('button', { name: 'Colour and reminder of Work' })),
+      expect(role('button', { name: 'Move up' })).toBeAbsent(),
+      expect(role('button', { name: 'Move down' })).toBeAbsent(),
+    )
+  })
+
+  test("Rust's refusal of a move shows under the buttons", () => {
+    scene(
+      { update, view },
+      given(loaded),
+      click(role('button', { name: 'Colour and reminder of Home' })),
+      click(role('button', { name: 'Move down' })),
+      Command.resolve(
+        MoveType,
+        Message.FailedMoveType({
+          id: home.id,
+          reason: 'That calendar no longer exists.',
+        }),
+      ),
+      expect(role('alert')).toHaveText('That calendar no longer exists.'),
+      expect(role('button', { name: 'Move down' })).toHaveAttr(
+        'aria-describedby',
+        `type-move-refusal-${home.id}`,
       ),
     )
   })

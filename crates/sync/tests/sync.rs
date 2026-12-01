@@ -39,8 +39,8 @@ async fn pairing_keeps_both_devices_data_once() {
             row("Run", "Personal"),
         ]
     );
-    assert_eq!(desk.type_names(), ["Gym", "Personal", "Work"]);
-    assert_eq!(laptop.type_names(), ["Gym", "Personal", "Work"]);
+    assert_eq!(desk.type_names(), ["Personal", "Gym", "Work"]);
+    assert_eq!(laptop.type_names(), ["Personal", "Gym", "Work"]);
     assert_eq!(desk.paired_names(), ["laptop"]);
     assert_eq!(laptop.paired_names(), ["desk"]);
     // The desk merged what the laptop brought (its own data, copied in when it adopted).

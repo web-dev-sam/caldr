@@ -169,10 +169,5 @@ impl DefaultReminderInput {
     }
 }
 
-/// The order types are listed in: by name ignoring case, then by id so equal names stay put.
-pub fn sort_for_display(types: &mut [Type]) {
-    types.sort_by_cached_key(|kind| (kind.name.as_str().to_lowercase(), kind.id));
-}
-
 #[cfg(test)]
 mod tests;

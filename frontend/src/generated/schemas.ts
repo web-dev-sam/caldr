@@ -337,6 +337,8 @@ export const MapsChoiceSchema = Schema.Union([Schema.Literal("system"), Schema.L
 
 export const MinutesSchema = Schema.Int;
 
+export const MoveStepSchema = Schema.Union([Schema.Literal("up"), Schema.Literal("down")]);
+
 export const NameErrorSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("empty")
 }), Schema.Struct({

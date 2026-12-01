@@ -84,7 +84,7 @@ fn added_types_are_listed_after_reopening() {
     let home = store.add_type(name("Home")).unwrap();
 
     let reopened = open(&path);
-    assert_eq!(reopened.list_types().unwrap(), [home, work]);
+    assert_eq!(reopened.list_types().unwrap(), [work, home]);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn an_updated_type_is_listed_after_reopening() {
     );
 
     let reopened = open(&path);
-    assert_eq!(reopened.list_types().unwrap(), [recoloured, renamed]);
+    assert_eq!(reopened.list_types().unwrap(), [renamed, recoloured]);
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use caldr_backup::Step;
 use caldr_core::{
     ActiveHours, Color, DefaultReminderInput, Draft, EndInput, Event, EventId, EventInput,
-    EventPatch, FoundOccurrence, GridView, OccurrenceKey, Place, Repeat, Scope, TimeGrid,
+    EventPatch, FoundOccurrence, GridView, MoveStep, OccurrenceKey, Place, Repeat, Scope, TimeGrid,
     TimeZoneName, Type, TypeId, TypeName, WhenInput, parse_start, preview_starts,
 };
 use caldr_store::TypeChange;
@@ -29,6 +29,7 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         list_types,
         add_type,
         update_type,
+        move_type,
         type_event_count,
         delete_type,
         restore_type,
@@ -119,6 +120,14 @@ async fn update_type(
     };
     let shared = shared.inner().clone();
     on_worker(move || shared.change(|store| Ok(store.update_type(id, change)?))).await
+}
+
+/// Moves type `id` one step up or down the list; the first type shown is where new events go.
+#[tauri::command]
+#[specta::specta]
+async fn move_type(shared: State<'_, Shared>, id: TypeId, step: MoveStep) -> Result<(), AppError> {
+    let shared = shared.inner().clone();
+    on_worker(move || shared.change(|store| Ok(store.move_type(id, step)?))).await
 }
 
 /// How many events type `id` holds: what deleting it would take along, for the question before.

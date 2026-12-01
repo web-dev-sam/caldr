@@ -186,8 +186,8 @@ fn adoption_keeps_each_device_s_types_and_events_once() {
     assert_eq!(
         names,
         [
-            (gym.id, "Gym".to_owned()),
             (personal.id, "Personal".to_owned()),
+            (gym.id, "Gym".to_owned()),
             (work.id, "Work".to_owned()),
         ]
     );
@@ -403,7 +403,7 @@ fn adoption_keeps_a_type_that_differs_and_points_moved_occurrences_at_kept_types
         )
         .unwrap();
     let gym = joining.add_type(name("Gym")).unwrap();
-    let personal = joining.list_types().unwrap()[1].clone();
+    let personal = joining.list_types().unwrap()[0].clone();
     let mut series = new_event(gym.id, "Climb", date(2026, 11, 2));
     series.repeat = caldr_core::Repeat::Rule(caldr_core::Rule::every(caldr_core::Freq::Week, 1));
     let climb = joining.add_event(series).unwrap();

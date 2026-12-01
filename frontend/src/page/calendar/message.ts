@@ -8,6 +8,7 @@ import {
   FoundOccurrence,
   GridView,
   HiddenTypes,
+  MoveStep,
   Occurrence,
   Scope,
   TimeGrid,
@@ -86,6 +87,10 @@ export const Message = defineMessageUnion({
   ClickedConfirmDeleteType: {},
   SucceededDeleteType: { id: Schema.String, name: Schema.String },
   FailedDeleteType: { id: Schema.String, reason: Schema.String },
+  /** "Move up" or "Move down" under the type's colours: one step along the list. */
+  ClickedMoveType: { id: Schema.String, step: MoveStep },
+  SucceededMoveType: { id: Schema.String, step: MoveStep },
+  FailedMoveType: { id: Schema.String, reason: Schema.String },
   /** The eye beside a type: hides it from this device's views, or shows it again. */
   ClickedTypeVisibility: { id: Schema.String },
   /** `request` numbers the hidden types' reads and changes (`Model.hiddenRequest`). */

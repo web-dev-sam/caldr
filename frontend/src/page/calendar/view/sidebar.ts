@@ -36,6 +36,7 @@ import {
 } from '../reminder'
 import { nativeSelectView } from './nativeSelect'
 import { typeDeleteView } from './typeDelete'
+import { type ListEnds, typeOrderView } from './typeOrder'
 import { hideRefusalId, visibilityButtonView } from './visibility'
 
 // VIEW
@@ -199,11 +200,23 @@ const typeListView = (
     onNonEmpty: nonEmpty =>
       h.ul(
         [h.AriaLabelledBy(typesHeadingId), h.Class('flex flex-col')],
-        Array.map(nonEmpty, type => typeView(type, model, h)),
+        Array.map(nonEmpty, (type, index) =>
+          typeView(
+            type,
+            { isFirst: index === 0, isLast: index === nonEmpty.length - 1 },
+            model,
+            h,
+          ),
+        ),
       ),
   })
 
-const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
+const typeView = (
+  type: Type,
+  ends: ListEnds,
+  model: Model,
+  h: HtmlBuilder<Message>,
+): Html => {
   const { editing, renaming, recoloring, reminding } = model
   const isHidden = isTypeHidden(model, type.id)
   const maybeHideRefusal = Option.map(
@@ -269,6 +282,7 @@ const typeView = (type: Type, model: Model, h: HtmlBuilder<Message>): Html => {
                 Option.isSome(maybeReminderRefusal),
                 h,
               ),
+              typeOrderView(type, ends, model.typeMoving, h),
               typeDeleteView(type, model.typeDeleting, h),
             ],
           )

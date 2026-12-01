@@ -40,10 +40,10 @@ fn a_deleted_type_takes_its_events_and_comes_back_with_them() {
     assert_eq!(titles(&reopened, week), ["Gym"]);
 
     reopened.restore_type(work.id).unwrap();
-    assert_eq!(reopened.list_types().unwrap(), [home.clone(), work.clone()]);
+    assert_eq!(reopened.list_types().unwrap(), [work.clone(), home.clone()]);
     assert_eq!(titles(&reopened, week), ["Dentist", "Gym"]);
     let reopened = open(&path);
-    assert_eq!(reopened.list_types().unwrap(), [home, work]);
+    assert_eq!(reopened.list_types().unwrap(), [work, home]);
     assert_eq!(titles(&reopened, week), ["Dentist", "Gym"]);
 }
 

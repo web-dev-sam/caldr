@@ -79,7 +79,7 @@ fn importing_the_same_export_twice_adds_and_changes_nothing() {
         .into_iter()
         .map(|kind| kind.name.as_str().to_owned())
         .collect();
-    assert_eq!(types, ["Kids", "Personal"]);
+    assert_eq!(types, ["Personal", "Kids"]);
     assert_eq!(titles(&reopened, week_of(date(2026, 1, 5))), week);
 }
 
@@ -231,13 +231,13 @@ fn caldrs_own_export_imports_back_onto_the_same_events() {
         .export(None, &TimeZoneName::new(HOME), Timestamp::UNIX_EPOCH)
         .unwrap();
     let names: Vec<_> = exported.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["Kids", "Work"]);
+    assert_eq!(names, ["Work", "Kids"]);
     let calendars: Vec<_> = exported.iter().map(|e| read(&e.text)).collect();
     let kids_events = u32::try_from(read(KIDS).events.len()).unwrap();
     let again = store.import(calendars.clone()).unwrap();
     assert_eq!(
         counts(&again),
-        [("Kids", 0, 0, kids_events), ("Work", 0, 0, 2)]
+        [("Work", 0, 0, 2), ("Kids", 0, 0, kids_events)]
     );
 
     // The file has not changed since: caldr's own edit survives importing it again.
@@ -249,7 +249,7 @@ fn caldrs_own_export_imports_back_onto_the_same_events() {
     .unwrap();
     store.update_event(standup.id, renamed).unwrap();
     let kept = store.import(calendars).unwrap();
-    assert_eq!(counts(&kept)[1], ("Work", 0, 0, 2));
+    assert_eq!(counts(&kept)[0], ("Work", 0, 0, 2));
     assert_eq!(
         titles(&store, week_of(date(2026, 11, 26))),
         ["Daily standup", "Review", "Swimming", "Swimming"]
