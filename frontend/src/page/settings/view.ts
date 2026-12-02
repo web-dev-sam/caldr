@@ -30,6 +30,7 @@ import {
   activeHoursDial,
   shownHours,
 } from './model'
+import { precipitationRow, weatherPlaceRow } from './weatherView'
 
 // VIEW
 
@@ -157,7 +158,7 @@ const loadFailureView = (
   )
 
 /** The tray and login switches exist only on a desktop; a phone has neither. Every device chooses its
- *  maps and shows the calendar's active hours. */
+ *  maps, its weather place and precipitation, and shows the calendar's active hours. */
 const settingsView = (
   settings: Settings,
   model: Model,
@@ -191,6 +192,8 @@ const settingsView = (
           ]
         : []),
       mapsRow(settings, model.maps, h),
+      weatherPlaceRow(settings, model, h),
+      precipitationRow(settings, model.precipitation, h),
       AsyncData.matchData(model.activeHours, {
         onEmpty: () => h.empty,
         onFailure: reason =>

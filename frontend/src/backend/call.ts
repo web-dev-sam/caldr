@@ -172,6 +172,8 @@ const describeFailure = (rejection: unknown): string =>
           workerStopped: () => 'caldr stopped working on that; try again.',
           couldNotOpenMaps: () => "Couldn't open the map.",
           notALink: () => 'caldr opens only web and email links.',
+          placeWithoutCoordinates: () =>
+            'Pick the place from the suggestions: it needs a spot on the map.',
           couldNotOpenLink: () => "Couldn't open the link.",
           couldNotChangeStartAtLogin: () => "Couldn't change start at login.",
           couldNotSaveSetting: ({ message }) =>

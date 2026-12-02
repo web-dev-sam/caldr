@@ -111,7 +111,7 @@ describe('the week and day views', () => {
         'background-color',
         'var(--type-green)',
       ),
-      expect(text('13:00')).toExist(),
+      expect(text('13')).toExist(),
     )
   })
 

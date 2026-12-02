@@ -2,7 +2,6 @@
 //! opening a place in the system's maps or Google Maps. Only the running app talks to Photon: tests use
 //! a fake [`PlaceSearch`].
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use caldr_core::{
@@ -31,6 +30,15 @@ const ENCODED: &AsciiSet = &NON_ALPHANUMERIC
 pub(crate) struct PlaceSuggestions {
     suggestions: Vec<PlaceSuggestion>,
     offline: bool,
+}
+
+impl PlaceSuggestions {
+    /// Only the suggestions with coordinates.
+    pub(crate) fn located(mut self) -> Self {
+        self.suggestions
+            .retain(|suggestion| suggestion.place.lat_lon.is_some());
+        self
+    }
 }
 
 /// What location search is asked: the text, the language to name places in, and a place to prefer
@@ -193,27 +201,16 @@ fn photon_label(properties: &Properties) -> String {
     parts.join(", ")
 }
 
-/// Photon over HTTPS: rustls with the bundled Mozilla roots, the same on every platform.
+/// Photon over HTTPS.
 pub(crate) struct Photon {
     client: reqwest::Client,
 }
 
 impl Photon {
     pub(crate) fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let roots =
-            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-        let client = reqwest::Client::builder()
-            .tls_backend_preconfigured(tls)
-            .timeout(TIMEOUT)
-            .user_agent(concat!("caldr/", env!("CARGO_PKG_VERSION")))
-            .build()?;
-        Ok(Self { client })
+        Ok(Self {
+            client: crate::http::client(TIMEOUT)?,
+        })
     }
 }
 

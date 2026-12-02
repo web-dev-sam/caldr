@@ -36,6 +36,8 @@ pub(crate) enum AppError {
     CouldNotOpenMaps,
     /// Only web and email links are opened.
     NotALink,
+    /// The weather's default place must have coordinates: one picked from location search.
+    PlaceWithoutCoordinates,
     /// The system would not open the browser or the mail app.
     CouldNotOpenLink,
     /// The system would not add or remove caldr from the programs started at login.

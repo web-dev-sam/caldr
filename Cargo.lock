@@ -646,6 +646,7 @@ dependencies = [
  "caldr-ics",
  "caldr-store",
  "caldr-sync",
+ "futures-util",
  "gethostname",
  "if-addrs",
  "jiff 0.2.46",

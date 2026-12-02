@@ -8,6 +8,7 @@ import {
   HiddenTypes,
   MoveStep,
   Occurrence,
+  OccurrenceWeather,
   Scope,
   TimeGrid,
   Types,
@@ -370,6 +371,17 @@ export const noDraftLayout: DraftLayout = {
   maybeLaid: Option.none(),
 }
 
+/** What the weather on screen was asked for: the place shown, as read after the `generation`th
+ *  save. */
+export const WeatherAsk = Schema.Struct({
+  view: GridView,
+  date: Schema.String,
+  generation: Schema.Number,
+})
+export type WeatherAsk = typeof WeatherAsk.Type
+
+export const isSameWeatherAsk = Schema.toEquivalence(WeatherAsk)
+
 export const Model = Schema.Struct({
   types: TypesData.schema,
   newName: Schema.String,
@@ -437,6 +449,9 @@ export const Model = Schema.Struct({
   /** Lines of events a day in the month has room for on a phone-narrow window, as measured; a wide
    *  one keeps three. */
   maybeMonthLines: Schema.Option(Schema.Number),
+  /** The weather of the grid's occurrences, as Rust last answered for the grid on screen; it stays
+   *  until the next answer replaces it. */
+  weather: Schema.Array(OccurrenceWeather),
 })
 export type Model = typeof Model.Type
 
@@ -450,3 +465,23 @@ export const isSidebarBeside = (model: Model): boolean =>
 /** Whether this device hides type `id` from its views. */
 export const isTypeHidden = (model: Model, id: string): boolean =>
   model.hiddenTypes.includes(id)
+
+/** What the weather is asked for while a read grid is on screen; `None` while one loads. */
+export const weatherAskOf = (model: Model): Option.Option<WeatherAsk> =>
+  AsyncData.isSuccess(model.grid)
+    ? Option.map(model.maybePlace, place => ({
+        view: place.view,
+        date: place.date,
+        generation: model.generation,
+      }))
+    : Option.none()
+
+/** The weather of `occurrence`, if Rust gave it some. */
+export const weatherOf =
+  (weather: Model['weather']) =>
+  (occurrence: Occurrence): Option.Option<OccurrenceWeather> =>
+    Array.findFirst(
+      weather,
+      item =>
+        item.eventId === occurrence.eventId && item.key === occurrence.key,
+    )

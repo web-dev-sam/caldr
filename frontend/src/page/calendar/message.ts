@@ -10,12 +10,20 @@ import {
   HiddenTypes,
   MoveStep,
   Occurrence,
+  OccurrenceWeather,
   Scope,
   TimeGrid,
   Types,
 } from '../../backend'
 import * as Editor from './editor'
-import { EventPart, GridPoint, Place, PointerKind, Screen } from './model'
+import {
+  EventPart,
+  GridPoint,
+  Place,
+  PointerKind,
+  Screen,
+  WeatherAsk,
+} from './model'
 import { Deleted, Undo } from './series'
 
 // MESSAGE
@@ -139,6 +147,11 @@ export const Message = defineMessageUnion({
   SettledLayOutDraft: {
     request: Schema.Number,
     result: Schema.Result(TimeGrid, Schema.String),
+  },
+  /** Rust's weather for the grid on screen, as `asked` (asked again every half hour). */
+  SettledLoadWeather: {
+    asked: WeatherAsk,
+    result: Schema.Result(Schema.Array(OccurrenceWeather), Schema.String),
   },
 
   ClickedPrevious: {},

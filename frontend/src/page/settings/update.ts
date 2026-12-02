@@ -5,6 +5,7 @@ import { modifyFields } from 'foldkit/struct'
 import * as TimePicker from '@/components/timePicker'
 
 import { type MapsChoice } from '../../backend'
+import * as LatestRequest from '../../domain/latestRequest'
 import {
   LoadActiveHours,
   LoadBackupStatus,
@@ -24,10 +25,14 @@ import {
   HoursChange,
   MapsChange,
   type Model,
+  PrecipitationChange,
   SettingsData,
   type TypedHours,
+  WeatherPlaceChange,
+  WeatherPlaces,
   shownHours,
 } from './model'
+import { weatherCases } from './weatherUpdate'
 
 type UpdateReturn = Update.Return<Model, Message>
 
@@ -46,6 +51,11 @@ export const init = (): UpdateReturn => ({
     hoursChange: HoursChange.Idle(),
     timePicker: TimePicker.idle,
     backups: BackupStatusData.Loading(),
+    weatherQuery: '',
+    weatherPlaces: WeatherPlaces.Hidden(),
+    lastWeatherRequest: LatestRequest.none,
+    weatherPlaceChange: WeatherPlaceChange.Idle(),
+    precipitation: PrecipitationChange.Idle(),
   },
   commands: [LoadSettings(), LoadActiveHours(), LoadBackupStatus()],
 })
@@ -54,6 +64,8 @@ export const init = (): UpdateReturn => ({
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
+    ...weatherCases(model),
+
     SettledLoadSettings: ({ result }) => ({
       model: modifyFields(model, { settings: AsyncData.settle(result) }),
     }),

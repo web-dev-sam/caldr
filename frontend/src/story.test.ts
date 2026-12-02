@@ -441,6 +441,8 @@ describe('update', () => {
       maps: 'system',
       systemMaps: 'openStreetMap',
       desktop: true,
+      weatherPlace: null,
+      precipitation: 'chance',
     } as const
     story(
       update,

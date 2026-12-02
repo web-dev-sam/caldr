@@ -4,7 +4,15 @@ import { defineTaggedUnion } from 'foldkit/schema'
 
 import * as TimePicker from '@/components/timePicker'
 
-import { ActiveHours, BackupStatus, MapsChoice, Settings } from '../../backend'
+import {
+  ActiveHours,
+  BackupStatus,
+  MapsChoice,
+  Place,
+  PlaceSuggestions,
+  PrecipitationShown,
+  Settings,
+} from '../../backend'
 import { clockTime } from '../../domain/clockTime'
 
 // MODEL
@@ -57,6 +65,44 @@ export const HoursChange = defineTaggedUnion({
 })
 export type HoursChange = typeof HoursChange.Type
 
+/** The weather place's suggestions as Rust answered them for the text typed: past places first.
+ *  `maybeHighlighted` is the one the arrow keys are on; `maybeNote` says quietly that search is
+ *  offline (only past places answered) or why nothing could be asked. */
+export const WeatherPlaces = defineTaggedUnion({
+  Hidden: {},
+  Shown: {
+    suggestions: PlaceSuggestions.fields.suggestions,
+    maybeHighlighted: Schema.Option(Schema.Number),
+    maybeNote: Schema.Option(Schema.String),
+  },
+})
+export type WeatherPlaces = typeof WeatherPlaces.Type
+
+/** The weather place on its way to Rust, picked or cleared (`null`), shown as set while it is saved;
+ *  a refusal shows under it, with the place back at what Rust keeps. One request at a time, so the
+ *  file ends on the last pick: one made while a place is saved waits in `maybeNext`. */
+export const WeatherPlaceChange = defineTaggedUnion({
+  Idle: {},
+  Saving: {
+    place: Schema.NullOr(Place),
+    maybeNext: Schema.Option(Schema.NullOr(Place)),
+  },
+  Failed: { reason: Schema.String },
+})
+export type WeatherPlaceChange = typeof WeatherPlaceChange.Type
+
+/** The precipitation choice on its way to Rust, as the maps choice is: shown as chosen while it is
+ *  saved, a choice made meanwhile waiting in `maybeNext`, a refusal under it. */
+export const PrecipitationChange = defineTaggedUnion({
+  Idle: {},
+  Saving: {
+    shown: PrecipitationShown,
+    maybeNext: Schema.Option(PrecipitationShown),
+  },
+  Failed: { reason: Schema.String },
+})
+export type PrecipitationChange = typeof PrecipitationChange.Type
+
 export const Model = Schema.Struct({
   settings: SettingsData.schema,
   closeToTray: Change,
@@ -70,6 +116,13 @@ export const Model = Schema.Struct({
   /** The active hours fields' flick columns, on a touch screen. */
   timePicker: TimePicker.Model,
   backups: BackupStatusData.schema,
+  /** The weather place field as typed, empty once a suggestion is picked. */
+  weatherQuery: Schema.String,
+  weatherPlaces: WeatherPlaces,
+  /** Numbers the weather place searches, so an answer for text typed over since is dropped. */
+  lastWeatherRequest: Schema.Number,
+  weatherPlaceChange: WeatherPlaceChange,
+  precipitation: PrecipitationChange,
 })
 export type Model = typeof Model.Type
 

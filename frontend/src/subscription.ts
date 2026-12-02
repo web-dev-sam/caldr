@@ -13,10 +13,10 @@ const isCalendarShown = ({ route }: Model): boolean =>
   AppRoute.guards.Calendar(route) ||
   AppRoute.guards.Month(route)
 
-/** The calendar's keyboard shortcuts and the editor panel's wheel, while the calendar is the page
- *  shown; the active hours' wheel, while settings are; copies of backups kept here, while the backups
- *  page is; what another device changed, files dropped on the window and sync's status, on every
- *  page. */
+/** The calendar's keyboard shortcuts, the editor panel's wheel and the weather of the grid on screen,
+ *  while the calendar is the page shown; the active hours' wheel, while settings are; copies of
+ *  backups kept here, while the backups page is; what another device changed, files dropped on the
+ *  window and sync's status, on every page. */
 export const subscriptions = Subscription.aggregate(
   Subscription.lift(Backups.Notice.subscriptions)<Model, Message>({
     read: model => Option.some(model.backupNotice),
@@ -28,6 +28,11 @@ export const subscriptions = Subscription.aggregate(
     toParentMessage: message => Message.GotCalendarMessage({ message }),
   }),
   Subscription.lift(Calendar.editorSubscriptions)<Model, Message>({
+    read: model => Option.some(model.calendar),
+    when: isCalendarShown,
+    toParentMessage: message => Message.GotCalendarMessage({ message }),
+  }),
+  Subscription.lift(Calendar.weatherSubscriptions)<Model, Message>({
     read: model => Option.some(model.calendar),
     when: isCalendarShown,
     toParentMessage: message => Message.GotCalendarMessage({ message }),

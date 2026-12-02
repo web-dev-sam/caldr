@@ -594,6 +594,8 @@ describe('calendar backend', () => {
       maps: 'google',
       systemMaps: 'openStreetMap',
       desktop: true,
+      weatherPlace: null,
+      precipitation: 'chance',
     }
     const sent: Array<unknown> = []
     mockIPC((command, args) => {

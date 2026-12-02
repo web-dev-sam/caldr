@@ -13,7 +13,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use caldr_core::{MapsChoice, TypeId};
+use caldr_core::{MapsChoice, Place, PrecipitationShown, TypeId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -43,7 +43,7 @@ pub enum DeviceError {
 }
 
 /// The settings a device keeps for itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceSettings {
     /// Closing the window hides caldr to the tray instead of quitting (desktop).
     pub close_to_tray: bool,
@@ -51,6 +51,11 @@ pub struct DeviceSettings {
     pub start_at_login: bool,
     /// Where "Open in maps" shows a place.
     pub maps: MapsChoice,
+    /// Where the weather is forecast for an event whose own place has no coordinates; always one
+    /// with coordinates.
+    pub weather_place: Option<Place>,
+    /// How the event panel shows precipitation.
+    pub precipitation: PrecipitationShown,
 }
 
 impl Default for DeviceSettings {
@@ -70,6 +75,13 @@ struct DeviceFile {
     /// the file until this setting is changed here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     maps: Option<Value>,
+    /// A [`Place`] with coordinates as written; one this build cannot read reads as none and stays in
+    /// the file until this setting is changed here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weather_place: Option<Value>,
+    /// A [`PrecipitationShown`] as written, kept like `maps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    precipitation: Option<Value>,
     /// Reminders firing before this instant were shown or skipped (desktop's reminder timer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shown_up_to: Option<Timestamp>,
@@ -118,6 +130,8 @@ impl Default for DeviceFile {
             close_to_tray: true,
             start_at_login: false,
             maps: None,
+            weather_place: None,
+            precipitation: None,
             shown_up_to: None,
             keys: None,
             name: None,
@@ -141,6 +155,16 @@ impl DeviceFile {
                 .maps
                 .as_ref()
                 .and_then(|maps| MapsChoice::deserialize(maps).ok())
+                .unwrap_or_default(),
+            weather_place: self
+                .weather_place
+                .as_ref()
+                .and_then(|place| Place::deserialize(place).ok())
+                .filter(|place| place.lat_lon.is_some()),
+            precipitation: self
+                .precipitation
+                .as_ref()
+                .and_then(|shown| PrecipitationShown::deserialize(shown).ok())
                 .unwrap_or_default(),
         }
     }
@@ -199,6 +223,17 @@ impl Device {
     pub fn set_maps(&mut self, maps: MapsChoice) -> Result<(), DeviceError> {
         let maps = serde_json::to_value(maps).ok();
         self.change(|file| file.maps = maps)
+    }
+
+    /// Sets or clears the weather's default place. The caller checks it has coordinates.
+    pub fn set_weather_place(&mut self, place: Option<&Place>) -> Result<(), DeviceError> {
+        let place = place.and_then(|place| serde_json::to_value(place).ok());
+        self.change(|file| file.weather_place = place)
+    }
+
+    pub fn set_precipitation(&mut self, shown: PrecipitationShown) -> Result<(), DeviceError> {
+        let shown = serde_json::to_value(shown).ok();
+        self.change(|file| file.precipitation = shown)
     }
 
     /// Reminders firing before this instant were already shown or skipped; `None` before the first.

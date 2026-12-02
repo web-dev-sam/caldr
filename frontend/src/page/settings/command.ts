@@ -1,15 +1,21 @@
-import { Effect, Schema } from 'effect'
+import { Duration, Effect, Schema } from 'effect'
 import { Command } from 'foldkit'
+import * as Dom from 'foldkit/dom'
 
 import {
   MapsChoice,
+  Place,
+  PrecipitationShown,
   loadActiveHours,
   loadBackupStatus,
   loadSettings,
+  searchWeatherPlaces,
   setActiveHours,
   setCloseToTray,
   setMaps,
+  setPrecipitation,
   setStartAtLogin,
+  setWeatherPlace,
 } from '../../backend'
 import { Message } from './message'
 import { TypedHours } from './model'
@@ -87,5 +93,73 @@ export const SetMaps = Command.define('SetMaps', {
     setMaps(maps).pipe(
       Effect.map(settings => Message.SucceededSetMaps({ settings })),
       Effect.catch(reason => Effect.succeed(Message.FailedSetMaps({ reason }))),
+    ),
+})
+
+/** The weather place field, where focus goes back after a suggestion is clicked. */
+export const weatherPlaceInputId = 'weather-place'
+
+/** How long typing in the weather place field rests before Rust is asked for suggestions. */
+const weatherPause = Duration.millis(250)
+
+/** Waits for the weather place field to rest; the update asks for suggestions only if `request` is
+ *  still the latest change. */
+export const WaitForWeatherPause = Command.define('WaitForWeatherPause', {
+  args: { request: Schema.Number },
+  messages: [Message.CompletedWaitForWeatherPause],
+  execute: ({ request }) =>
+    Effect.sleep(weatherPause).pipe(
+      Effect.as(Message.CompletedWaitForWeatherPause({ request })),
+    ),
+})
+
+/** Suggestions for the weather place: past places, and search results once Rust searches. */
+export const SearchWeatherPlaces = Command.define('SearchWeatherPlaces', {
+  args: { query: Schema.String, request: Schema.Number },
+  messages: [
+    Message.SucceededSearchWeatherPlaces,
+    Message.FailedSearchWeatherPlaces,
+  ],
+  execute: ({ query, request }) =>
+    searchWeatherPlaces(query).pipe(
+      Effect.map(suggestions =>
+        Message.SucceededSearchWeatherPlaces({ request, suggestions }),
+      ),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSearchWeatherPlaces({ request, reason })),
+      ),
+    ),
+})
+
+/** Back to the weather place field after a suggestion was clicked. */
+export const FocusWeatherPlace = Command.define('FocusWeatherPlace', {
+  messages: [Message.CompletedFocusWeatherPlace],
+  execute: Dom.focus(`#${weatherPlaceInputId}`).pipe(
+    Effect.ignore,
+    Effect.as(Message.CompletedFocusWeatherPlace()),
+  ),
+})
+
+export const SetWeatherPlace = Command.define('SetWeatherPlace', {
+  args: { place: Schema.NullOr(Place) },
+  messages: [Message.SucceededSetWeatherPlace, Message.FailedSetWeatherPlace],
+  execute: ({ place }) =>
+    setWeatherPlace(place).pipe(
+      Effect.map(settings => Message.SucceededSetWeatherPlace({ settings })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetWeatherPlace({ reason })),
+      ),
+    ),
+})
+
+export const SetPrecipitation = Command.define('SetPrecipitation', {
+  args: { shown: PrecipitationShown },
+  messages: [Message.SucceededSetPrecipitation, Message.FailedSetPrecipitation],
+  execute: ({ shown }) =>
+    setPrecipitation(shown).pipe(
+      Effect.map(settings => Message.SucceededSetPrecipitation({ settings })),
+      Effect.catch(reason =>
+        Effect.succeed(Message.FailedSetPrecipitation({ reason })),
+      ),
     ),
 })

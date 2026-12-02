@@ -11,6 +11,7 @@ mod reminder;
 mod repeat;
 mod series;
 mod type_order;
+mod weather;
 
 pub use active_hours::{ActiveHours, ActiveHoursError};
 pub use event::{
@@ -39,3 +40,7 @@ pub use series::{
     edit_series, expand, preview_starts, settle_series,
 };
 pub use type_order::{ListPlace, MoveStep, places_for_move, sort_for_display};
+pub use weather::{
+    Degrees, FORECAST_DAYS, Hour, Precipitation, PrecipitationShown, Sky, Weather, WeatherSpan,
+    feels_like, weather,
+};

@@ -14,7 +14,7 @@ import {
 import { cn } from '@/lib/utils'
 import { Textarea } from '@foldkit/ui'
 
-import { type Type } from '../../../backend'
+import { type OccurrenceWeather, type Type } from '../../../backend'
 import { defaultLeadOf } from '../reminder'
 import { scopeChoiceView } from '../view/scopeChoice'
 import {
@@ -40,6 +40,7 @@ import {
 } from './model'
 import { reminderView } from './reminderView'
 import { repeatView } from './repeatView'
+import { weatherView } from './weatherView'
 
 // VIEW
 
@@ -48,6 +49,8 @@ export type ViewInputs = Readonly<{
   homeZone: string
   /** Pixels of the window's bottom under the on-screen keyboard; the bottom sheet sits above them. */
   keyboardInset: number
+  /** The forecast for the saved event open in the panel, if Rust gave it one. */
+  maybeWeather: Option.Option<OccurrenceWeather>
 }>
 
 /** Every field in one panel, never a second screen: on the right on a wide window, a bottom sheet on a
@@ -111,6 +114,7 @@ const panelView = (
           ),
         ],
         [
+          weatherView(inputs.maybeWeather, h),
           h.h2(
             [
               h.Id(headingId),

@@ -24,6 +24,7 @@ import {
 } from './checkOff'
 import { pressOf } from './press'
 import { type TimeGridInputs } from './timeGridInputs'
+import { skyIconView, weatherLabel } from './weather'
 
 export const percentOfDay = (minutes: number): string =>
   `${(minutes / minutesPerDay) * 100}%`
@@ -47,6 +48,10 @@ const twoLineGripMinutes = 50
 
 /** Below this a block has room for one line: its title and start time side by side. */
 export const oneLineBlockMinutes = 40
+
+/** From this long, a block has room under its checkbox for the weather's icon and the temperature
+ *  under that. */
+const degreesUnderCheckBoxMinutes = 60
 
 export const blockHeight = (minutes: number): string =>
   percentOfDay(Math.max(minutes, shortestBlockMinutes))
@@ -91,13 +96,20 @@ export const blockContentView = (
       ]
 }
 
-/** An event block's text, wherever one is drawn; the time grid's hours are sized on its line. */
-export const eventTextClass = 'text-xs leading-tight phone:text-[0.8125rem]'
+/** The time grid's hours are sized on a line of this text: three lines an hour. */
+export const hourTextClass = 'text-xs leading-tight phone:text-[0.8125rem]'
+
+/** An event block's text, wherever one is drawn: smaller than the hours' on a phone, so a narrow
+ *  week column beside a checkbox still fits a few letters of the title. */
+export const eventTextClass = 'text-xs leading-tight phone:text-[0.6875rem]'
+
+/** The room an event keeps at its left for its checkbox and the weather under it. */
+export const gutterClass = 'pl-6 phone:pl-[1.375rem]'
 
 export const blockLayout = (isOneLine: boolean): string =>
   isOneLine
-    ? 'flex h-full w-full items-start overflow-hidden whitespace-nowrap px-1.5 py-0.5'
-    : 'flex h-full w-full flex-wrap content-start gap-x-1.5 overflow-hidden px-1.5 py-0.5'
+    ? 'flex h-full w-full items-start overflow-hidden whitespace-nowrap px-1.5 py-0.5 phone:px-1'
+    : 'flex h-full w-full flex-wrap content-start gap-x-1.5 overflow-hidden px-1.5 py-0.5 phone:px-1'
 
 /** A press on an event, or on its bottom edge, as a gesture's start. */
 export const pressEvent = (
@@ -159,6 +171,18 @@ export const timedBlockView = (
   )
   const isCompleted = inputs.isCompleted(occurrence)
   const looks = checkStateLooks[checkStateOf(occurrence, isCompleted)]
+  const hasCheckBox = occurrence.completable && holdsFirstPiece
+  const maybeWeather = inputs.weatherOf(occurrence)
+  // NOTE: the weather's icon sits under the checkbox, or in its place on an event without one; a
+  // one-line block has no room under a checkbox, and only the first piece shown carries it. The
+  // average temperature goes under the icon where the block is tall enough for it.
+  const maybeSkyShown = Option.filter(
+    maybeWeather,
+    weather =>
+      weather.sky !== null && holdsFirstPiece && !(hasCheckBox && isOneLine),
+  )
+  const hasRoomForDegrees =
+    minutes >= (hasCheckBox ? degreesUnderCheckBoxMinutes : oneLineBlockMinutes)
   return h.keyed('div')(
     `${occurrenceName(occurrence)}-${block.day}`,
     [
@@ -182,9 +206,14 @@ export const timedBlockView = (
       eventButtonView(
         occurrence,
         eventElementId(occurrence, Option.some(block.day)),
-        `${occurrence.title}, ${times}`,
+        `${occurrence.title}, ${times}${Option.match(maybeWeather, {
+          onNone: () => '',
+          onSome: weather => `, ${weatherLabel(weather)}`,
+        })}`,
         cn(
           blockLayout(isOneLine),
+          (occurrence.completable || Option.isSome(maybeSkyShown)) &&
+            gutterClass,
           holdsEnd && bottomEdgeLook,
           holdsEnd &&
             minutes >= (isOneLine ? oneLineGripMinutes : twoLineGripMinutes) &&
@@ -204,7 +233,7 @@ export const timedBlockView = (
         inputs,
         h,
       ),
-      occurrence.completable && holdsFirstPiece
+      hasCheckBox
         ? checkBoxView(
             occurrence,
             isCompleted,
@@ -219,6 +248,36 @@ export const timedBlockView = (
             h,
           )
         : h.empty,
+      Option.match(maybeSkyShown, {
+        onNone: () => h.empty,
+        onSome: weather =>
+          h.span(
+            [
+              h.AriaHidden(true),
+              h.Class(
+                cn(
+                  'pointer-events-none absolute left-1.5 flex w-3.5 flex-col items-center gap-px text-foreground/70 phone:left-1 phone:w-4',
+                  hasCheckBox
+                    ? 'top-[1.125rem] phone:top-[1.1875rem]'
+                    : 'top-0.5 phone:top-px',
+                ),
+              ),
+            ],
+            [
+              skyIconView(weather, 'size-3.5 shrink-0 phone:size-4', h),
+              hasRoomForDegrees
+                ? h.span(
+                    [
+                      h.Class(
+                        'text-[0.625rem] leading-none font-medium tabular-nums',
+                      ),
+                    ],
+                    [String(weather.temperature.average)],
+                  )
+                : h.empty,
+            ],
+          ),
+      }),
     ],
   )
 }
@@ -252,7 +311,6 @@ export const eventButtonView = (
             isSameOccurrence(open, occurrence),
           ) && 'ring-2 ring-primary',
           className,
-          occurrence.completable && 'pl-6',
         ),
       ),
       h.Style({

@@ -83,20 +83,41 @@ export const commands = {
 	openPlace: (place: Place_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_place", { place }, options),
 	/**  Opens a link from a description in the browser or mail app: `http`, `https` and `mailto` only. */
 	openLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_link", { url }, options),
+	/**
+	 *  The weather of the occurrences the day, week or month view around `date` shows (without the
+	 *  calendars this device hides) that have any. Asks the forecast over the network; the grid itself
+	 *  never waits for it.
+	 */
+	gridWeather: (view: GridView, date: string, options?: InvokeOptions) => __TAURI_INVOKE<OccurrenceWeather_Serialize[]>("grid_weather", { view, date }, options),
+	/**
+	 *  Suggestions for the weather's default place: as the location field's, but only places with
+	 *  coordinates.
+	 */
+	searchWeatherPlaces: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<PlaceSuggestions_Serialize>("search_weather_places", { query }, options),
 	/**  This device's settings, as `device.json` holds them (its defaults when it is missing or unreadable). */
-	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("settings", undefined, options),
+	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings", undefined, options),
 	/**
 	 *  Whether closing the window keeps caldr running in the tray (desktop). Answers every setting: a
 	 *  file mended since caldr started is read again first, so another setting may have changed too.
 	 */
-	setCloseToTray: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_close_to_tray", { on }, options),
+	setCloseToTray: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_close_to_tray", { on }, options),
 	/**
 	 *  Registers or removes caldr as a program the system starts at login, then keeps the choice; if it
 	 *  cannot be kept, the system's registration is put back as it was. Answers every setting.
 	 */
-	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_start_at_login", { on }, options),
+	setStartAtLogin: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_start_at_login", { on }, options),
 	/**  Where "Open in maps" shows a place. Answers every setting. */
-	setMaps: (maps: MapsChoice, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_maps", { maps }, options),
+	setMaps: (maps: MapsChoice, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_maps", { maps }, options),
+	/**
+	 *  Sets the place the weather is forecast for when an event's own place has no coordinates, or
+	 *  clears it (`None`); a place without coordinates is refused. Answers every setting.
+	 */
+	setWeatherPlace: (place: Place_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_weather_place", { place }, options),
+	/**
+	 *  Whether the event panel shows the chance of precipitation or how much falls. Answers every
+	 *  setting.
+	 */
+	setPrecipitation: (shown: PrecipitationShown, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_precipitation", { shown }, options),
 	/**  The calendars this device hides from its views (none while `device.json` is unreadable). */
 	hiddenTypes: (options?: InvokeOptions) => __TAURI_INVOKE<TypeId[]>("hidden_types", undefined, options),
 	/**
@@ -269,6 +290,8 @@ export type AppError = { kind: "invalidName"; reason: NameError } |
 { kind: "couldNotOpenMaps" } | 
 /**  Only web and email links are opened. */
 { kind: "notALink" } | 
+/**  The weather's default place must have coordinates: one picked from location search. */
+{ kind: "placeWithoutCoordinates" } | 
 /**  The system would not open the browser or the mail app. */
 { kind: "couldNotOpenLink" } | 
 /**  The system would not add or remove caldr from the programs started at login. */
@@ -503,6 +526,16 @@ export type Days = number;
 export type DefaultReminderInput = 
 /**  Its events have no reminder unless they set one. */
 { kind: "none" } | { kind: "at"; minutesBefore: number };
+
+/**
+ *  Whole °C over an occurrence's hours: the lowest and highest (rounded), and the average rounded
+ *  down; all three the same for a single hour.
+ */
+export type Degrees = {
+	low: number,
+	high: number,
+	average: number,
+};
 
 /**  One paired device. */
 export type DeviceStatus = DeviceStatus_Serialize | DeviceStatus_Deserialize;
@@ -851,6 +884,34 @@ export type Occurrence = Occurrence_Serialize | Occurrence_Deserialize;
 export type OccurrenceKey = string;
 
 /**
+ *  One occurrence's weather. `default_place` is this device's default place's label when the
+ *  forecast is for it, the event having no place with coordinates.
+ */
+export type OccurrenceWeather = OccurrenceWeather_Serialize | OccurrenceWeather_Deserialize;
+
+/**
+ *  One occurrence's weather. `default_place` is this device's default place's label when the
+ *  forecast is for it, the event having no place with coordinates.
+ */
+export type OccurrenceWeather_Deserialize = {
+	eventId: EventId,
+	key: OccurrenceKey,
+	weather: Weather_Deserialize,
+	defaultPlace?: string | null,
+};
+
+/**
+ *  One occurrence's weather. `default_place` is this device's default place's label when the
+ *  forecast is for it, the event having no place with coordinates.
+ */
+export type OccurrenceWeather_Serialize = {
+	eventId: EventId,
+	key: OccurrenceKey,
+	weather: Weather_Serialize,
+	defaultPlace: string | null,
+};
+
+/**
  *  One occurrence of an event on the grid's days, with the display fields the grid and the editor
  *  need: an override's changes are already applied.
  */
@@ -1003,6 +1064,15 @@ export type Place_Serialize = {
 };
 
 /**
+ *  Precipitation over an occurrence's hours: the highest chance, or the total in tenths of a
+ *  millimetre.
+ */
+export type Precipitation = { kind: "chance"; percent: number } | { kind: "amount"; tenthsOfMm: number };
+
+/**  How a device shows precipitation: the chance of it, or how much falls. */
+export type PrecipitationShown = "chance" | "amount";
+
+/**
  *  A reminder a fixed number of minutes before an occurrence starts: `0` is at the start, at most
  *  [`Reminder::MAX_DAYS_BEFORE`] days before. The panel offers minutes, hours and days; they are all
  *  minutes here.
@@ -1143,14 +1213,42 @@ export type Scope = "this" | "following" | "all";
 /**
  *  What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
  *  `system_maps` is what the system choice of `maps` opens on this platform, for the page to name it.
+ *  `weather_place` is where the weather is forecast for events whose place has no coordinates.
  */
-export type Settings = {
+export type Settings = Settings_Serialize | Settings_Deserialize;
+
+/**
+ *  What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
+ *  `system_maps` is what the system choice of `maps` opens on this platform, for the page to name it.
+ *  `weather_place` is where the weather is forecast for events whose place has no coordinates.
+ */
+export type Settings_Deserialize = {
 	closeToTray: boolean,
 	startAtLogin: boolean,
 	maps: MapsChoice,
 	systemMaps: Maps,
 	desktop: boolean,
+	weatherPlace?: Place_Deserialize | null,
+	precipitation: PrecipitationShown,
 };
+
+/**
+ *  What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
+ *  `system_maps` is what the system choice of `maps` opens on this platform, for the page to name it.
+ *  `weather_place` is where the weather is forecast for events whose place has no coordinates.
+ */
+export type Settings_Serialize = {
+	closeToTray: boolean,
+	startAtLogin: boolean,
+	maps: MapsChoice,
+	systemMaps: Maps,
+	desktop: boolean,
+	weatherPlace: Place_Serialize | null,
+	precipitation: PrecipitationShown,
+};
+
+/**  The sky in an hour, as the forecast pictures it. */
+export type Sky = "clearDay" | "clearNight" | "partlyCloudyDay" | "partlyCloudyNight" | "cloudy" | "fog" | "wind" | "rain" | "sleet" | "snow" | "hail" | "thunderstorm";
 
 /**  Why sync, pairing or a change to the paired devices did not happen, for the person to act on. */
 export type SyncFailure = 
@@ -1327,6 +1425,34 @@ export type Type_Serialize = {
 export type UnreadableFile = {
 	name: string,
 	reason: string,
+};
+
+/**
+ *  The weather over an occurrence's hours: the worst sky, the range of temperatures and of what they
+ *  feel like, and precipitation as the device shows it (`None` when the forecast gives none).
+ */
+export type Weather = Weather_Serialize | Weather_Deserialize;
+
+/**
+ *  The weather over an occurrence's hours: the worst sky, the range of temperatures and of what they
+ *  feel like, and precipitation as the device shows it (`None` when the forecast gives none).
+ */
+export type Weather_Deserialize = {
+	sky?: Sky | null,
+	temperature: Degrees,
+	feelsLike: Degrees,
+	precipitation?: Precipitation | null,
+};
+
+/**
+ *  The weather over an occurrence's hours: the worst sky, the range of temperatures and of what they
+ *  feel like, and precipitation as the device shows it (`None` when the forecast gives none).
+ */
+export type Weather_Serialize = {
+	sky: Sky | null,
+	temperature: Degrees,
+	feelsLike: Degrees,
+	precipitation: Precipitation | null,
 };
 
 /**  A day of the week. */

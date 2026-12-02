@@ -27,6 +27,7 @@ import {
   Screen,
   Toast,
   isShownCompleted,
+  weatherOf,
 } from '../model'
 import { type Deleted, isSameOccurrence } from '../series'
 import {
@@ -103,6 +104,13 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
                   onSome: clock => clock.zone,
                 }),
                 keyboardInset: model.keyboardInset,
+                maybeWeather: Editor.Panel.match(model.editor.panel, {
+                  Closed: () => Option.none(),
+                  Open: ({ target }) =>
+                    Editor.Target.guards.Existing(target)
+                      ? weatherOf(model.weather)(target.occurrence)
+                      : Option.none(),
+                }),
               },
               toParentMessage: message => Message.GotEditorMessage({ message }),
             }),
@@ -171,6 +179,7 @@ const gridAreaView = (model: Model, h: HtmlBuilder<Message>): Html =>
             model.scopePrompt,
             model.drops,
             model.draftLayout,
+            model.weather,
             h,
           ),
   })
@@ -228,12 +237,15 @@ const pageTimeGridView = (
   scopePrompt: ScopePrompt,
   drops: Model['drops'],
   draftLayout: Model['draftLayout'],
+  weather: Model['weather'],
   h: HtmlBuilder<Message>,
 ): Html =>
   timeGridView(
     {
       ...gridInputsOf(grid, types, checkOffs, todayDate, editor),
       nowMinute,
+      weatherOf: occurrence =>
+        Option.map(weatherOf(weather)(occurrence), item => item.weather),
       ...Option.match(creatingDraftOf(gesture), {
         onSome: draft => ({
           maybeDraft: Option.some(draft),

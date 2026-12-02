@@ -11,6 +11,7 @@ mod desktop;
 mod dev_route;
 mod error;
 mod haptic;
+mod http;
 mod places;
 mod reminders;
 mod settings;
@@ -18,6 +19,7 @@ mod sync;
 #[cfg(desktop)]
 mod theme;
 mod transfer;
+mod weather;
 mod zones;
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -219,6 +221,7 @@ pub fn run() {
             // Its first pass reads the document just opened; later ones follow every change.
             reminders::start(app.handle(), shared, device);
             app.manage(places::Photon::new()?);
+            app.manage(weather::Kept::new(weather::BrightSky::new()?));
             #[cfg(all(desktop, debug_assertions))]
             {
                 transfer::drop_from_env(app.handle());

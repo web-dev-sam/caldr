@@ -16,6 +16,8 @@ fn without_a_file_the_defaults_apply_and_nothing_is_written() {
             close_to_tray: true,
             start_at_login: false,
             maps: MapsChoice::System,
+            weather_place: None,
+            precipitation: PrecipitationShown::Chance,
         }
     );
     assert_eq!(device.refusal(), None);
@@ -231,6 +233,32 @@ fn a_maps_choice_a_newer_build_wrote_reads_as_the_default_and_is_kept() {
     device.set_maps(MapsChoice::System).unwrap();
     let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(written["maps"], "system");
+}
+
+#[test]
+fn the_weather_settings_survive_reopening_and_a_file_from_before_them_opens() {
+    let (_dir, path) = folder();
+    fs::write(&path, r#"{"version":1,"close_to_tray":false}"#).unwrap();
+    let mut device = Device::open(&path);
+    assert_eq!(device.settings().weather_place, None);
+    let berlin = Place::parse("Berlin", caldr_core::LatLon::new(52.52, 13.4)).unwrap();
+    device.set_weather_place(Some(&berlin)).unwrap();
+    device
+        .set_precipitation(PrecipitationShown::Amount)
+        .unwrap();
+    let reopened = Device::open(&path).settings();
+    assert_eq!(reopened.weather_place, Some(berlin));
+    assert_eq!(reopened.precipitation, PrecipitationShown::Amount);
+    assert!(!reopened.close_to_tray);
+    device.set_weather_place(None).unwrap();
+    assert_eq!(Device::open(&path).settings().weather_place, None);
+}
+
+#[test]
+fn a_weather_place_without_coordinates_reads_as_none() {
+    let (_dir, path) = folder();
+    fs::write(&path, r#"{"version":1,"weather_place":{"label":"Home"}}"#).unwrap();
+    assert_eq!(Device::open(&path).settings().weather_place, None);
 }
 
 fn keys(seed: u8) -> DeviceKeys {

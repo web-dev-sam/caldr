@@ -22,7 +22,7 @@ use crate::settings::DeviceState;
 use crate::zones::{self, SystemZones};
 
 /// The first day of the week; a setting later.
-const WEEK_START: Weekday = Weekday::Monday;
+pub(crate) const WEEK_START: Weekday = Weekday::Monday;
 
 pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
@@ -51,10 +51,14 @@ pub(crate) fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         search_places,
         open_place,
         open_link,
+        crate::weather::grid_weather,
+        crate::weather::search_weather_places,
         crate::settings::settings,
         crate::settings::set_close_to_tray,
         crate::settings::set_start_at_login,
         crate::settings::set_maps,
+        crate::settings::set_weather_place,
+        crate::settings::set_precipitation,
         crate::settings::hidden_types,
         crate::settings::set_type_hidden,
         crate::transfer::choose_import_file,

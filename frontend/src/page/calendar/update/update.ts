@@ -46,6 +46,7 @@ import { reloadTypes, sidebarCases } from './sidebar'
 import { toastCases } from './toast'
 import { typeDeleteCases } from './typeDelete'
 import { visibilityCases } from './visibility'
+import { weatherCases } from './weather'
 
 // INIT
 
@@ -93,6 +94,7 @@ export const init = (
     maybeElsewhereCheck: Option.none(),
     keyboardInset: 0,
     maybeMonthLines: Option.none(),
+    weather: [],
   }
   return Update.combine(model, [
     stepModel => ({
@@ -130,6 +132,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       ...backCases(model),
       ...typeDeleteCases(model),
       ...visibilityCases(model),
+      ...weatherCases(model),
     }),
   )
 
@@ -198,6 +201,7 @@ type _HandledOnce = ExpectNone<
       ReturnType<typeof backCases>,
       ReturnType<typeof typeDeleteCases>,
       ReturnType<typeof visibilityCases>,
+      ReturnType<typeof weatherCases>,
     ]
   >
 >

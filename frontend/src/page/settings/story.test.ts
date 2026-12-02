@@ -5,12 +5,17 @@ import { describe, expect, test } from 'vitest'
 import * as TimePicker from '@/components/timePicker'
 
 import {
+  FocusWeatherPlace,
   LoadActiveHours,
   LoadSettings,
+  SearchWeatherPlaces,
   SetActiveHours,
   SetCloseToTray,
   SetMaps,
+  SetPrecipitation,
   SetStartAtLogin,
+  SetWeatherPlace,
+  WaitForWeatherPause,
 } from './command'
 import { Message } from './message'
 import {
@@ -20,7 +25,10 @@ import {
   HoursChange,
   MapsChange,
   type Model,
+  PrecipitationChange,
   SettingsData,
+  WeatherPlaceChange,
+  WeatherPlaces,
   shownHours,
 } from './model'
 import { init, update } from './update'
@@ -31,6 +39,8 @@ const desktop = {
   maps: 'system',
   systemMaps: 'openStreetMap',
   desktop: true,
+  weatherPlace: null,
+  precipitation: 'chance',
 } as const
 
 const loaded: Model = {
@@ -45,6 +55,11 @@ const loaded: Model = {
   hoursChange: HoursChange.Idle(),
   timePicker: TimePicker.idle,
   backups: BackupStatusData.Loading(),
+  weatherQuery: '',
+  weatherPlaces: WeatherPlaces.Hidden(),
+  lastWeatherRequest: 0,
+  weatherPlaceChange: WeatherPlaceChange.Idle(),
+  precipitation: PrecipitationChange.Idle(),
 }
 
 describe('update', () => {
@@ -420,6 +435,282 @@ describe('active hours', () => {
             data: { startMinute: 420, endMinute: 1380 },
           }),
         )
+      }),
+    )
+  })
+})
+
+describe('weather place', () => {
+  const berlin = { label: 'Berlin', latLon: { lat: 52.52, lon: 13.405 } }
+  const bern = { label: 'Bern', latLon: { lat: 46.95, lon: 7.45 } }
+  const inBerlin = { ...desktop, weatherPlace: berlin }
+
+  const answer = (
+    request: number,
+    places: ReadonlyArray<typeof berlin>,
+    offline = false,
+  ) =>
+    Message.SucceededSearchWeatherPlaces({
+      request,
+      suggestions: {
+        suggestions: places.map(place => ({ place, source: 'search' })),
+        offline,
+      },
+    })
+
+  /** Typing `query` rests, and Rust is asked about it as request `request`. */
+  const searched = (query: string, request: number) => [
+    message(Message.UpdatedWeatherQuery({ value: query })),
+    Command.expectExact(WaitForWeatherPause({ request })),
+    Command.resolve(
+      WaitForWeatherPause,
+      Message.CompletedWaitForWeatherPause({ request }),
+    ),
+    Command.expectExact(SearchWeatherPlaces({ query, request })),
+  ]
+
+  test('a picked suggestion goes to Rust, and the list closes with the field emptied', () => {
+    story(
+      update,
+      given(loaded),
+      ...searched('Ber', 1),
+      Command.resolve(SearchWeatherPlaces, answer(1, [berlin, bern])),
+      model(model => {
+        expect(model.weatherPlaces).toEqual(
+          WeatherPlaces.Shown({
+            suggestions: [
+              { place: berlin, source: 'search' },
+              { place: bern, source: 'search' },
+            ],
+            maybeHighlighted: Option.none(),
+            maybeNote: Option.none(),
+          }),
+        )
+      }),
+      message(Message.SelectedWeatherPlace({ index: 0 })),
+      Command.expectExact(
+        SetWeatherPlace({ place: berlin }),
+        FocusWeatherPlace(),
+      ),
+      model(model => {
+        expect(model.weatherQuery).toBe('')
+        expect(model.weatherPlaces).toEqual(WeatherPlaces.Hidden())
+        expect(model.weatherPlaceChange).toEqual(
+          WeatherPlaceChange.Saving({
+            place: berlin,
+            maybeNext: Option.none(),
+          }),
+        )
+      }),
+      Command.resolve(FocusWeatherPlace, Message.CompletedFocusWeatherPlace()),
+      Command.resolve(
+        SetWeatherPlace,
+        Message.SucceededSetWeatherPlace({ settings: inBerlin }),
+      ),
+      model(model => {
+        expect(model.weatherPlaceChange).toEqual(WeatherPlaceChange.Idle())
+        expect(model.settings).toEqual(SettingsData.Success({ data: inBerlin }))
+      }),
+    )
+  })
+
+  test('Clear takes the place away', () => {
+    story(
+      update,
+      given({ ...loaded, settings: SettingsData.Success({ data: inBerlin }) }),
+      message(Message.ClickedClearWeatherPlace()),
+      Command.expectExact(
+        SetWeatherPlace({ place: null }),
+        FocusWeatherPlace(),
+      ),
+      Command.resolve(FocusWeatherPlace, Message.CompletedFocusWeatherPlace()),
+      Command.resolve(
+        SetWeatherPlace,
+        Message.SucceededSetWeatherPlace({ settings: desktop }),
+      ),
+      model(model => {
+        expect(model.settings).toEqual(SettingsData.Success({ data: desktop }))
+      }),
+    )
+  })
+
+  test("Rust's refusal shows and the place stays as Rust keeps it", () => {
+    const reason =
+      'Pick the place from the suggestions: it needs a spot on the map.'
+    story(
+      update,
+      given(loaded),
+      ...searched('Ber', 1),
+      Command.resolve(SearchWeatherPlaces, answer(1, [berlin])),
+      message(Message.SelectedWeatherPlace({ index: 0 })),
+      Command.resolve(FocusWeatherPlace, Message.CompletedFocusWeatherPlace()),
+      Command.resolve(
+        SetWeatherPlace,
+        Message.FailedSetWeatherPlace({ reason }),
+      ),
+      model(model => {
+        expect(model.weatherPlaceChange).toEqual(
+          WeatherPlaceChange.Failed({ reason }),
+        )
+        expect(model.settings).toEqual(loaded.settings)
+      }),
+    )
+  })
+
+  // "Ber" typed after "Be": Rust was asked twice, and has answered the second.
+  const answeredBer: Model = {
+    ...loaded,
+    weatherQuery: 'Ber',
+    lastWeatherRequest: 2,
+    weatherPlaces: WeatherPlaces.Shown({
+      suggestions: [{ place: berlin, source: 'search' }],
+      maybeHighlighted: Option.none(),
+      maybeNote: Option.none(),
+    }),
+  }
+
+  test('a late answer, or a late pause, for text typed over since is dropped', () => {
+    story(
+      update,
+      given(answeredBer),
+      message(answer(1, [bern])),
+      Command.expectNone(),
+      message(Message.CompletedWaitForWeatherPause({ request: 1 })),
+      Command.expectNone(),
+      model(model => {
+        expect(model).toEqual(answeredBer)
+      }),
+    )
+  })
+
+  test('Escape puts the list away, and an answer on its way then stays away', () => {
+    story(
+      update,
+      given({ ...answeredBer, lastWeatherRequest: 1 }),
+      message(Message.PressedWeatherEscape()),
+      Command.expectNone(),
+      message(answer(1, [berlin])),
+      model(model => {
+        expect(model.weatherPlaces).toEqual(WeatherPlaces.Hidden())
+        expect(model.weatherQuery).toBe('Ber')
+      }),
+    )
+  })
+
+  test('offline, past places show with a quiet note', () => {
+    story(
+      update,
+      given(loaded),
+      ...searched('Ber', 1),
+      Command.resolve(SearchWeatherPlaces, answer(1, [], true)),
+      model(model => {
+        expect(model.weatherPlaces).toEqual(
+          WeatherPlaces.Shown({
+            suggestions: [],
+            maybeHighlighted: Option.none(),
+            maybeNote: Option.some('Search is offline: only past places.'),
+          }),
+        )
+      }),
+    )
+  })
+
+  test('↓ highlights the first suggestion and on, ↑ goes back to the field', () => {
+    story(
+      update,
+      given(loaded),
+      ...searched('Ber', 1),
+      Command.resolve(SearchWeatherPlaces, answer(1, [berlin, bern])),
+      message(Message.PressedWeatherArrow({ direction: 'down' })),
+      message(Message.PressedWeatherArrow({ direction: 'down' })),
+      message(Message.PressedWeatherArrow({ direction: 'down' })),
+      model(model => {
+        expect(
+          WeatherPlaces.guards.Shown(model.weatherPlaces) &&
+            model.weatherPlaces.maybeHighlighted,
+        ).toEqual(Option.some(1))
+      }),
+      message(Message.PressedWeatherArrow({ direction: 'up' })),
+      message(Message.PressedWeatherArrow({ direction: 'up' })),
+      model(model => {
+        expect(
+          WeatherPlaces.guards.Shown(model.weatherPlaces) &&
+            model.weatherPlaces.maybeHighlighted,
+        ).toEqual(Option.none())
+      }),
+    )
+  })
+})
+
+describe('precipitation', () => {
+  const amount = { ...desktop, precipitation: 'amount' } as const
+
+  test('a choice shows while Rust keeps it, then the kept one', () => {
+    story(
+      update,
+      given(loaded),
+      message(Message.SelectedPrecipitation({ shown: 'amount' })),
+      Command.expectExact(SetPrecipitation({ shown: 'amount' })),
+      model(model => {
+        expect(model.precipitation).toEqual(
+          PrecipitationChange.Saving({
+            shown: 'amount',
+            maybeNext: Option.none(),
+          }),
+        )
+      }),
+      Command.resolve(
+        SetPrecipitation,
+        Message.SucceededSetPrecipitation({ settings: amount }),
+      ),
+      model(model => {
+        expect(model.precipitation).toEqual(PrecipitationChange.Idle())
+        expect(model.settings).toEqual(SettingsData.Success({ data: amount }))
+      }),
+    )
+  })
+
+  test('a choice made while one is saved waits for its answer, then goes', () => {
+    story(
+      update,
+      given({
+        ...loaded,
+        precipitation: PrecipitationChange.Saving({
+          shown: 'amount',
+          maybeNext: Option.none(),
+        }),
+      }),
+      message(Message.SelectedPrecipitation({ shown: 'chance' })),
+      Command.expectNone(),
+      message(Message.SucceededSetPrecipitation({ settings: amount })),
+      Command.expectExact(SetPrecipitation({ shown: 'chance' })),
+      Command.resolve(
+        SetPrecipitation,
+        Message.SucceededSetPrecipitation({ settings: desktop }),
+      ),
+      model(model => {
+        expect(model.precipitation).toEqual(PrecipitationChange.Idle())
+        expect(model.settings).toEqual(SettingsData.Success({ data: desktop }))
+      }),
+    )
+  })
+
+  test("Rust's refusal shows and the choice stays as Rust keeps it", () => {
+    story(
+      update,
+      given(loaded),
+      message(Message.SelectedPrecipitation({ shown: 'amount' })),
+      Command.resolve(
+        SetPrecipitation,
+        Message.FailedSetPrecipitation({
+          reason: "Couldn't save the setting.",
+        }),
+      ),
+      model(model => {
+        expect(model.precipitation).toEqual(
+          PrecipitationChange.Failed({ reason: "Couldn't save the setting." }),
+        )
+        expect(model.settings).toEqual(loaded.settings)
       }),
     )
   })

@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use caldr_core::{MapsChoice, TypeId};
+use caldr_core::{MapsChoice, Place, PrecipitationShown, TypeId};
 use caldr_store::{Device, DeviceSettings};
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -33,6 +33,7 @@ impl DeviceState {
 
 /// What the settings page shows. `desktop` is false on a phone, which has no tray and no login.
 /// `system_maps` is what the system choice of `maps` opens on this platform, for the page to name it.
+/// `weather_place` is where the weather is forecast for events whose place has no coordinates.
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Settings {
@@ -41,6 +42,8 @@ pub(crate) struct Settings {
     maps: MapsChoice,
     system_maps: Maps,
     desktop: bool,
+    weather_place: Option<Place>,
+    precipitation: PrecipitationShown,
 }
 
 impl From<DeviceSettings> for Settings {
@@ -51,6 +54,8 @@ impl From<DeviceSettings> for Settings {
             maps: settings.maps,
             system_maps: Maps::SYSTEM,
             desktop: cfg!(desktop),
+            weather_place: settings.weather_place,
+            precipitation: settings.precipitation,
         }
     }
 }
@@ -91,6 +96,43 @@ pub(crate) async fn set_maps(
     on_worker(move || {
         let mut device = device.lock();
         device.set_maps(maps)?;
+        Ok(device.settings().into())
+    })
+    .await
+}
+
+/// Sets the place the weather is forecast for when an event's own place has no coordinates, or
+/// clears it (`None`); a place without coordinates is refused. Answers every setting.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_weather_place(
+    device: State<'_, DeviceState>,
+    place: Option<Place>,
+) -> Result<Settings, AppError> {
+    if place.as_ref().is_some_and(|place| place.lat_lon.is_none()) {
+        return Err(AppError::PlaceWithoutCoordinates);
+    }
+    let device = device.inner().clone();
+    on_worker(move || {
+        let mut device = device.lock();
+        device.set_weather_place(place.as_ref())?;
+        Ok(device.settings().into())
+    })
+    .await
+}
+
+/// Whether the event panel shows the chance of precipitation or how much falls. Answers every
+/// setting.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_precipitation(
+    device: State<'_, DeviceState>,
+    shown: PrecipitationShown,
+) -> Result<Settings, AppError> {
+    let device = device.inner().clone();
+    on_worker(move || {
+        let mut device = device.lock();
+        device.set_precipitation(shown)?;
         Ok(device.settings().into())
     })
     .await

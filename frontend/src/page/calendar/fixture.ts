@@ -87,6 +87,7 @@ export const gridAtRest = {
   maybeElsewhereCheck: Option.none(),
   keyboardInset: 0,
   maybeMonthLines: Option.none(),
+  weather: [],
   hiddenTypes: [],
   hiddenRequest: 0,
   maybeHideRefusal: Option.none(),

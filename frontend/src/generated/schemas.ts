@@ -49,6 +49,8 @@ export const AppErrorSchema = Schema.Union([Schema.Struct({
 }), Schema.Struct({
 	kind: Schema.Literal("notALink")
 }), Schema.Struct({
+	kind: Schema.Literal("placeWithoutCoordinates")
+}), Schema.Struct({
 	kind: Schema.Literal("couldNotOpenLink")
 }), Schema.Struct({
 	kind: Schema.Literal("couldNotChangeStartAtLogin")
@@ -178,6 +180,12 @@ export const DefaultReminderInputSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("at"),
 	minutesBefore: Schema.Int
 })]);
+
+export const DegreesSchema = Schema.Struct({
+	low: Schema.Int,
+	high: Schema.Int,
+	average: Schema.Int
+});
 
 export const DeviceStatusSchema = Schema.Struct({
 	id: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
@@ -375,6 +383,13 @@ export const OccurrenceSchema = Schema.Struct({
 
 export const OccurrenceKeySchema = Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))));
 
+export const OccurrenceWeatherSchema = Schema.Struct({
+	eventId: Schema.suspend(() => EventIdSchema),
+	key: Schema.suspend(() => OccurrenceKeySchema),
+	weather: Schema.suspend(() => WeatherSchema),
+	defaultPlace: Schema.NullOr(Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))))
+});
+
 export const PairingOfferSchema = Schema.Struct({
 	code: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	uri: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
@@ -398,6 +413,16 @@ export const PlaceSuggestionsSchema = Schema.Struct({
 	suggestions: Schema.Array(Schema.suspend(() => PlaceSuggestionSchema)),
 	offline: Schema.Boolean
 });
+
+export const PrecipitationSchema = Schema.Union([Schema.Struct({
+	kind: Schema.Literal("chance"),
+	percent: Schema.Int
+}), Schema.Struct({
+	kind: Schema.Literal("amount"),
+	tenthsOfMm: Schema.Int
+})]);
+
+export const PrecipitationShownSchema = Schema.Union([Schema.Literal("chance"), Schema.Literal("amount")]);
 
 export const ReminderSchema = Schema.Struct({
 	minutesBefore: Schema.Int
@@ -510,8 +535,12 @@ export const SettingsSchema = Schema.Struct({
 	startAtLogin: Schema.Boolean,
 	maps: Schema.suspend(() => MapsChoiceSchema),
 	systemMaps: Schema.suspend(() => MapsSchema),
-	desktop: Schema.Boolean
+	desktop: Schema.Boolean,
+	weatherPlace: Schema.NullOr(Schema.suspend(() => PlaceSchema)),
+	precipitation: Schema.suspend(() => PrecipitationShownSchema)
 });
+
+export const SkySchema = Schema.Union([Schema.Literal("clearDay"), Schema.Literal("clearNight"), Schema.Literal("partlyCloudyDay"), Schema.Literal("partlyCloudyNight"), Schema.Literal("cloudy"), Schema.Literal("fog"), Schema.Literal("wind"), Schema.Literal("rain"), Schema.Literal("sleet"), Schema.Literal("snow"), Schema.Literal("hail"), Schema.Literal("thunderstorm")]);
 
 export const SyncFailureSchema = Schema.Union([Schema.Struct({
 	kind: Schema.Literal("off"),
@@ -605,6 +634,13 @@ export const TypeNameSchema = Schema.String.pipe(Schema.check(Schema.makeFilter(
 export const UnreadableFileSchema = Schema.Struct({
 	name: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value)))),
 	reason: Schema.String.pipe(Schema.check(Schema.makeFilter((value: string) => !/[\uD800-\uDFFF]/u.test(value))))
+});
+
+export const WeatherSchema = Schema.Struct({
+	sky: Schema.NullOr(Schema.suspend(() => SkySchema)),
+	temperature: Schema.suspend(() => DegreesSchema),
+	feelsLike: Schema.suspend(() => DegreesSchema),
+	precipitation: Schema.NullOr(Schema.suspend(() => PrecipitationSchema))
 });
 
 export const WeekdaySchema = Schema.Union([Schema.Literal("monday"), Schema.Literal("tuesday"), Schema.Literal("wednesday"), Schema.Literal("thursday"), Schema.Literal("friday"), Schema.Literal("saturday"), Schema.Literal("sunday")]);

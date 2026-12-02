@@ -3,7 +3,14 @@ import { defineMessageUnion } from 'foldkit/message'
 
 import * as TimePicker from '@/components/timePicker'
 
-import { ActiveHours, BackupStatus, MapsChoice, Settings } from '../../backend'
+import {
+  ActiveHours,
+  BackupStatus,
+  MapsChoice,
+  PlaceSuggestions,
+  PrecipitationShown,
+  Settings,
+} from '../../backend'
 
 // MESSAGE
 
@@ -35,5 +42,25 @@ export const Message = defineMessageUnion({
   SucceededSetActiveHours: { hours: ActiveHours },
   FailedSetActiveHours: { reason: Schema.String },
   GotTimePickerMessage: { message: TimePicker.Message },
+
+  UpdatedWeatherQuery: { value: Schema.String },
+  CompletedWaitForWeatherPause: { request: Schema.Number },
+  SucceededSearchWeatherPlaces: {
+    request: Schema.Number,
+    suggestions: PlaceSuggestions,
+  },
+  FailedSearchWeatherPlaces: { request: Schema.Number, reason: Schema.String },
+  PressedWeatherArrow: { direction: Schema.Literals(['down', 'up']) },
+  PressedWeatherEscape: {},
+  LeftWeatherPlace: {},
+  SelectedWeatherPlace: { index: Schema.Number },
+  CompletedFocusWeatherPlace: {},
+  ClickedClearWeatherPlace: {},
+  SucceededSetWeatherPlace: { settings: Settings },
+  FailedSetWeatherPlace: { reason: Schema.String },
+
+  SelectedPrecipitation: { shown: PrecipitationShown },
+  SucceededSetPrecipitation: { settings: Settings },
+  FailedSetPrecipitation: { reason: Schema.String },
 })
 export type Message = typeof Message.Type

@@ -39,6 +39,7 @@ caldr-core.workspace = true
 caldr-ics.workspace = true
 caldr-store.workspace = true
 caldr-sync.workspace = true
+futures-util.workspace = true
 jiff.workspace = true
 percent-encoding.workspace = true
 reqwest.workspace = true

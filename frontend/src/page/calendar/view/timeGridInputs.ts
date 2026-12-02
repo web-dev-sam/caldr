@@ -1,6 +1,11 @@
 import { type Option } from 'effect'
 
-import { type Color, type Occurrence, type TimeGrid } from '../../../backend'
+import {
+  type Color,
+  type Occurrence,
+  type TimeGrid,
+  type Weather,
+} from '../../../backend'
 import { type Draft } from '../draft'
 import { type HoldTarget } from './holdFill'
 
@@ -21,6 +26,8 @@ export type TimeGridInputs = Readonly<{
   /** Whether an occurrence shows checked off, a check-off on its way included. */
   isCompleted: (occurrence: Occurrence) => boolean
   maybeToday: Option.Option<string>
+  /** The weather Rust gave an occurrence, if any. */
+  weatherOf: (occurrence: Occurrence) => Option.Option<Weather>
   /** Minutes since midnight on the home clock, drawn as the now-line in today's column. */
   nowMinute: number
   maybeDraft: Option.Option<Draft>

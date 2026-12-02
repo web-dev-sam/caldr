@@ -9,7 +9,6 @@ import {
   type TimeGrid,
   type TimedBlock,
 } from '../../../backend'
-import { clockTime } from '../../../domain/clockTime'
 import {
   eventElementId,
   gridHoursId,
@@ -28,6 +27,8 @@ import {
   blockLayout,
   eventButtonView,
   eventTextClass,
+  gutterClass,
+  hourTextClass,
   oneLineBlockMinutes,
   percentOfDay,
   timedBlockView,
@@ -36,20 +37,23 @@ import { floatingLayerView } from './floating'
 import { holdFillView } from './holdFill'
 import { onFingerPress, pressOf } from './press'
 import { type TimeGridInputs } from './timeGridInputs'
+import { skyIconView, weatherLabel } from './weather'
 
 // VIEW
 
 export const timeGridDraftId = 'time-grid-draft'
 
-/** An hour of the grid: three lines of an event block's text (`eventTextClass`, 13 px on a phone,
- *  set on the hours), each with the block's 1 px gap, so the shortest block, 20 minutes, holds
- *  one line: 48 px at 100 %, 51.75 px on a phone. NOTE: Android's font size setting grows text and
- *  `lh` but not `rem`, so the hours grow with the text, and Rust's 20-minute floor for overlaps stays
- *  what is drawn. */
+/** An hour of the grid: three lines of the hours' text (`hourTextClass`, 13 px on a phone, set on
+ *  the grid), each with a block's 1 px gap, so the shortest block, 20 minutes, holds one line of an
+ *  event's text: 48 px at 100 %, 51.75 px on a phone. NOTE: Android's font size setting grows text
+ *  and `lh` but not `rem`, so the hours grow with the text, and Rust's 20-minute floor for overlaps
+ *  stays what is drawn. */
 const hourHeight = 'calc(3 * (1lh + 1px))'
 
-/** The column of hour labels down the side. */
-const labelsWidth = '3.5rem'
+/** The column of hour labels down the side: two digits with 2 px either side. In `em` of the
+ *  hours' text, so it grows with Android's font size as the labels do, and the day headers and the
+ *  hours, set in the same text, line up. */
+const labelsWidth = 'calc(1.15em + 4px)'
 
 /** The active hours' band and the quiet hours around it, drawn under the hour lines across the day
  *  columns. Light: the band keeps the page's own background and the quiet hours take a faint tint,
@@ -74,6 +78,7 @@ export const timeGridView = (
       h.Class(
         cn(
           'relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain select-none',
+          hourTextClass,
           Option.match(inputs.maybeDragCursor, {
             onNone: () => '',
             onSome: cursor =>
@@ -107,7 +112,7 @@ export const timeGridView = (
       h.div(
         [
           h.Id(gridHoursId),
-          h.Class(cn('relative grid', eventTextClass, activeHoursClass)),
+          h.Class(cn('relative grid', activeHoursClass)),
           // NOTE: one gradient draws every hour line across the day columns, past the labels; the
           // one under it the active hours (`--active-start` to `--active-end`).
           h.Style({
@@ -216,14 +221,7 @@ const allDayLaneView = (
   h.div(
     [h.Class('grid pb-1'), h.Style({ gridTemplateColumns: columns })],
     [
-      h.div(
-        [
-          h.Class(
-            'pr-2 pt-0.5 text-right text-[0.625rem] text-muted-foreground phone:text-xs',
-          ),
-        ],
-        ['all day'],
-      ),
+      h.div([]),
       h.div(
         [
           h.Role('list'),
@@ -248,6 +246,7 @@ const allDayBarView = (
   const { occurrence } = bar
   const isCompleted = inputs.isCompleted(occurrence)
   const looks = checkStateLooks[checkStateOf(occurrence, isCompleted)]
+  const maybeWeather = inputs.weatherOf(occurrence)
   return h.keyed('div')(
     occurrenceName(occurrence),
     [
@@ -262,13 +261,37 @@ const allDayBarView = (
       eventButtonView(
         occurrence,
         eventElementId(occurrence, Option.none()),
-        `${occurrence.title}, all day`,
-        'h-full w-full truncate px-1.5',
+        `${occurrence.title}, all day${Option.match(maybeWeather, {
+          onNone: () => '',
+          onSome: weather => `, ${weatherLabel(weather)}`,
+        })}`,
+        cn(
+          'flex h-full w-full items-center gap-1 px-1.5 phone:px-1',
+          occurrence.completable && gutterClass,
+        ),
         [
           h.span(
-            [h.Class(cn('truncate font-medium', looks.title))],
+            [h.Class(cn('min-w-0 flex-1 truncate font-medium', looks.title))],
             [occurrence.title],
           ),
+          // NOTE: at the bar's end, the average temperature beside the icon: a bar is one line, with
+          // no room under its checkbox.
+          Option.match(maybeWeather, {
+            onNone: () => h.empty,
+            onSome: weather =>
+              h.span(
+                [
+                  h.AriaHidden(true),
+                  h.Class(
+                    'flex shrink-0 items-center gap-0.5 text-foreground/70 tabular-nums',
+                  ),
+                ],
+                [
+                  skyIconView(weather, 'size-3.5 shrink-0 phone:size-4', h),
+                  String(weather.temperature.average),
+                ],
+              ),
+          }),
         ],
         false,
         inputs,
@@ -288,6 +311,7 @@ const allDayBarView = (
   )
 }
 
+/** The hours down the side, as two digits: `09`, `13`. */
 const hourLabelsView = (h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.AriaHidden(true), h.Class('relative')],
@@ -295,11 +319,11 @@ const hourLabelsView = (h: HtmlBuilder<Message>): Html =>
       h.span(
         [
           h.Class(
-            'absolute right-2 -translate-y-1/2 text-[0.625rem] tabular-nums text-muted-foreground phone:text-xs',
+            'absolute right-0.5 -translate-y-1/2 text-[0.625rem] tabular-nums text-muted-foreground phone:text-xs',
           ),
           h.Style({ top: percentOfDay(hour * 60) }),
         ],
-        [clockTime(hour * 60)],
+        [String(hour).padStart(2, '0')],
       ),
     ),
   )
