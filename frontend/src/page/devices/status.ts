@@ -1,8 +1,8 @@
-import { Array, Option } from 'effect'
+import { Array, Option, Order } from 'effect'
 import { AsyncData } from 'foldkit'
 
 import { type DeviceStatus, type SyncStatus } from '../../backend'
-import { ago } from '../../domain/ago'
+import { ago, agoShort } from '../../domain/ago'
 import { type SyncIndicator } from '../../domain/syncIndicator'
 import { type Model } from './model'
 
@@ -42,6 +42,29 @@ export const countdownText = (closesAt: string, now: number): string => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+/** When any of `devices` last synced, at `now`: "just now" while one is connected and in sync. */
+const newestSyncAgo = (
+  devices: ReadonlyArray<DeviceStatus>,
+  now: number,
+): Option.Option<string> =>
+  devices.some(device => device.connected && device.inSync)
+    ? Option.some('just now')
+    : Array.match(
+        Array.getSomes(
+          devices.map(device => Option.fromNullishOr(device.lastSyncedAt)),
+        ),
+        {
+          onEmpty: () => Option.none(),
+          onNonEmpty: ats =>
+            Option.some(
+              agoShort(
+                Array.max(ats, Order.mapInput(Order.Number, Date.parse)),
+                now,
+              ),
+            ),
+        },
+      )
+
 /** The top bar's indicator, from sync's status: none until a device is paired. */
 export const indicatorOf = (model: Model): Option.Option<SyncIndicator> =>
   Option.flatMap(AsyncData.getData(model.status), status =>
@@ -64,6 +87,9 @@ export const indicatorOf = (model: Model): Option.Option<SyncIndicator> =>
           detail: devices
             .map(device => `${device.name}: ${deviceStateText(device, model)}`)
             .join('\n'),
+          maybeAgo: Option.flatMap(model.maybeNow, now =>
+            newestSyncAgo(devices, now),
+          ),
         })
       },
     }),

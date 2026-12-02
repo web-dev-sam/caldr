@@ -23,6 +23,7 @@ const synced: SyncIndicator = {
   state: 'synced',
   label: 'Synced',
   detail: 'Pixel 8: Connected\nLaptop: Last synced 5 min ago',
+  maybeAgo: Option.some('just now'),
 }
 
 /** The dentist open in the panel; another device then did `elsewhere` to it. */
@@ -66,6 +67,34 @@ describe('the sync indicator', () => {
         'title',
         'Synced\nPixel 8: Connected\nLaptop: Last synced 5 min ago',
       ),
+    )
+  })
+
+  test('how long ago the last sync was shows beside the dot, once there was one', () => {
+    scene(
+      {
+        update,
+        view: viewWith(
+          Option.some({
+            ...synced,
+            state: 'notConnected',
+            label: 'Not connected',
+            maybeAgo: Option.some('13h ago'),
+          }),
+        ),
+      },
+      given(weekShown),
+      expect(role('link', { name: 'Sync: Not connected' })).toHaveText(
+        '13h ago',
+      ),
+    )
+    scene(
+      {
+        update,
+        view: viewWith(Option.some({ ...synced, maybeAgo: Option.none() })),
+      },
+      given(weekShown),
+      expect(role('link', { name: 'Sync: Synced' })).toHaveText(''),
     )
   })
 

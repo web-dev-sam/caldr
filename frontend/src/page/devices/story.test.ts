@@ -2,6 +2,7 @@ import { Option, Result } from 'effect'
 import { Command, given, message, model, story } from 'foldkit/story'
 import { describe, expect, test } from 'vitest'
 
+import { type SyncStatus } from '../../backend'
 import {
   CancelScan,
   Focus,
@@ -97,6 +98,7 @@ describe('the top bar indicator', () => {
         state: 'synced',
         label: 'Synced',
         detail: 'Pixel 8: Connected\nLaptop: Last synced 5 min ago',
+        maybeAgo: Option.some('just now'),
       }),
     )
   })
@@ -114,8 +116,36 @@ describe('the top bar indicator', () => {
         state: 'notConnected',
         label: 'Not connected',
         detail: 'Pixel 8: Last synced just now\nLaptop: Never synced',
+        maybeAgo: Option.some('just now'),
       }),
     )
+  })
+
+  test('at a glance, the newest sync of any device, in the largest whole unit', () => {
+    const agoAt = (status: SyncStatus, at: number) =>
+      Option.flatMap(
+        indicatorOf({ ...shownWith(status), maybeNow: Option.some(at) }),
+        ({ maybeAgo }) => maybeAgo,
+      )
+    const away = {
+      ...paired,
+      devices: [{ ...pixel, connected: false }, laptop],
+    }
+    const minute = 60_000
+    expect(agoAt(away, now + 13 * minute)).toEqual(Option.some('13m ago'))
+    expect(agoAt(away, now + 13 * 60 * minute)).toEqual(Option.some('13h ago'))
+    expect(agoAt(away, now + 13 * 24 * 60 * minute)).toEqual(
+      Option.some('13d ago'),
+    )
+    expect(agoAt(away, now + 500 * 24 * 60 * minute)).toEqual(
+      Option.some('500d ago'),
+    )
+    expect(
+      agoAt({ ...paired, devices: [{ ...laptop, connected: true }] }, now),
+    ).toEqual(Option.some('5m ago'))
+    expect(
+      agoAt({ ...paired, devices: [{ ...laptop, lastSyncedAt: null }] }, now),
+    ).toEqual(Option.none())
   })
 
   test('syncing while a connected device has not caught up, as Rust says', () => {
