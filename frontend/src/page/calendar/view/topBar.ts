@@ -1,15 +1,7 @@
 import { Array, Option } from 'effect'
 import { AsyncData } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
-import {
-  CheckCheck,
-  ChevronLeft,
-  ChevronRight,
-  Menu,
-  Plus,
-  RefreshCw,
-  RefreshCwOff,
-} from 'lucide'
+import { ChevronLeft, ChevronRight, Menu, Plus } from 'lucide'
 
 import { pressOnDown } from '@/components/pressOnDown'
 import { button } from '@/components/ui/button'
@@ -41,9 +33,9 @@ const shortcutAttributes = (
   keys: string,
 ) => [h.Title(title), h.AriaKeyshortcuts(keys)]
 
-/** Sync, quietly: an icon linking to the devices page, a shape per state (two ticks synced, turning
- *  arrows syncing, struck arrows not connected), each device's state in the tooltip. Nothing while no
- *  device is paired. */
+/** Sync, quietly: a dot linking to the devices page, filled green while a paired device is connected
+ *  (pulsing while it catches up), an empty grey ring while none is; each device's state in the
+ *  tooltip. Nothing while no device is paired. */
 const syncView = (
   devicesHref: string,
   indicator: SyncIndicator,
@@ -56,23 +48,23 @@ const syncView = (
       h.AriaLabel(`Sync: ${indicator.label}`),
       h.Title(`${indicator.label}\n${indicator.detail}`),
       h.Class(
-        cn(
-          'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-12',
-          indicator.state === 'syncing'
-            ? 'text-primary'
-            : 'text-muted-foreground hover:text-foreground',
-        ),
+        'flex size-7 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-12',
       ),
     ],
     [
-      icon(
-        h,
-        indicator.state === 'synced'
-          ? CheckCheck
-          : indicator.state === 'syncing'
-            ? RefreshCw
-            : RefreshCwOff,
-        'size-3.5 phone:size-6',
+      h.span(
+        [
+          h.AriaHidden(true),
+          h.Class(
+            cn(
+              'size-2.5 rounded-full phone:size-3.5',
+              indicator.state === 'notConnected'
+                ? 'border-[1.5px] border-muted-foreground phone:border-2'
+                : 'bg-(--type-green-strong)',
+              indicator.state === 'syncing' && 'animate-pulse',
+            ),
+          ),
+        ],
       ),
     ],
   )
