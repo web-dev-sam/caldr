@@ -1,0 +1,70 @@
+{
+  "title": "caldr",
+  "logo": { "src": "design/icons/app/caldr.svg", "width": 150 },
+  "tagline": "A local-first calendar for desktop and Android that syncs over the local network, without a server. 📅",
+  "why": [
+    "I wanted my calendar on my own devices, not on someone else's server. caldr keeps it in an Automerge document on each device, and paired devices sync with each other over the local network.",
+    "I'm moving from Google Calendar and run both side by side for a while. caldr imports Google's export as often as I like without duplicating events, and exports back as a zip of one `.ics` per calendar.",
+    "It's the same app on the desktop and on my phone: keyboard shortcuts on one, touch gestures on the other."
+  ],
+  "sections": [
+    {
+      "title": "How it looks",
+      "images": ["docs/screenshot.png"]
+    },
+    {
+      "title": "What it does",
+      "bullets": [
+        "Day, week and month views; events in colored calendars you can hide.",
+        "Repeating events, reminders that fire with the window closed (Linux) or the app swiped away (Android).",
+        "Places from location search, opened in the system maps or Google Maps.",
+        "Weather for upcoming events from the DWD (Deutscher Wetterdienst) through [Bright Sky](https://brightsky.dev): no key, no account.",
+        "Pairing by QR code or code; sync over the local network with no server.",
+        "Encrypted backups ([age](https://age-encryption.org)) to a folder, with the key shown as words.",
+        "`.ics` import and export, Google Calendar's export zips included."
+      ]
+    },
+    {
+      "title": "Develop",
+      "body": [
+        "Needs Rust (pinned in `rust-toolchain.toml`), `cargo-tauri` 2, Node 22+, pnpm and `just`.",
+        "",
+        "```sh",
+        "pnpm --dir frontend install",
+        "just foldkit-source  # Foldkit source and skills for agents, pinned to the installed version",
+        "just dev            # desktop window with hot reload, as com.webry.caldr.dev beside the installed caldr",
+        "just check          # the gate: Rust, Android compile, bindings, frontend",
+        "just install        # release build in ~/.local/bin and the release APK on the phone; `desktop` or `phone` for one",
+        "```",
+        "",
+        "Android: run `scripts/android-setup.sh` once (JDK 17, SDK, NDK from `.env`), then `just android-dev` or `just apk`."
+      ]
+    },
+    {
+      "title": "Build from source",
+      "body": [
+        "You need the Rust toolchain from `rust-toolchain.toml` (installed by [rustup](https://rustup.rs) on the first `cargo` call), [pnpm](https://pnpm.io), and on Linux webkit2gtk-4.1 (Arch: `webkit2gtk-4.1`; Debian/Ubuntu: `libwebkit2gtk-4.1-dev`).",
+        "",
+        "```sh",
+        "cargo install tauri-cli --version '^2' --locked",
+        "pnpm --dir frontend install",
+        "cargo tauri build",
+        "```",
+        "",
+        "The bundles land in `target/release/bundle/`."
+      ]
+    },
+    {
+      "title": "Layout",
+      "body": "`crates/core` (rules, no I/O) → `crates/store` (the document on disk) → `src-tauri` (commands) → `frontend` (Foldkit on Effect). Beside them: `crates/sync` (pairing and LAN sync), `crates/backup` (encrypted backups), `crates/ics` (`.ics` and Google export zips). The frontend's IPC types are generated from Rust: `just bindings`."
+    },
+    {
+      "title": "Why is it like this?",
+      "body": "Decisions are short records in `docs/decisions`, linked from commits by `Decision: <id>` trailers. `just why <path>:<line>` finds the ones behind a line."
+    },
+    {
+      "title": "NVIDIA on Linux",
+      "body": "WebKitGTK's DMA-BUF renderer crashes GTK on Wayland with the NVIDIA driver. caldr switches it off by itself on Linux; a value you set for `WEBKIT_DISABLE_DMABUF_RENDERER` wins."
+    }
+  ]
+}
